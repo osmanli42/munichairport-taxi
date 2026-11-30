@@ -622,6 +622,8 @@ export default function AdminPage() {
     const postJson = (path: string, body: unknown) => fetch(`${apiBase}${path}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }).then(r => r.json());
+    // Neuere Eingaben (z. B. schnelles Umschalten Hin/Rück) verwerfen ältere, noch laufende Berechnungen
+    let stale = false;
     setEditPriceCalcLoading(true);
     postJson('/maps/distance', {
       origin: editPickupValid,
@@ -629,6 +631,7 @@ export default function AdminPage() {
       ...(editZwischenstoppValid ? { zwischenstopp: editZwischenstoppValid } : {}),
     })
       .then(async distData => {
+        if (stale) return;
         // distance_km = direkte Strecke, zwischenstopp_total_km = Abholung → Halt → Ziel
         const stopKm: number | undefined = distData.zwischenstopp_total_km;
         const km: number | undefined = stopOut ? stopKm : distData.distance_km;
@@ -650,6 +653,7 @@ export default function AdminPage() {
             return body;
           };
           const priceData = await postJson('/bookings/calculate-price', outBody(km));
+          if (stale) return;
           if (priceData.total_price != null) {
             const priceRow = prices.find(p => p.vehicle_type === vehicleType);
             const fahrradAddon = (editForm.fahrrad_count ?? 0) * (priceRow?.fahrrad_price ?? 0);
@@ -681,7 +685,9 @@ export default function AdminPage() {
             } else if (isRoundtrip) {
               returnKm = km;
             }
+            if (stale) return;
             setEditReturnKm(isRoundtrip ? returnKm : null);
+            setEditForm(prev => ({ ...prev, return_distance_km: isRoundtrip && returnKm ? parseFloat(returnKm.toFixed(3)) : null }));
             const tripPrice: number = isRoundtrip
               ? (priceData.total_price + (returnLegPrice ?? priceData.total_price)) * (1 - (priceRow?.roundtrip_discount ?? 0) / 100)
               : priceData.total_price;
@@ -692,7 +698,8 @@ export default function AdminPage() {
         }
       })
       .catch(() => {})
-      .finally(() => setEditPriceCalcLoading(false));
+      .finally(() => { if (!stale) setEditPriceCalcLoading(false); });
+    return () => { stale = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editPickupValid, editDropoffValid, editZwischenstoppValid, editForm.zwischenstopp_leg, editForm.vehicle_type, editForm.trip_type, editRecalcArmed, editRetPickupValid, editRetDropoffValid]);
 
@@ -3098,7 +3105,10 @@ export default function AdminPage() {
                   : []),
                 { label: 'Fahrzeug', value: selectedBooking.vehicle_type },
                 { label: 'Passagiere', value: selectedBooking.passengers.toString() },
-                { label: 'Distanz', value: selectedBooking.distance_km ? `${selectedBooking.distance_km.toFixed(1)} km` : '-' },
+                { label: 'Distanz', value: !selectedBooking.distance_km ? '-'
+                  : selectedBooking.trip_type === 'roundtrip' && selectedBooking.return_distance_km
+                    ? `${Number(selectedBooking.distance_km).toFixed(1)} km Hin + ${Number(selectedBooking.return_distance_km).toFixed(1)} km Rück = ${(Number(selectedBooking.distance_km) + Number(selectedBooking.return_distance_km)).toFixed(1)} km`
+                    : `${Number(selectedBooking.distance_km).toFixed(1)} km` },
                 { label: 'Name', value: selectedBooking.name },
                 { label: 'Telefon', value: selectedBooking.phone },
                 { label: 'E-Mail', value: selectedBooking.email },
