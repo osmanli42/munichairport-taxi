@@ -67,6 +67,7 @@ export async function buildCustomerMailData(booking: any): Promise<BookingNotifi
     fahrrad_total: fahrradCount > 0 ? fahrradCount * fahrradUnitPrice : undefined,
     anfahrt_cost: booking.anfahrt_cost || undefined,
     zwischenstopp_address: booking.zwischenstopp_address || undefined,
+    zwischenstopp_leg: booking.zwischenstopp_leg || undefined,
     promo_code: booking.promo_code || undefined,
     discount_amount: promoAmount > 0 ? promoAmount : undefined,
     base_total: promoAmount > 0 || autoAmount > 0 ? Number(booking.price) + promoAmount + autoAmount : undefined,

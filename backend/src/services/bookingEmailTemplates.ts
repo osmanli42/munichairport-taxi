@@ -8,6 +8,7 @@ import type { BookingNotificationData } from './notifications';
 import { BOOKING_CANCEL_REASONS, isBookingCancelReason } from './cancelReasons';
 import { formatPhoneDisplay } from '../utils/phone';
 import { hasCustomReturn, returnLeg } from '../utils/returnLeg';
+import { stopLegs } from '../utils/stopLeg';
 
 const SITE = 'https://flughafen-muenchen.taxi';
 const PHONE = '+49 151 41620000';
@@ -165,6 +166,8 @@ function button(href: string, label: string, primary = true): string {
 }
 
 function route(b: BookingNotificationData, t: Record<string, string>, reverse = false): string {
+  const legs = stopLegs(b);
+  const showStop = reverse ? legs.rueck : legs.hin;
   const from = reverse ? returnLeg(b).from : b.pickup_address;
   const to = reverse ? returnLeg(b).to : b.dropoff_address;
   const point = (color: string, label: string, addr: string, last = false) => `
@@ -180,14 +183,15 @@ function route(b: BookingNotificationData, t: Record<string, string>, reverse = 
     </tr>`;
   return `<table width="100%" cellpadding="0" cellspacing="0">
     ${point(C.navy, t.pickup, from)}
-    ${b.zwischenstopp_address && !reverse ? point('#2563eb', t.stop, b.zwischenstopp_address) : ''}
+    ${showStop && b.zwischenstopp_address ? point('#2563eb', t.stop, b.zwischenstopp_address) : ''}
     ${point(C.gold, t.dropoff, to, true)}
   </table>`;
 }
 
-// Rückfahrt mit anderer Adresse: zweite Strecke unter der Hinfahrt (sonst reicht die eine Route)
+// Rückfahrt mit anderer Adresse oder mit eigenem Zwischenstopp: zweite Strecke unter der Hinfahrt
+// (sonst reicht die eine Route)
 function returnRoute(b: BookingNotificationData, t: Record<string, string>): string {
-  if (b.trip_type !== 'roundtrip' || !hasCustomReturn(b)) return '';
+  if (b.trip_type !== 'roundtrip' || (!hasCustomReturn(b) && !stopLegs(b).rueck)) return '';
   return `<div style="font-size:11px;color:${C.muted};text-transform:uppercase;letter-spacing:.05em;margin:14px 0 8px;font-weight:700">⇄ ${t.ret}</div>
     ${route(b, t, true)}`;
 }
@@ -377,7 +381,7 @@ export function adminNotificationEmail(b: BookingNotificationData): { subject: s
   const vehicle = VEHICLE[b.vehicle_type] || VEHICLE.kombi;
   const phoneDigits = String(b.phone || '').replace(/[^\d]/g, '');
   const maps = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(b.pickup_address)}&destination=${encodeURIComponent(b.dropoff_address)}${
-    b.zwischenstopp_address ? `&waypoints=${encodeURIComponent(b.zwischenstopp_address)}` : ''}`;
+    b.zwischenstopp_address && stopLegs(b).hin ? `&waypoints=${encodeURIComponent(b.zwischenstopp_address)}` : ''}`;
 
   const flags: string[] = [];
   if (b.night_confirm) flags.push('🌙 Nachtbuchung — Kunde soll zusätzlich anrufen');

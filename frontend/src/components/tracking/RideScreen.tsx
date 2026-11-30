@@ -308,7 +308,7 @@ export default function RideScreen({ ride, lang, t, onSetStatus, sendFix, onBack
         <section className="rounded-2xl bg-gray-900 border border-white/5 divide-y divide-white/5">
           {[
             { key: 'A', label: t('pickup'), address: ride.pickup_address, target: ride.pickup || null, extra: ride.meeting_point ? `${t('meeting_point')}: ${ride.meeting_point.label[lang]}` : null, color: 'bg-emerald-600' },
-            ...(ride.zwischenstopp_address ? [{ key: '•', label: t('stopover'), address: ride.zwischenstopp_address, target: null, extra: null, color: 'bg-gray-600' }] : []),
+            ...(ride.zwischenstopp_address ? [{ key: '•', label: ride.zwischenstopp_leg ? `${t('stopover')} · ${t(`stop_leg_${ride.zwischenstopp_leg}` as DriverKey)}` : t('stopover'), address: ride.zwischenstopp_address, target: null, extra: null, color: 'bg-gray-600' }] : []),
             { key: 'B', label: t('dropoff'), address: ride.dropoff_address, target: ride.dropoff || null, extra: null, color: 'bg-gray-100 text-gray-900' },
           ].map((row) => (
             <div key={row.key + row.address} className="flex items-center gap-3 p-3">

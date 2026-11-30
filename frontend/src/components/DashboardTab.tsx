@@ -29,6 +29,7 @@ import { ForecastCard, FunnelCard, ReceivablesCard } from './dashboard/BusinessC
 import type { Flights, WidgetOverview } from './dashboard/types';
 import { DashGrid, useDashLayout, type LayoutEntry } from './dashboard/LayoutGrid';
 import { returnLeg } from '@/lib/returnLeg';
+import { stopLegs } from '@/lib/stopLeg';
 
 // Standard-Anordnung (12er-Raster); der Nutzer kann sie im Modus „Anordnen“ ändern
 const DEFAULT_LAYOUT: LayoutEntry[] = [
@@ -244,9 +245,11 @@ type LegState = 'past' | 'running' | 'next' | 'upcoming';
 
 function legRoute(l: Leg) {
   // A Rückfahrt goes from the destination back to the start (or its own addresses).
+  // Der Zwischenstopp steht auf der Strecke, für die er gebucht ist (lib/stopLeg.ts).
+  const stops = stopLegs(l);
   return l.leg === 'rueck'
-    ? { ...returnLeg(l), via: null as string | null }
-    : { from: l.pickup_address, to: l.dropoff_address, via: l.zwischenstopp_address || null };
+    ? { ...returnLeg(l), via: stops.rueck ? l.zwischenstopp_address || null : null }
+    : { from: l.pickup_address, to: l.dropoff_address, via: stops.hin ? l.zwischenstopp_address || null : null };
 }
 
 const VEHICLE_ICON: Record<string, typeof Car> = { kombi: Car, van: CarFront, grossraumtaxi: Bus };

@@ -68,6 +68,8 @@ export interface DriverRide {
   pickup_address: string;
   dropoff_address: string;
   zwischenstopp_address: string | null;
+  /** Nur bei Hin & Rück: 'hin' | 'rueck' | 'beide' */
+  zwischenstopp_leg?: 'hin' | 'rueck' | 'beide' | null;
   customer_name: string;
   customer_phone: string | null;
   pickup_sign: string | null;

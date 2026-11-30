@@ -1668,6 +1668,7 @@ router.post('/manage/update', async (req: Request, res: Response): Promise<void>
       child_seat: !!updated.child_seat,
       luggage_count: updated.luggage_count || 0,
       zwischenstopp_address: updated.zwischenstopp_address || undefined,
+      zwischenstopp_leg: updated.zwischenstopp_leg || undefined,
       trip_type: updated.trip_type || undefined,
       return_datetime: updated.return_datetime || undefined,
       return_pickup_address: updated.return_pickup_address || undefined,

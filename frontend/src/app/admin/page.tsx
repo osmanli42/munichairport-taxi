@@ -32,6 +32,7 @@ import FinalConfirmButton from '@/components/booking/FinalConfirmButton';
 import { GutscheinButton } from '@/components/discount/PersonalLinkPanel';
 import AdminAddressField from '@/components/AdminAddressField';
 import { returnLeg } from '@/lib/returnLeg';
+import { STOP_LEG_LABEL } from '@/lib/stopLeg';
 import RabatteTab from '@/components/RabatteTab';
 import DriversTab from '@/components/DriversTab';
 import DashboardTab from '@/components/DashboardTab';
@@ -160,6 +161,7 @@ export default function AdminPage() {
   // so the price recalc below falls back to the direct pickup→dropoff route.
   const [editZwischenstoppValid, setEditZwischenstoppValid] = useState<string | null>(null);
   const [editDistanceKm, setEditDistanceKm] = useState<number | null>(null);
+  const [editReturnKm, setEditReturnKm] = useState<number | null>(null);
   const [editPriceCalcLoading, setEditPriceCalcLoading] = useState(false);
   const [editBaseTripPrice, setEditBaseTripPrice] = useState<number | null>(null);
   // Guards the auto-recalc effect below: opening the edit modal seeds
@@ -561,6 +563,7 @@ export default function AdminPage() {
     setEditDropoffCoords(null);
     setEditZwischenstoppValid(booking.zwischenstopp_address || null);
     setEditDistanceKm(booking.distance_km ?? null);
+    setEditReturnKm(null);
     setEditBaseTripPrice(null);
     const counts = parseChildSeatCounts(booking.child_seat_details);
     setEditChildSeatBabyschale(counts.babyschale);
@@ -596,6 +599,7 @@ export default function AdminPage() {
     setEditDropoffCoords(null);
     setEditZwischenstoppValid(null);
     setEditDistanceKm(null);
+    setEditReturnKm(null);
     setEditBaseTripPrice(null);
     setEditChildSeatBabyschale(0);
     setEditChildSeatKindersitz(0);
@@ -609,64 +613,76 @@ export default function AdminPage() {
     if (!editRecalcArmed) return;
     const apiBase = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api');
     const vehicleType = editForm.vehicle_type || 'kombi';
+    const isRoundtrip = editForm.trip_type === 'roundtrip';
+    // Auf welcher Strecke der Zwischenstopp liegt (Hin & Rück: Auswahl unter dem Feld, Standard beide)
+    const leg = isRoundtrip ? (editForm.zwischenstopp_leg || 'beide') : 'hin';
+    const stopOut = !!editZwischenstoppValid && (leg === 'hin' || leg === 'beide');
+    const stopRet = !!editZwischenstoppValid && isRoundtrip && (leg === 'rueck' || leg === 'beide');
+    const hasCustomRet = isRoundtrip && !!editRetPickupValid && !!editRetDropoffValid;
+    const postJson = (path: string, body: unknown) => fetch(`${apiBase}${path}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }).then(r => r.json());
     setEditPriceCalcLoading(true);
-    fetch(`${apiBase}/maps/distance`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        origin: editPickupValid,
-        destination: editDropoffValid,
-        ...(editZwischenstoppValid ? { zwischenstopp: editZwischenstoppValid } : {}),
-      }),
+    postJson('/maps/distance', {
+      origin: editPickupValid,
+      destination: editDropoffValid,
+      ...(editZwischenstoppValid ? { zwischenstopp: editZwischenstoppValid } : {}),
     })
-      .then(r => r.json())
       .then(async distData => {
-        // With a Zwischenstopp, price the full pickup→stop→dropoff route instead of
-        // the direct one — same fields the public booking page uses for this.
-        const km: number | undefined = editZwischenstoppValid ? distData.zwischenstopp_total_km : distData.distance_km;
-        const durationMin = editZwischenstoppValid ? distData.zwischenstopp_total_duration : distData.duration_minutes;
+        // distance_km = direkte Strecke, zwischenstopp_total_km = Abholung → Halt → Ziel
+        const stopKm: number | undefined = distData.zwischenstopp_total_km;
+        const km: number | undefined = stopOut ? stopKm : distData.distance_km;
+        const durationMin = stopOut ? distData.zwischenstopp_total_duration : distData.duration_minutes;
         if (km) {
           setEditDistanceKm(km);
           setEditForm(prev => ({ ...prev, distance_km: km, duration_minutes: durationMin || prev.duration_minutes }));
           // Use backend calculate-price so Pflichtfahrgebiet & fixed routes are included
-          const body: Record<string, unknown> = {
-            vehicle_type: vehicleType,
-            distance_km: km,
-            pickup_address: editPickupValid,
-            dropoff_address: editDropoffValid,
-            trip_type: editForm.trip_type || 'oneway',
+          const outBody = (legKm: number): Record<string, unknown> => {
+            const body: Record<string, unknown> = {
+              vehicle_type: vehicleType,
+              distance_km: legKm,
+              pickup_address: editPickupValid,
+              dropoff_address: editDropoffValid,
+              trip_type: editForm.trip_type || 'oneway',
+            };
+            if (editPickupCoords) { body.pickup_lat = editPickupCoords.lat; body.pickup_lng = editPickupCoords.lng; }
+            if (editDropoffCoords) { body.dropoff_lat = editDropoffCoords.lat; body.dropoff_lng = editDropoffCoords.lng; }
+            return body;
           };
-          if (editPickupCoords) { body.pickup_lat = editPickupCoords.lat; body.pickup_lng = editPickupCoords.lng; }
-          if (editDropoffCoords) { body.dropoff_lat = editDropoffCoords.lat; body.dropoff_lng = editDropoffCoords.lng; }
-          const priceRes = await fetch(`${apiBase}/bookings/calculate-price`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          });
-          const priceData = await priceRes.json();
+          const priceData = await postJson('/bookings/calculate-price', outBody(km));
           if (priceData.total_price != null) {
             const priceRow = prices.find(p => p.vehicle_type === vehicleType);
             const fahrradAddon = (editForm.fahrrad_count ?? 0) * (priceRow?.fahrrad_price ?? 0);
             const totalChildSeats = editChildSeatBabyschale + editChildSeatKindersitz + editChildSeatSitzerhoehung;
             const childSeatAddon = totalChildSeats * (priceRow?.child_seat_price ?? 0);
             // calculate-price liefert immer den Preis für die EINFACHE Fahrt. Bei Hin- & Rückfahrt
-            // wie auf der Kundenseite: 2 × einfache Fahrt abzüglich Rückfahrt-Rabatt.
-            // Rückfahrt mit anderer Adresse: eigener Streckenpreis statt „× 2“
+            // wie auf der Kundenseite: Hinfahrt + Rückfahrt abzüglich Rückfahrt-Rabatt.
+            // Rückfahrt = umgekehrte Hinfahrt (gleicher Preis wie bisher „× 2"), außer:
+            //  – andere Rückfahrt-Adresse: eigener Streckenpreis (mit Halt, wenn er auf der Rückfahrt liegt)
+            //  – Halt nur auf einer Strecke: die andere Strecke ohne Halt
             let returnLegPrice: number | null = null;
-            if (editForm.trip_type === 'roundtrip' && editRetPickupValid && editRetDropoffValid) {
-              const rDist = await fetch(`${apiBase}/maps/distance`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ origin: editRetPickupValid, destination: editRetDropoffValid }),
-              }).then(r => r.json()).catch(() => null);
-              if (rDist?.distance_km) {
-                const rPrice = await fetch(`${apiBase}/bookings/calculate-price`, {
-                  method: 'POST', headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ vehicle_type: vehicleType, distance_km: rDist.distance_km, pickup_address: editRetPickupValid, dropoff_address: editRetDropoffValid, trip_type: 'oneway' }),
-                }).then(r => r.json()).catch(() => null);
-                if (rPrice?.total_price != null) returnLegPrice = rPrice.total_price;
+            let returnKm: number | null = null;
+            if (isRoundtrip && hasCustomRet) {
+              const rDist = await postJson('/maps/distance', {
+                origin: editRetPickupValid, destination: editRetDropoffValid,
+                ...(stopRet ? { zwischenstopp: editZwischenstoppValid } : {}),
+              }).catch(() => null);
+              const rKm: number | undefined = stopRet ? rDist?.zwischenstopp_total_km : rDist?.distance_km;
+              if (rKm) {
+                const rPrice = await postJson('/bookings/calculate-price', { vehicle_type: vehicleType, distance_km: rKm, pickup_address: editRetPickupValid, dropoff_address: editRetDropoffValid, trip_type: 'oneway' }).catch(() => null);
+                if (rPrice?.total_price != null) { returnLegPrice = rPrice.total_price; returnKm = rKm; }
               }
+            } else if (isRoundtrip && stopOut !== stopRet) {
+              const rKm = stopRet ? stopKm : distData.distance_km;
+              if (rKm) {
+                const rPrice = await postJson('/bookings/calculate-price', outBody(rKm)).catch(() => null);
+                if (rPrice?.total_price != null) { returnLegPrice = rPrice.total_price; returnKm = rKm; }
+              }
+            } else if (isRoundtrip) {
+              returnKm = km;
             }
-            const tripPrice: number = editForm.trip_type === 'roundtrip'
+            setEditReturnKm(isRoundtrip ? returnKm : null);
+            const tripPrice: number = isRoundtrip
               ? (priceData.total_price + (returnLegPrice ?? priceData.total_price)) * (1 - (priceRow?.roundtrip_discount ?? 0) / 100)
               : priceData.total_price;
             const total = parseFloat((tripPrice + fahrradAddon + childSeatAddon).toFixed(2));
@@ -678,7 +694,7 @@ export default function AdminPage() {
       .catch(() => {})
       .finally(() => setEditPriceCalcLoading(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editPickupValid, editDropoffValid, editZwischenstoppValid, editForm.vehicle_type, editForm.trip_type, editRecalcArmed, editRetPickupValid, editRetDropoffValid]);
+  }, [editPickupValid, editDropoffValid, editZwischenstoppValid, editForm.zwischenstopp_leg, editForm.vehicle_type, editForm.trip_type, editRecalcArmed, editRetPickupValid, editRetDropoffValid]);
 
   // Update price when fahrrad or child seat counts change
   useEffect(() => {
@@ -3077,6 +3093,9 @@ export default function AdminPage() {
                 ...(selectedBooking.trip_type === 'roundtrip' && (selectedBooking.return_pickup_address || selectedBooking.return_dropoff_address)
                   ? [{ label: 'Rückfahrt-Strecke', value: `${returnLeg(selectedBooking).from} → ${returnLeg(selectedBooking).to}${selectedBooking.return_flight_number ? ` · ✈ ${selectedBooking.return_flight_number}` : ''}` }]
                   : []),
+                ...(selectedBooking.zwischenstopp_address
+                  ? [{ label: 'Zwischenstopp', value: `${selectedBooking.zwischenstopp_address}${selectedBooking.trip_type === 'roundtrip' && selectedBooking.zwischenstopp_leg ? ` · ${STOP_LEG_LABEL[selectedBooking.zwischenstopp_leg]}` : ''}` }]
+                  : []),
                 { label: 'Fahrzeug', value: selectedBooking.vehicle_type },
                 { label: 'Passagiere', value: selectedBooking.passengers.toString() },
                 { label: 'Distanz', value: selectedBooking.distance_km ? `${selectedBooking.distance_km.toFixed(1)} km` : '-' },
@@ -4035,6 +4054,41 @@ export default function AdminPage() {
                         setEditRecalcArmed(true);
                       }}
                     />
+                    {editForm.trip_type === 'roundtrip' && !!editForm.zwischenstopp_address?.trim() && (() => {
+                      // Auf welcher Strecke liegt der Halt? NULL (Altbuchung) wird wie „beide" angezeigt.
+                      const leg = editForm.zwischenstopp_leg || 'beide';
+                      const short = (a?: string | null) => (a || '').split(',')[0].trim() || '…';
+                      const stop = short(editForm.zwischenstopp_address);
+                      const outFrom = short(editForm.pickup_address), outTo = short(editForm.dropoff_address);
+                      const retFrom = short(editForm.return_pickup_address || editForm.dropoff_address);
+                      const retTo = short(editForm.return_dropoff_address || editForm.pickup_address);
+                      const opts: Array<{ v: 'beide' | 'hin' | 'rueck'; label: string }> = [
+                        { v: 'beide', label: '⇄ Hin & Rück' },
+                        { v: 'hin', label: '→ Nur Hinfahrt' },
+                        { v: 'rueck', label: '← Nur Rückfahrt' },
+                      ];
+                      return (
+                        <div className="mt-2">
+                          <div role="radiogroup" aria-label="Zwischenstopp gilt für" className="inline-flex w-full sm:w-auto rounded-xl border border-gray-200 bg-gray-50 p-1 gap-1">
+                            {opts.map(o => (
+                              <button
+                                key={o.v}
+                                type="button"
+                                role="radio"
+                                aria-checked={leg === o.v}
+                                onClick={() => { setEditForm(p => ({ ...p, zwischenstopp_leg: o.v })); setEditRecalcArmed(true); }}
+                                className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                                  leg === o.v ? 'bg-white text-primary-700 shadow-sm ring-1 ring-primary-200' : 'text-gray-500 hover:text-gray-700'}`}
+                              >{o.label}</button>
+                            ))}
+                          </div>
+                          <div className="mt-1.5 text-xs text-gray-500 space-y-0.5">
+                            <div><span className="font-semibold text-gray-600">Hinfahrt:</span> {outFrom} → {leg !== 'rueck' && <span className="text-blue-600 font-medium">{stop} → </span>}{outTo}</div>
+                            <div><span className="font-semibold text-gray-600">Rückfahrt:</span> {retFrom} → {leg !== 'hin' && <span className="text-blue-600 font-medium">{stop} → </span>}{retTo}</div>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                   <div className="col-span-full">
                     <label className="block text-xs text-gray-500 uppercase tracking-wide mb-1">Notizen</label>
@@ -4051,7 +4105,7 @@ export default function AdminPage() {
                     <label className="block text-xs text-gray-500 uppercase tracking-wide mb-1">
                       Preis (€)
                       {editPriceCalcLoading && <span className="ml-2 text-blue-500 font-normal normal-case">⟳ wird berechnet…</span>}
-                      {!editPriceCalcLoading && editDistanceKm && <span className="ml-2 text-gray-400 font-normal normal-case">~{editDistanceKm.toFixed(1)} km · auto</span>}
+                      {!editPriceCalcLoading && editDistanceKm && <span className="ml-2 text-gray-400 font-normal normal-case">~{editDistanceKm.toFixed(1)}{editReturnKm != null && editForm.trip_type === 'roundtrip' ? ` + ${editReturnKm.toFixed(1)}` : ''} km · auto</span>}
                     </label>
                     <div className="flex gap-1">
                       <input type="number" step="0.5" min="0" value={editForm.price ?? ''} onChange={(e) => setEditForm(p => ({ ...p, price: parseFloat(e.target.value) }))} className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500" />

@@ -18,6 +18,7 @@ import { ensureInvoiceCustomersTable } from './invoiceCustomers';
 import { isOwnEmail, ownEmailSql, OWN_PHONE_E164 } from '../utils/recipient';
 import { mailOpenPixelUrl } from '../utils/bookingConfirmToken';
 import { todayBookedTotals } from './admin-dashboard';
+import { normalizeStopLeg } from '../utils/stopLeg';
 
 
 
@@ -581,6 +582,7 @@ router.put('/bookings/:id', authenticateAdmin, async (req: AuthRequest, res: Res
     'anfahrt_cost', 'zwischenstopp_address', 'promo_code', 'discount_amount',
     'rechnung_adresse',
     'return_pickup_address', 'return_dropoff_address', 'return_flight_number',
+    'zwischenstopp_leg',
   ];
 
   if (Object.prototype.hasOwnProperty.call(req.body, 'payment_method')
@@ -596,7 +598,7 @@ router.put('/bookings/:id', authenticateAdmin, async (req: AuthRequest, res: Res
     if (Object.prototype.hasOwnProperty.call(req.body, field)) {
       updates.push(`${field} = ?`);
       const val = req.body[field];
-      values.push(val === '' ? null : val);
+      values.push(field === 'zwischenstopp_leg' ? normalizeStopLeg(val) : (val === '' ? null : val));
     }
   }
 
@@ -630,6 +632,7 @@ router.post('/bookings', authenticateAdmin, async (req: AuthRequest, res: Respon
     payment_method, language, trip_type, fahrrad_count,
     anfahrt_cost, zwischenstopp_address, promo_code, discount_amount,
     return_pickup_address, return_dropoff_address, return_flight_number,
+    zwischenstopp_leg,
   } = req.body;
 
   if (!pickup_address || !dropoff_address || !pickup_datetime || !name || !phone || !email || !price) {
@@ -659,9 +662,9 @@ router.post('/bookings', authenticateAdmin, async (req: AuthRequest, res: Respon
       child_seat_details, luggage_count, notes, distance_km, duration_minutes, price, payment_method,
       language, trip_type, return_datetime, fahrrad_count, anfahrt_cost, zwischenstopp_address,
       promo_code, discount_amount, steuersatz, source,
-      return_pickup_address, return_dropoff_address, return_flight_number
+      return_pickup_address, return_dropoff_address, return_flight_number, zwischenstopp_leg
     ) VALUES (
-      ?, 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin', ?, ?, ?
+      ?, 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin', ?, ?, ?, ?
     )
   `, [
     booking_number,
@@ -695,6 +698,7 @@ router.post('/bookings', authenticateAdmin, async (req: AuthRequest, res: Respon
     trip_type === 'roundtrip' ? return_pickup_address || null : null,
     trip_type === 'roundtrip' ? return_dropoff_address || null : null,
     trip_type === 'roundtrip' ? return_flight_number || null : null,
+    zwischenstopp_address ? (trip_type === 'roundtrip' ? normalizeStopLeg(zwischenstopp_leg) || 'beide' : 'hin') : null,
   ]);
 
   const [newBooking] = await query('SELECT * FROM bookings WHERE id = ?', [result.insertId]);

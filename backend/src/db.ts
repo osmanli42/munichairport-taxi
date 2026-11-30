@@ -383,6 +383,8 @@ export async function initializeDatabase(): Promise<void> {
       `ALTER TABLE bookings ADD COLUMN return_flight_number VARCHAR(20) DEFAULT NULL`,
       `ALTER TABLE bookings ADD COLUMN oneway_leg_price DOUBLE DEFAULT NULL`,
       `ALTER TABLE bookings ADD COLUMN return_price DOUBLE DEFAULT NULL`,
+      // Zwischenstopp: 'hin' | 'rueck' | 'beide' (utils/stopLeg.ts). NULL = Altbuchung.
+      `ALTER TABLE bookings ADD COLUMN zwischenstopp_leg VARCHAR(10) DEFAULT NULL`,
     ]) {
       try { await conn.execute(ddl); } catch (e: any) { if (!e.message?.includes('Duplicate column')) throw e; }
     }

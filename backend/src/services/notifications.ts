@@ -50,6 +50,8 @@ export interface BookingNotificationData {
   fahrrad_total?: number;
   anfahrt_cost?: number;
   zwischenstopp_address?: string;
+  /** 'hin' | 'rueck' | 'beide' (utils/stopLeg.ts); fehlt = Halt auf der Hinfahrt */
+  zwischenstopp_leg?: string;
   promo_code?: string;
   discount_amount?: number;
   base_total?: number;

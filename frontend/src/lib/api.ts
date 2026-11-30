@@ -113,6 +113,7 @@ export interface Booking {
   stripe_payment_date?: string | null;
   pickup_sign?: string;
   zwischenstopp_address?: string;
+  zwischenstopp_leg?: 'hin' | 'rueck' | 'beide' | null;
   promo_code?: string;
   discount_amount?: number;
   anfahrt_cost?: number;

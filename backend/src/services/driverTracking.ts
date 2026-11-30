@@ -19,6 +19,7 @@ import { berlinNowSql } from '../utils/berlinTime';
 import { signToken, signDriverAppToken } from '../utils/trackingToken';
 import { getFlightStatus, FlightStatus, normalizeFlightNumber } from './flightStatus';
 import { sendTrackingCustomerEmail, sendTrackingAdminEmail } from './trackingEmails';
+import { normalizeStopLeg } from '../utils/stopLeg';
 
 export type DriverStatus = 'assigned' | 'enroute' | 'arrived' | 'onboard' | 'completed';
 export const LIFECYCLE: DriverStatus[] = ['assigned', 'enroute', 'arrived', 'onboard', 'completed'];
@@ -797,6 +798,8 @@ export async function buildDriverRideView(b: any, opts: { live: boolean }): Prom
     pickup_address: b.pickup_address,
     dropoff_address: b.dropoff_address,
     zwischenstopp_address: b.zwischenstopp_address || null,
+    // Nur bei Hin & Rück relevant: auf welcher Strecke der Halt liegt (utils/stopLeg.ts)
+    zwischenstopp_leg: b.zwischenstopp_address && b.trip_type === 'roundtrip' ? normalizeStopLeg(b.zwischenstopp_leg) : null,
     customer_name: b.name,
     customer_phone: b.phone || null,
     pickup_sign: b.pickup_sign || null,
