@@ -6,6 +6,7 @@ import { formatPhoneDisplay } from '../utils/phone';
 import { customerRecipient } from '../utils/recipient';
 import { customerConfirmationEmail, adminNotificationEmail, customerCancellationEmail, adminCancellationEmail, customerChangeEmail, adminChangeEmail, BookingChanges } from './bookingEmailTemplates';
 import { hasCustomReturn, returnLeg } from '../utils/returnLeg';
+import { brandOf, senderFields, isUnverifiedDomainError } from './mailBrand';
 
 dotenv.config();
 
@@ -15,6 +16,8 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL || FROM_EMAIL;
 
 export interface BookingNotificationData {
   booking_number: string;
+  /** Herkunftsseite (bookings.site): 'fmt' = flughafen-muenchen-taxi.de → eigenes Mail-Design (services/mailBrand.ts) */
+  site?: string | null;
   name: string;
   email: string;
   phone: string;
@@ -81,7 +84,24 @@ export interface BookingNotificationData {
  * abgebrochener Versuch bei Resend doch angekommen ist.
  */
 const RESEND_TIMEOUT_MS = 8_000;
-async function sendViaResend(payload: Parameters<Resend['emails']['send']>[0], attempts = 3): Promise<void> {
+type ResendPayload = Parameters<Resend['emails']['send']>[0];
+
+/**
+ * Wie sendViaResendOnce; ist die Absender-Domain einer Marke (flughafen-muenchen-taxi.de) bei
+ * Resend noch nicht bestätigt, geht dieselbe Mail sofort mit dem bestätigten Absender raus
+ * (Name bleibt, Reply-To bleibt die Marken-Adresse) — services/mailBrand.ts.
+ */
+export async function sendViaResend(payload: ResendPayload, attempts = 3): Promise<void> {
+  try {
+    await sendViaResendOnce(payload, attempts);
+  } catch (e: any) {
+    if (!payload.replyTo || !isUnverifiedDomainError(e?.message)) throw e;
+    const from = String(payload.from).replace(/<[^>]+>/, '<info@flughafen-muenchen.taxi>');
+    await sendViaResendOnce({ ...payload, from }, attempts);
+  }
+}
+
+async function sendViaResendOnce(payload: ResendPayload, attempts = 3): Promise<void> {
   const idempotencyKey = `mail-${randomUUID()}`;
   let last = '';
   for (let i = 0; i < attempts; i++) {
@@ -94,6 +114,7 @@ async function sendViaResend(payload: Parameters<Resend['emails']['send']>[0], a
       const { error } = await Promise.race([new Resend(RESEND_API_KEY).emails.send(payload, { idempotencyKey }), timeout]);
       if (!error) return;
       last = `${error.name || 'error'}: ${error.message || ''}`;
+      if (isUnverifiedDomainError(error.message)) break; // kein Wiederholen, Absender wechseln
     } catch (e: any) {
       last = e?.message || String(e);
     } finally {
@@ -141,7 +162,7 @@ export async function sendAdminNotification(booking: BookingNotificationData): P
 export async function sendCustomerConfirmation(booking: BookingNotificationData): Promise<void> {
   const { subject, html } = customerConfirmationEmail(booking);
   await sendViaResend({
-    from: 'Flughafen-muenchen.TAXI <info@flughafen-muenchen.taxi>',
+    ...senderFields(brandOf(booking)),
     to: customerRecipient(booking.email),
     subject,
     html,
@@ -426,9 +447,8 @@ export async function sendMarketingEmail(
 // Cancellation mails (customer DE/EN/TR, admin on self-service) — layout in bookingEmailTemplates.ts
 export async function sendCancellationEmail(booking: BookingNotificationData): Promise<void> {
   const { subject, html } = customerCancellationEmail(booking);
-  const resend = new Resend(RESEND_API_KEY);
-  await resend.emails.send({
-    from: 'Flughafen-muenchen.TAXI <info@flughafen-muenchen.taxi>',
+  await sendViaResend({
+    ...senderFields(brandOf(booking)),
     to: customerRecipient(booking.email),
     subject,
     html,
@@ -523,7 +543,7 @@ export async function sendBookingChangeNotifications(booking: BookingNotificatio
   const tasks: Array<[string, () => Promise<void>]> = [];
   if (on('booking_edit_customer_mail') && booking.email) {
     const { subject, html } = customerChangeEmail(booking, changes);
-    tasks.push(['Customer change mail', () => sendViaResend({ from, to: customerRecipient(booking.email), subject, html })]);
+    tasks.push(['Customer change mail', () => sendViaResend({ ...senderFields(brandOf(booking)), to: customerRecipient(booking.email), subject, html })]);
   }
   const adminMail = adminChangeEmail(booking, changes);
   if (on('booking_edit_admin_mail')) {
@@ -553,8 +573,13 @@ export async function sendBookingChangeNotifications(booking: BookingNotificatio
 }
 
 export async function sendReminderEmail(booking: BookingNotificationData): Promise<void> {
-  const resend = new Resend(RESEND_API_KEY);
   const lang = ['de', 'en', 'tr'].includes(booking.language) ? booking.language : 'de';
+  // Marke der Buchung (services/mailBrand.ts): fmt-Buchungen in Farben/Namen von flughafen-muenchen-taxi.de
+  const br = brandOf(booking);
+  const fmt = br.key === 'fmt';
+  const NAVY = fmt ? br.colors.navy : '#1a365d';
+  const GOLD = fmt ? br.colors.gold : '#f6c644';
+  const NAME = fmt ? br.name : 'Flughafen-muenchen.TAXI';
   // Havalimanı ABHOLUNG: müşteri havalimanından alınıyor (pickup_address'te Flughafen var)
   const pickupIsAirport = /flughafen|airport|muc|terminal/i.test(booking.pickup_address || '');
   const hasFlightNumber = !!(booking.flight_number && booking.flight_number.trim());
@@ -591,34 +616,34 @@ export async function sendReminderEmail(booking: BookingNotificationData): Promi
     : `📋 <strong>Lütfen dikkat:</strong><br>Sürücümüz sizi belirlenen noktada tam zamanında karşılayacak. Lütfen telefonunuzu açık tutun.`;
 
   const detailsTable = (labels: { bn: string; date: string; time: string; pickup: string; drop: string; vehicle: string; pax: string; price: string }, note: string, dateStr: string) => `
-    <div style="background:#f0f4f8;border-left:4px solid #f6c644;border-radius:6px;padding:20px;margin:20px 0;">
-      <h2 style="color:#1a365d;font-size:16px;margin:0 0 15px;">🚕 ${lang === 'de' ? 'Fahrtdetails' : lang === 'en' ? 'Trip Details' : 'Transfer Detayları'}</h2>
+    <div style="background:#f0f4f8;border-left:4px solid ${GOLD};border-radius:6px;padding:20px;margin:20px 0;">
+      <h2 style="color:${NAVY};font-size:16px;margin:0 0 15px;">🚕 ${lang === 'de' ? 'Fahrtdetails' : lang === 'en' ? 'Trip Details' : 'Transfer Detayları'}</h2>
       <table style="width:100%;border-collapse:collapse;font-size:14px;">
-        <tr><td style="padding:6px 0;color:#666;width:40%;">${labels.bn}</td><td style="padding:6px 0;color:#1a365d;font-weight:bold;">${booking.booking_number}</td></tr>
+        <tr><td style="padding:6px 0;color:#666;width:40%;">${labels.bn}</td><td style="padding:6px 0;color:${NAVY};font-weight:bold;">${booking.booking_number}</td></tr>
         <tr><td style="padding:6px 0;color:#666;">${labels.date}</td><td style="padding:6px 0;color:#333;">${dateStr}</td></tr>
-        <tr><td style="padding:6px 0;color:#666;">${labels.time}</td><td style="padding:6px 0;color:#1a365d;font-weight:bold;">${pickupTime} Uhr</td></tr>
+        <tr><td style="padding:6px 0;color:#666;">${labels.time}</td><td style="padding:6px 0;color:${NAVY};font-weight:bold;">${pickupTime} Uhr</td></tr>
         <tr><td style="padding:6px 0;color:#666;">${labels.pickup}</td><td style="padding:6px 0;color:#333;">${addressIcon(booking.pickup_address)}${booking.pickup_address}</td></tr>
         <tr><td style="padding:6px 0;color:#666;">${labels.drop}</td><td style="padding:6px 0;color:#333;">${addressIcon(booking.dropoff_address)}${booking.dropoff_address}</td></tr>
         ${flightRow}
         <tr><td style="padding:6px 0;color:#666;">${labels.vehicle}</td><td style="padding:6px 0;color:#333;">${vehicleLabel}</td></tr>
         <tr><td style="padding:6px 0;color:#666;">${labels.pax}</td><td style="padding:6px 0;color:#333;">${booking.passengers}</td></tr>
-        <tr><td style="padding:6px 0;color:#666;">${labels.price}</td><td style="padding:6px 0;color:#1a365d;font-weight:bold;">€${formatPrice(booking.price)}</td></tr>
+        <tr><td style="padding:6px 0;color:#666;">${labels.price}</td><td style="padding:6px 0;color:${NAVY};font-weight:bold;">€${formatPrice(booking.price)}</td></tr>
       </table>
     </div>
-    <div style="background:#fff8e1;border:1px solid #f6c644;border-radius:6px;padding:15px;margin:20px 0;">
+    <div style="background:#fff8e1;border:1px solid ${GOLD};border-radius:6px;padding:15px;margin:20px 0;">
       <p style="margin:0;font-size:14px;color:#555;">${note}</p>
     </div>`;
 
   const contact = `
     <p style="font-size:14px;color:#555;">
-      📞 <a href="tel:+4915141620000" style="color:#1a365d;">+49 151 41620000</a><br>
-      💬 WhatsApp: <a href="https://wa.me/4915141620000" style="color:#1a365d;">+49 151 41620000</a><br>
-      ✉️ <a href="mailto:info@flughafen-muenchen.taxi" style="color:#1a365d;">info@flughafen-muenchen.taxi</a>
+      📞 <a href="tel:+4915141620000" style="color:${NAVY};">+49 151 41620000</a><br>
+      💬 WhatsApp: <a href="https://wa.me/4915141620000" style="color:${NAVY};">+49 151 41620000</a><br>
+      ✉️ <a href="mailto:${br.mail}" style="color:${NAVY};">${br.mail}</a>
     </p>`;
 
   const footer = `
-    <div style="background:#1a365d;padding:20px;text-align:center;">
-      <p style="color:#aaa;font-size:12px;margin:0;">© ${new Date().getFullYear()} Flughafen-muenchen.TAXI · <a href="https://flughafen-muenchen.taxi" style="color:#f6c644;">flughafen-muenchen.taxi</a></p>
+    <div style="background:${NAVY};padding:20px;text-align:center;">
+      <p style="color:#aaa;font-size:12px;margin:0;">© ${new Date().getFullYear()} ${NAME} · <a href="${br.site}" style="color:${GOLD};">${br.siteLabel}</a></p>
     </div>`;
 
   const headerSubtitle = lang === 'de'
@@ -636,7 +661,7 @@ export async function sendReminderEmail(booking: BookingNotificationData): Promi
       <p style="font-size:15px;color:#555;line-height:1.6;">wir möchten Sie an Ihre ${isAirport ? 'Flughafen-Fahrt' : 'Fahrt'} <strong>morgen</strong> erinnern. Wir freuen uns, Sie pünktlich zu Ihrem Ziel zu bringen.</p>
       ${detailsTable({ bn: 'Buchungsnummer', date: 'Datum', time: 'Abfahrtszeit', pickup: 'Abholadresse', drop: 'Zieladresse', vehicle: 'Fahrzeug', pax: 'Passagiere', price: 'Gesamtpreis' }, noteDE, pickupDateStr)}
       ${contact}
-      <p style="font-size:14px;color:#555;margin-top:25px;">Wir wünschen Ihnen eine angenehme Fahrt!<br><br>Mit freundlichen Grüßen,<br><strong>Ihr Flughafen-muenchen.TAXI Team</strong></p>`;
+      <p style="font-size:14px;color:#555;margin-top:25px;">Wir wünschen Ihnen eine angenehme Fahrt!<br><br>Mit freundlichen Grüßen,<br><strong>Ihr ${NAME} Team</strong></p>`;
   } else if (lang === 'en') {
     subject = `Reminder: Your transfer tomorrow – ${booking.booking_number}`;
     bodyHtml = `
@@ -644,7 +669,7 @@ export async function sendReminderEmail(booking: BookingNotificationData): Promi
       <p style="font-size:15px;color:#555;line-height:1.6;">This is a friendly reminder about your ${isAirport ? 'airport transfer' : 'transfer'} <strong>tomorrow</strong>. We look forward to getting you there on time.</p>
       ${detailsTable({ bn: 'Booking Number', date: 'Date', time: 'Pickup Time', pickup: 'Pickup Address', drop: 'Destination', vehicle: 'Vehicle', pax: 'Passengers', price: 'Total Price' }, noteEN, pickupDateStrEN)}
       ${contact}
-      <p style="font-size:14px;color:#555;margin-top:25px;">We wish you a pleasant journey!<br><br>Kind regards,<br><strong>Your Flughafen-muenchen.TAXI Team</strong></p>`;
+      <p style="font-size:14px;color:#555;margin-top:25px;">We wish you a pleasant journey!<br><br>Kind regards,<br><strong>Your ${NAME} Team</strong></p>`;
   } else {
     subject = `Hatırlatma: Yarınki transferiniz – ${booking.booking_number}`;
     bodyHtml = `
@@ -652,16 +677,16 @@ export async function sendReminderEmail(booking: BookingNotificationData): Promi
       <p style="font-size:15px;color:#555;line-height:1.6;"><strong>Yarınki</strong> ${isAirport ? 'havalimanı transferinizi' : 'transferinizi'} hatırlatmak istedik. Sizi zamanında ve konforlu şekilde hedefinize ulaştırmaktan mutluluk duyacağız.</p>
       ${detailsTable({ bn: 'Rezervasyon No', date: 'Tarih', time: 'Alış Saati', pickup: 'Alış Adresi', drop: 'Varış Adresi', vehicle: 'Araç', pax: 'Yolcu Sayısı', price: 'Toplam Tutar' }, noteTR, pickupDateStrTR)}
       ${contact}
-      <p style="font-size:14px;color:#555;margin-top:25px;">İyi yolculuklar dileriz!<br><br>Saygılarımızla,<br><strong>Flughafen-muenchen.TAXI Ekibi</strong></p>`;
+      <p style="font-size:14px;color:#555;margin-top:25px;">İyi yolculuklar dileriz!<br><br>Saygılarımızla,<br><strong>${NAME} Ekibi</strong></p>`;
   }
 
   const html = `<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
-<body style="font-family:Arial,sans-serif;background:#f4f4f4;margin:0;padding:0;">
+<body style="font-family:${fmt ? br.font : 'Arial,sans-serif'};background:${fmt ? br.pageBg : '#f4f4f4'};margin:0;padding:0;">
   <div style="max-width:600px;margin:30px auto;background:#ffffff;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.1);">
-    <div style="background:#1a365d;padding:30px;text-align:center;">
-      <h1 style="color:#f6c644;margin:0;font-size:22px;">Flughafen-muenchen.TAXI</h1>
+    <div style="background:${NAVY};padding:30px;text-align:center;">
+      ${fmt ? `<table align="center" cellpadding="0" cellspacing="0" style="margin:0 auto"><tr><td>${br.logoHtml}</td></tr></table>` : `<h1 style="color:${GOLD};margin:0;font-size:22px;">Flughafen-muenchen.TAXI</h1>`}
       <p style="color:#ffffff;margin:8px 0 0;font-size:14px;">${headerSubtitle}</p>
     </div>
     <div style="padding:30px;">
@@ -672,8 +697,8 @@ export async function sendReminderEmail(booking: BookingNotificationData): Promi
 </body>
 </html>`;
 
-  await resend.emails.send({
-    from: 'Flughafen-muenchen.TAXI <info@flughafen-muenchen.taxi>',
+  await sendViaResend({
+    ...senderFields(br),
     to: customerRecipient(booking.email),
     subject,
     html,

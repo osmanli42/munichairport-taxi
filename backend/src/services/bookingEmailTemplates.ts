@@ -9,17 +9,31 @@ import { BOOKING_CANCEL_REASONS, isBookingCancelReason } from './cancelReasons';
 import { formatPhoneDisplay } from '../utils/phone';
 import { hasCustomReturn, returnLeg } from '../utils/returnLeg';
 import { stopLegs } from '../utils/stopLeg';
+import { MAIN_BRAND, MailBrand, brandOf, customerNotes } from './mailBrand';
 
 const SITE = 'https://flughafen-muenchen.taxi';
 const PHONE = '+49 151 41620000';
 const PHONE_LINK = 'tel:+4915141620000';
 const WHATSAPP = 'https://wa.me/4915141620000';
-const MAIL = 'info@flughafen-muenchen.taxi';
 
-const C = {
-  navy: '#0f2747', navy2: '#1a365d', gold: '#c99a2e', goldSoft: '#fdf6e3',
-  text: '#111827', muted: '#6b7280', line: '#e5e7eb', soft: '#f6f7f9', green: '#047857',
-};
+// Farben + Marke der gerade gerenderten Mail. Kundenmails einer fmt-Buchung laufen über
+// withBrand() mit FMT_BRAND (services/mailBrand.ts); alles andere bleibt bei der Hauptmarke.
+// Rendern ist synchron, daher reicht ein Modul-Zustand, der danach zurückgesetzt wird.
+let C: MailBrand['colors'] = MAIN_BRAND.colors;
+let BR: MailBrand = MAIN_BRAND;
+function withBrand<T>(brand: MailBrand, render: () => T): T {
+  const prevC = C, prevBR = BR;
+  C = brand.colors; BR = brand;
+  try { return render(); } finally { C = prevC; BR = prevBR; }
+}
+
+/** Startseite der Marke (fmt hat keine /en- oder /tr-Seiten). */
+const brandHome = (lang: Lang) => BR.key === 'main' ? `${SITE}${lang === 'de' ? '' : `/${lang}`}` : BR.site;
+
+function brandFooter(lang: Lang): string {
+  return `${BR.name} · Eisvogelweg 2 · 85356 Freising<br>
+    <a href="${brandHome(lang)}" style="color:#9ca3af">${BR.siteLabel}</a>`;
+}
 
 type Lang = 'de' | 'en' | 'tr';
 
@@ -243,6 +257,13 @@ export function customerConfirmationEmail(
   b: BookingNotificationData,
   variant: 'received' | 'confirmed' = 'received',
 ): { subject: string; html: string } {
+  return withBrand(brandOf(b), () => renderCustomerConfirmation(b, variant));
+}
+
+function renderCustomerConfirmation(
+  b: BookingNotificationData,
+  variant: 'received' | 'confirmed',
+): { subject: string; html: string } {
   const lang: Lang = (['de', 'en', 'tr'].includes(b.language) ? b.language : 'de') as Lang;
   const t = variant === 'confirmed' ? { ...T[lang], ...CONFIRMED[lang] } : T[lang];
   const out = when(b.pickup_datetime, lang);
@@ -250,7 +271,7 @@ export function customerConfirmationEmail(
   const vehicle = VEHICLE[b.vehicle_type] || VEHICLE.kombi;
   const airportPickup = isAirport(b.pickup_address) || (!!back && isAirport(returnLeg(b).from));
   const firstName = String(b.name || '').trim();
-  const { pet, rest: notes } = splitPet(b.notes);
+  const { pet, rest: notes } = splitPet(customerNotes(b.notes));
 
   const dateBlock = (label: string, w: { day: string; time: string }) => `
     <td style="vertical-align:top;padding-right:12px">
@@ -261,10 +282,10 @@ export function customerConfirmationEmail(
 
   const prices = priceRows(b, t, false);
   const html = `
-<div style="background:#eef1f5;padding:20px 10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<div style="background:${BR.pageBg};padding:20px 10px;font-family:${BR.font}">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#fff;border-radius:18px;overflow:hidden;border:1px solid ${C.line}">
-  <tr><td style="background:${C.navy};padding:22px 20px 20px">
-    <img src="${SITE}/images/logo-wide-400.webp" width="200" alt="Flughafen-München.TAXI" style="display:block;border:0;max-width:200px;height:auto">
+  <tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
+    ${BR.logoHtml}
     <div style="margin-top:18px">
       <span style="display:inline-block;background:#10b981;color:#fff;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px">✓ ${t.status}</span>
     </div>
@@ -298,7 +319,7 @@ export function customerConfirmationEmail(
         <div style="font-size:13px;color:${C.muted};margin-top:4px">👤 ${b.passengers} ${t.passengers} · 🧳 ${b.luggage_count} ${t.pieces}</div>
       </td>
       <td width="150" style="vertical-align:middle;text-align:right">
-        <img src="${SITE}/images/${vehicle.img}.webp" width="150" alt="" style="display:block;border:0;width:150px;height:auto;border-radius:10px;margin-left:auto">
+        <img src="${BR.vehicleImg(vehicle.img)}" width="150" alt="" style="display:block;border:0;width:150px;height:auto;border-radius:10px;margin-left:auto">
       </td>
     </tr></table>
   `)}
@@ -315,9 +336,9 @@ export function customerConfirmationEmail(
       ${b.payment_method === 'card' && !b.company_name ? `<div style="color:${C.muted};font-size:12px;margin-top:3px">${t.cardHint}</div>` : ''}
     </div>
     <div style="margin-top:8px;font-size:12px;color:${C.green}">✓ ${t.fixed}</div>
-  `, `background:${C.goldSoft};border-color:#f1e2b8`)}
+  `, `background:${C.goldSoft};border-color:${C.goldLine}`)}
 
-  ${b.flight_number || b.return_flight_number || b.pickup_sign || b.child_seat || b.notes || b.rechnung_adresse ? card(`
+  ${b.flight_number || b.return_flight_number || b.pickup_sign || b.child_seat || notes || pet || b.rechnung_adresse ? card(`
     ${heading(t.details)}
     ${infoRows([
       b.flight_number ? [t.flight, esc(b.flight_number)] : null,
@@ -356,13 +377,12 @@ export function customerConfirmationEmail(
         <a href="${PHONE_LINK}" style="display:inline-block;margin:4px 6px 4px 0;padding:10px 14px;border-radius:10px;background:${C.gold};color:${C.navy};font-size:14px;font-weight:700;text-decoration:none">📞 ${t.call}</a>
         <a href="${WHATSAPP}" style="display:inline-block;margin:4px 6px 4px 0;padding:10px 14px;border-radius:10px;background:#25d366;color:#fff;font-size:14px;font-weight:700;text-decoration:none">💬 ${t.write}</a>
       </div>
-      <div style="font-size:12px;color:#cbd5e1;margin-top:10px">${PHONE} · <a href="mailto:${MAIL}" style="color:#cbd5e1">${MAIL}</a></div>
+      <div style="font-size:12px;color:#cbd5e1;margin-top:10px">${PHONE} · <a href="mailto:${BR.mail}" style="color:#cbd5e1">${BR.mail}</a></div>
     </div>
   </td></tr>
 
   <tr><td style="padding:0 20px 22px;text-align:center;font-size:11px;color:#9ca3af;line-height:1.6">
-    Flughafen-München.TAXI · Eisvogelweg 2 · 85356 Freising<br>
-    <a href="${SITE}${lang === 'de' ? '' : `/${lang}`}" style="color:#9ca3af">flughafen-muenchen.taxi</a>
+    ${brandFooter(lang)}
     ${b.open_pixel_url && variant === 'received' ? `<img src="${esc(b.open_pixel_url)}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">` : ''}
   </td></tr>
 </table>
@@ -376,6 +396,7 @@ export function customerConfirmationEmail(
 
 export function adminNotificationEmail(b: BookingNotificationData): { subject: string; html: string } {
   const t = T.de;
+  const fmtSite = brandOf(b).key === 'fmt';
   const out = when(b.pickup_datetime, 'de');
   const back = b.return_datetime ? when(b.return_datetime, 'de') : null;
   const vehicle = VEHICLE[b.vehicle_type] || VEHICLE.kombi;
@@ -407,7 +428,7 @@ export function adminNotificationEmail(b: BookingNotificationData): { subject: s
   <tr><td style="background:${C.navy};padding:18px 20px">
     <table width="100%" cellpadding="0" cellspacing="0"><tr>
       <td>
-        <div style="font-size:12px;color:${C.gold};font-weight:700;letter-spacing:.08em;text-transform:uppercase">🚕 Neue Buchung · ${esc(b.booking_number)}</div>
+        <div style="font-size:12px;color:${C.gold};font-weight:700;letter-spacing:.08em;text-transform:uppercase">🚕 Neue Buchung · ${esc(b.booking_number)}${fmtSite ? ' · <span style="background:#C9A76B;color:#0D121B;padding:1px 6px;border-radius:4px">fmt</span>' : ''}</div>
         <div style="font-size:15px;color:#cbd5e1;margin-top:6px">${esc(out.day)}</div>
         <div style="font-size:28px;color:#fff;font-weight:800;line-height:1.1">${esc(out.time)}</div>
         ${back ? `<div style="font-size:14px;color:#cbd5e1;margin-top:2px">⇄ Rückfahrt ${esc(back.day)} · ${esc(back.time)}</div>` : ''}
@@ -473,7 +494,8 @@ export function adminNotificationEmail(b: BookingNotificationData): { subject: s
 </table>
 </div>`;
 
-  const subject = `🚕 Neue Buchung · ${out.day} ${out.time} · ${money(b.price)} · ${adminPay(b.payment_method)} · ${b.name}`;
+  // fmt = Buchung über flughafen-muenchen-taxi.de (services/mailBrand.ts)
+  const subject = `🚕 Neue Buchung${fmtSite ? ' (fmt)' : ''} · ${out.day} ${out.time} · ${money(b.price)} · ${adminPay(b.payment_method)} · ${b.name}`;
   return { subject, html };
 }
 
@@ -528,6 +550,10 @@ function cancelledTrip(b: BookingNotificationData, lang: Lang, c: Record<string,
 const CANCEL_NOTE_LABEL: Record<Lang, string> = { de: 'Hinweis', en: 'Note', tr: 'Not' };
 
 export function customerCancellationEmail(b: BookingNotificationData): { subject: string; html: string } {
+  return withBrand(brandOf(b), () => renderCustomerCancellation(b));
+}
+
+function renderCustomerCancellation(b: BookingNotificationData): { subject: string; html: string } {
   const lang: Lang = (['de', 'en', 'tr'].includes(b.language) ? b.language : 'de') as Lang;
   // Cancelled by us with a reason: the reason text replaces the generic "successfully
   // cancelled" intro, which only fits when the customer cancelled themselves.
@@ -535,10 +561,10 @@ export function customerCancellationEmail(b: BookingNotificationData): { subject
   const c = reasonIntro ? { ...CANCEL[lang], intro: esc(reasonIntro) } : CANCEL[lang];
   const note = String(b.cancel_note || '').trim();
   const html = `
-<div style="background:#eef1f5;padding:20px 10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<div style="background:${BR.pageBg};padding:20px 10px;font-family:${BR.font}">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#fff;border-radius:18px;overflow:hidden;border:1px solid ${C.line}">
-  <tr><td style="background:${C.navy};padding:22px 20px 20px">
-    <img src="${SITE}/images/logo-wide-400.webp" width="200" alt="Flughafen-München.TAXI" style="display:block;border:0;max-width:200px;height:auto">
+  <tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
+    ${BR.logoHtml}
     <div style="margin-top:18px">
       <span style="display:inline-block;background:#ef4444;color:#fff;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px">✕ ${c.status}</span>
     </div>
@@ -558,8 +584,8 @@ export function customerCancellationEmail(b: BookingNotificationData): { subject
 
   ${card(`
     <div style="font-size:14px;color:${C.text};line-height:1.55">${c.outro}</div>
-    <div style="margin-top:14px">${button(`${SITE}${lang === 'de' ? '' : `/${lang}`}`, `🚕 ${c.newBooking}`)}</div>
-  `, `background:${C.goldSoft};border-color:#f1e2b8`)}
+    <div style="margin-top:14px">${button(brandHome(lang), `🚕 ${c.newBooking}`)}</div>
+  `, `background:${C.goldSoft};border-color:${C.goldLine}`)}
 
   <tr><td style="padding:6px 20px 22px">
     <div style="background:${C.navy};border-radius:14px;padding:18px">
@@ -568,13 +594,12 @@ export function customerCancellationEmail(b: BookingNotificationData): { subject
         <a href="${PHONE_LINK}" style="display:inline-block;margin:4px 6px 4px 0;padding:10px 14px;border-radius:10px;background:${C.gold};color:${C.navy};font-size:14px;font-weight:700;text-decoration:none">📞 ${c.call}</a>
         <a href="${WHATSAPP}" style="display:inline-block;margin:4px 6px 4px 0;padding:10px 14px;border-radius:10px;background:#25d366;color:#fff;font-size:14px;font-weight:700;text-decoration:none">💬 WhatsApp</a>
       </div>
-      <div style="font-size:12px;color:#cbd5e1;margin-top:10px">${PHONE} · <a href="mailto:${MAIL}" style="color:#cbd5e1">${MAIL}</a></div>
+      <div style="font-size:12px;color:#cbd5e1;margin-top:10px">${PHONE} · <a href="mailto:${BR.mail}" style="color:#cbd5e1">${BR.mail}</a></div>
     </div>
   </td></tr>
 
   <tr><td style="padding:0 20px 22px;text-align:center;font-size:11px;color:#9ca3af;line-height:1.6">
-    Flughafen-München.TAXI · Eisvogelweg 2 · 85356 Freising<br>
-    <a href="${SITE}${lang === 'de' ? '' : `/${lang}`}" style="color:#9ca3af">flughafen-muenchen.taxi</a>
+    ${brandFooter(lang)}
     ${b.open_pixel_url ? `<img src="${esc(b.open_pixel_url)}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">` : ''}
   </td></tr>
 </table>
@@ -698,6 +723,10 @@ function changeRows(ch: BookingChanges, lang: Lang, label: { pickup: string; pas
 }
 
 export function customerChangeEmail(b: BookingNotificationData, ch: BookingChanges): { subject: string; html: string } {
+  return withBrand(brandOf(b), () => renderCustomerChange(b, ch));
+}
+
+function renderCustomerChange(b: BookingNotificationData, ch: BookingChanges): { subject: string; html: string } {
   const lang: Lang = (['de', 'en', 'tr'].includes(b.language) ? b.language : 'de') as Lang;
   const c = CHANGED[lang];
   const t = T[lang];
@@ -710,10 +739,10 @@ export function customerChangeEmail(b: BookingNotificationData, ch: BookingChang
       <div style="font-size:24px;color:${C.navy};font-weight:800;line-height:1.1">${esc(w.time)}</div>
     </td>`;
   const html = `
-<div style="background:#eef1f5;padding:20px 10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<div style="background:${BR.pageBg};padding:20px 10px;font-family:${BR.font}">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#fff;border-radius:18px;overflow:hidden;border:1px solid ${C.line}">
-  <tr><td style="background:${C.navy};padding:22px 20px 20px">
-    <img src="${SITE}/images/logo-wide-400.webp" width="200" alt="Flughafen-München.TAXI" style="display:block;border:0;max-width:200px;height:auto">
+  <tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
+    ${BR.logoHtml}
     <div style="margin-top:18px">
       <span style="display:inline-block;background:${C.green};color:#fff;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px">✓ ${c.status}</span>
     </div>
@@ -739,7 +768,7 @@ export function customerChangeEmail(b: BookingNotificationData, ch: BookingChang
     <div style="margin-top:12px;font-size:12px;color:${C.muted}">${(VEHICLE[b.vehicle_type] || VEHICLE.kombi).label[lang]} · 👤 ${b.passengers} ${c.persons} · 🧳 ${b.luggage_count || 0} ${c.bags}</div>
   `)}
 
-  ${card(`<div style="font-size:14px;color:${C.text};line-height:1.55">${c.outro}</div>`, `background:${C.goldSoft};border-color:#f1e2b8`)}
+  ${card(`<div style="font-size:14px;color:${C.text};line-height:1.55">${c.outro}</div>`, `background:${C.goldSoft};border-color:${C.goldLine}`)}
 
   <tr><td style="padding:6px 20px 22px">
     <div style="background:${C.navy};border-radius:14px;padding:18px">
@@ -748,13 +777,12 @@ export function customerChangeEmail(b: BookingNotificationData, ch: BookingChang
         <a href="${PHONE_LINK}" style="display:inline-block;margin:4px 6px 4px 0;padding:10px 14px;border-radius:10px;background:${C.gold};color:${C.navy};font-size:14px;font-weight:700;text-decoration:none">📞 ${c.call}</a>
         <a href="${WHATSAPP}" style="display:inline-block;margin:4px 6px 4px 0;padding:10px 14px;border-radius:10px;background:#25d366;color:#fff;font-size:14px;font-weight:700;text-decoration:none">💬 WhatsApp</a>
       </div>
-      <div style="font-size:12px;color:#cbd5e1;margin-top:10px">${PHONE} · <a href="mailto:${MAIL}" style="color:#cbd5e1">${MAIL}</a></div>
+      <div style="font-size:12px;color:#cbd5e1;margin-top:10px">${PHONE} · <a href="mailto:${BR.mail}" style="color:#cbd5e1">${BR.mail}</a></div>
     </div>
   </td></tr>
 
   <tr><td style="padding:0 20px 22px;text-align:center;font-size:11px;color:#9ca3af;line-height:1.6">
-    Flughafen-München.TAXI · Eisvogelweg 2 · 85356 Freising<br>
-    <a href="${SITE}${lang === 'de' ? '' : `/${lang}`}" style="color:#9ca3af">flughafen-muenchen.taxi</a>
+    ${brandFooter(lang)}
   </td></tr>
 </table>
 </div>`;
@@ -936,10 +964,10 @@ export function customerGutscheinEmail(g: GutscheinMailData): { subject: string;
     .map(s => `<p style="margin:0 0 10px;font-size:15px;color:${C.text};line-height:1.6">${esc(s).replace(/\n/g, '<br>')}</p>`).join('');
 
   const html = `
-<div style="background:#eef1f5;padding:20px 10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<div style="background:${BR.pageBg};padding:20px 10px;font-family:${BR.font}">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#fff;border-radius:18px;overflow:hidden;border:1px solid ${C.line}">
-  <tr><td style="background:${C.navy};padding:22px 20px 20px">
-    <img src="${SITE}/images/logo-wide-400.webp" width="200" alt="Flughafen-München.TAXI" style="display:block;border:0;max-width:200px;height:auto">
+  <tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
+    ${BR.logoHtml}
     <div style="margin-top:18px">
       <span style="display:inline-block;background:${C.gold};color:${C.navy};font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px">🎁 ${t.badge}</span>
     </div>
@@ -974,13 +1002,12 @@ export function customerGutscheinEmail(g: GutscheinMailData): { subject: string;
         <a href="${PHONE_LINK}" style="display:inline-block;margin:4px 6px 4px 0;padding:10px 14px;border-radius:10px;background:${C.gold};color:${C.navy};font-size:14px;font-weight:700;text-decoration:none">📞 ${t.call}</a>
         <a href="${WHATSAPP}" style="display:inline-block;margin:4px 6px 4px 0;padding:10px 14px;border-radius:10px;background:#25d366;color:#fff;font-size:14px;font-weight:700;text-decoration:none">💬 ${t.write}</a>
       </div>
-      <div style="font-size:12px;color:#cbd5e1;margin-top:10px">${PHONE} · <a href="mailto:${MAIL}" style="color:#cbd5e1">${MAIL}</a></div>
+      <div style="font-size:12px;color:#cbd5e1;margin-top:10px">${PHONE} · <a href="mailto:${BR.mail}" style="color:#cbd5e1">${BR.mail}</a></div>
     </div>
   </td></tr>
 
   <tr><td style="padding:0 20px 22px;text-align:center;font-size:11px;color:#9ca3af;line-height:1.6">
-    Flughafen-München.TAXI · Eisvogelweg 2 · 85356 Freising<br>
-    <a href="${SITE}${lang === 'de' ? '' : `/${lang}`}" style="color:#9ca3af">flughafen-muenchen.taxi</a>
+    ${brandFooter(lang)}
   </td></tr>
 </table>
 </div>`;
@@ -1095,10 +1122,10 @@ export function customerCampaignEmail(m: CampaignMailData): { subject: string; h
     </div>` : '';
 
   const html = `
-<div style="background:#eef1f5;padding:20px 10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<div style="background:${BR.pageBg};padding:20px 10px;font-family:${BR.font}">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#fff;border-radius:18px;overflow:hidden;border:1px solid ${C.line}">
-  <tr><td style="background:${C.navy};padding:22px 20px 20px">
-    <img src="${SITE}/images/logo-wide-400.webp" width="200" alt="Flughafen-München.TAXI" style="display:block;border:0;max-width:200px;height:auto">
+  <tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
+    ${BR.logoHtml}
     ${m.badge ? `<div style="margin-top:18px"><span style="display:inline-block;background:${C.gold};color:${C.navy};font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px">${esc(m.badge)}</span></div>` : ''}
     <div style="font-size:22px;color:#fff;font-weight:700;margin-top:${m.badge ? 10 : 18}px">${t.hello}${name ? ` ${esc(name)}` : ''},</div>
   </td></tr>
@@ -1117,7 +1144,7 @@ export function customerCampaignEmail(m: CampaignMailData): { subject: string; h
         <a href="${PHONE_LINK}" style="display:inline-block;margin:4px 6px 4px 0;padding:10px 14px;border-radius:10px;background:${C.gold};color:${C.navy};font-size:14px;font-weight:700;text-decoration:none">📞 ${t.call}</a>
         <a href="${WHATSAPP}" style="display:inline-block;margin:4px 6px 4px 0;padding:10px 14px;border-radius:10px;background:#25d366;color:#fff;font-size:14px;font-weight:700;text-decoration:none">💬 WhatsApp</a>
       </div>
-      <div style="font-size:12px;color:#cbd5e1;margin-top:10px">${PHONE} · <a href="mailto:${MAIL}" style="color:#cbd5e1">${MAIL}</a></div>
+      <div style="font-size:12px;color:#cbd5e1;margin-top:10px">${PHONE} · <a href="mailto:${BR.mail}" style="color:#cbd5e1">${BR.mail}</a></div>
     </div>
   </td></tr>
 

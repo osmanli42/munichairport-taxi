@@ -2,8 +2,8 @@
 // time) and the "endgültige Bestätigung" mail sent when the admin confirms the booking —
 // from the button in the new-booking mail (routes/booking-confirm.ts) or the admin panel.
 import { query, run } from '../db';
-import { Resend } from 'resend';
-import { BookingNotificationData } from './notifications';
+import { BookingNotificationData, sendViaResend } from './notifications';
+import { brandOf, senderFields } from './mailBrand';
 import { customerConfirmationEmail } from './bookingEmailTemplates';
 import { customerRecipient } from '../utils/recipient';
 
@@ -38,6 +38,7 @@ export async function buildCustomerMailData(booking: any): Promise<BookingNotifi
 
   return {
     booking_number: booking.booking_number,
+    site: booking.site,
     name: booking.name,
     email: booking.email,
     phone: booking.phone,
@@ -105,13 +106,13 @@ export async function sendFinalConfirmation(
   try {
     if (!process.env.RESEND_API_KEY) throw new Error('RESEND_API_KEY fehlt');
     const { subject, html } = customerConfirmationEmail(await buildCustomerMailData(booking), 'confirmed');
-    const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
-      from: 'Flughafen-muenchen.TAXI <info@flughafen-muenchen.taxi>',
+    // Absender nach Marke der Buchung (fmt-Buchungen: flughafen-muenchen-taxi.de, services/mailBrand.ts)
+    await sendViaResend({
+      ...senderFields(brandOf(booking)),
       to: customerRecipient(booking.email),
       subject,
       html,
-    });
-    if (error) throw new Error(error.message);
+    }, 1);
   } catch (e: any) {
     console.error(`[final-confirm] ${booking.booking_number}:`, e?.message || e);
     return { ok: false, reason: 'send_failed', error: String(e?.message || e) };

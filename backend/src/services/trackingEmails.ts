@@ -4,6 +4,8 @@
 
 import { Resend } from 'resend';
 import { customerRecipient } from '../utils/recipient';
+import { brandOf, senderFields, MailBrand } from './mailBrand';
+import { sendViaResend } from './notifications';
 import type { AlertKind, L3, MeetingPointKey } from './driverTracking';
 
 const FROM_EMAIL = 'info@flughafen-muenchen.taxi';
@@ -30,30 +32,38 @@ function plateHtml(plate: string): string {
     + `<span style="display:inline-block;padding:3px 8px">${esc(plate)}</span></span>`;
 }
 
-function layout(title: string, inner: string, lang: 'de' | 'en'): string {
+// Kundenmails einer fmt-Buchung im Erscheinungsbild von flughafen-muenchen-taxi.de (services/mailBrand.ts)
+const brandColors = (br: MailBrand) => br.key === 'fmt'
+  ? { navy: br.colors.navy, gold: br.colors.gold, page: br.pageBg, font: br.font }
+  : { navy: '#1a365d', gold: '#f6c644', page: '#eef2f7', font: 'Arial,Helvetica,sans-serif' };
+
+function layout(title: string, inner: string, lang: 'de' | 'en', br: MailBrand): string {
+  const k = brandColors(br);
   const help = lang === 'en' ? 'Questions? We are here for you:' : 'Fragen? Wir sind für Sie da:';
   const why = lang === 'en'
     ? 'You are receiving this e-mail because you booked a ride with us.'
     : 'Sie erhalten diese E-Mail, weil Sie bei uns eine Fahrt gebucht haben.';
   return `<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${esc(title)}</title></head>
-<body style="margin:0;padding:0;background:#eef2f7;font-family:Arial,Helvetica,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f7;">
+<body style="margin:0;padding:0;background:${k.page};font-family:${k.font};">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:${k.page};">
     <tr><td align="center" style="padding:24px 12px;">
       <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 4px 18px rgba(0,0,0,0.08);">
-        <tr><td style="background:#1a365d;padding:24px 32px;text-align:center;">
-          <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:bold;letter-spacing:0.5px;">Flughafen-muenchen.TAXI</h1>
+        <tr><td style="background:${k.navy};padding:24px 32px;text-align:center;${br.key === 'fmt' ? `border-bottom:3px solid ${k.gold};` : ''}">
+          ${br.key === 'fmt'
+            ? `<table align="center" cellpadding="0" cellspacing="0" style="margin:0 auto"><tr><td>${br.logoHtml}</td></tr></table>`
+            : '<h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:bold;letter-spacing:0.5px;">Flughafen-muenchen.TAXI</h1>'}
         </td></tr>
         <tr><td style="padding:30px 32px 8px;">${inner}</td></tr>
         <tr><td style="padding:16px 32px 24px;">
-          <div style="background:#1a365d;border-radius:8px;padding:16px;text-align:center;">
+          <div style="background:${k.navy};border-radius:8px;padding:16px;text-align:center;">
             <p style="margin:0 0 6px;color:#ffffff;font-size:13px;">${help}</p>
-            <p style="margin:4px 0;"><a href="tel:${COMPANY_PHONE_TEL}" style="color:#f6c644;text-decoration:none;font-weight:bold;">📞 ${COMPANY_PHONE}</a>
-            &nbsp;·&nbsp;<a href="https://wa.me/${COMPANY_WHATSAPP}" style="color:#f6c644;text-decoration:none;font-weight:bold;">💬 WhatsApp</a></p>
+            <p style="margin:4px 0;"><a href="tel:${COMPANY_PHONE_TEL}" style="color:${k.gold};text-decoration:none;font-weight:bold;">📞 ${COMPANY_PHONE}</a>
+            &nbsp;·&nbsp;<a href="https://wa.me/${COMPANY_WHATSAPP}" style="color:${k.gold};text-decoration:none;font-weight:bold;">💬 WhatsApp</a></p>
           </div>
         </td></tr>
         <tr><td style="background:#f9fafb;padding:14px 32px;text-align:center;border-top:1px solid #e5e7eb;">
-          <p style="margin:0;color:#9ca3af;font-size:11px;">Flughafen-muenchen.TAXI · Eisvogelweg 2, 85356 Freising</p>
+          <p style="margin:0;color:#9ca3af;font-size:11px;">${br.key === 'fmt' ? `${br.name} · Eisvogelweg 2, 85356 Freising · <a href="${br.site}" style="color:#9ca3af">${br.siteLabel}</a>` : 'Flughafen-muenchen.TAXI · Eisvogelweg 2, 85356 Freising'}</p>
           <p style="margin:6px 0 0;color:#9ca3af;font-size:10px;">${why}</p>
         </td></tr>
       </table>
@@ -62,9 +72,10 @@ function layout(title: string, inner: string, lang: 'de' | 'en'): string {
 </body></html>`;
 }
 
-function button(href: string, label: string): string {
+function button(href: string, label: string, br: MailBrand = brandOf(null)): string {
+  const k = brandColors(br);
   return `<div style="text-align:center;margin:26px 0 8px;">
-    <a href="${esc(href)}" style="display:inline-block;background:#f6c644;color:#1a365d;padding:14px 30px;border-radius:8px;font-weight:bold;font-size:16px;text-decoration:none;">${esc(label)}</a>
+    <a href="${esc(href)}" style="display:inline-block;background:${k.gold};color:${k.navy};padding:14px 30px;border-radius:8px;font-weight:bold;font-size:16px;text-decoration:none;">${esc(label)}</a>
   </div>`;
 }
 
@@ -84,18 +95,19 @@ export async function sendTrackingCustomerEmail(kind: 'link' | 'enroute' | 'arri
     return;
   }
   const { subject, html } = buildTrackingCustomerEmail(kind, input);
-  const resend = new Resend(RESEND_API_KEY);
-  const { error } = await resend.emails.send({
-    from: `Flughafen München Taxi <${FROM_EMAIL}>`,
+  const br = brandOf(b);
+  await sendViaResend({
+    ...(br.key === 'main' ? { from: `Flughafen München Taxi <${FROM_EMAIL}>` } : senderFields(br)),
     to: customerRecipient(b.email),
     subject,
     html,
-  });
-  if (error) throw new Error(`Resend: ${error.message}`);
+  }, 1);
 }
 
 export function buildTrackingCustomerEmail(kind: 'link' | 'enroute' | 'arrived', input: CustomerMailInput): { subject: string; html: string } {
   const b = input.booking;
+  const br = brandOf(b);
+  const k = brandColors(br);
   const lang: 'de' | 'en' = b.language === 'en' ? 'en' : 'de';
   const en = lang === 'en';
   const driver = b.driver_name ? esc(b.driver_name) : (en ? 'Your driver' : 'Ihr Fahrer');
@@ -147,16 +159,16 @@ export function buildTrackingCustomerEmail(kind: 'link' | 'enroute' | 'arrived',
 
   const inner = `
     <p style="margin:0 0 6px;color:#374151;font-size:15px;">${salutation}</p>
-    <h2 style="margin:0 0 10px;color:#1a365d;font-size:22px;">${headline}</h2>
+    <h2 style="margin:0 0 10px;color:${k.navy};font-size:22px;">${headline}</h2>
     <p style="margin:0 0 16px;color:#374151;font-size:15px;line-height:1.55;">${lead}</p>
     <table cellpadding="0" cellspacing="0" style="width:100%;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb;">
       ${driverRow}${vehicle}${pickupRow}
     </table>
     ${meeting}
-    ${button(input.trackUrl, en ? 'Track ride live' : 'Fahrt live verfolgen')}
+    ${button(input.trackUrl, en ? 'Track ride live' : 'Fahrt live verfolgen', br)}
     <p style="margin:6px 0 0;text-align:center;color:#9ca3af;font-size:11px;">${en ? 'Booking' : 'Buchung'} ${esc(b.booking_number)}</p>`;
 
-  return { subject, html: layout(subject, inner, lang) };
+  return { subject, html: layout(subject, inner, lang, br) };
 }
 
 const ADMIN_LABEL: Record<AlertKind, string> = {
@@ -187,7 +199,7 @@ export async function sendTrackingAdminEmail(kind: AlertKind, b: any, detail: st
     from: `Tracking <${FROM_EMAIL}>`,
     to: to || ADMIN_EMAIL,
     subject,
-    html: layout(subject, inner, 'de'),
+    html: layout(subject, inner, 'de', brandOf(null)),
   });
   if (error) throw new Error(`Resend: ${error.message}`);
 }

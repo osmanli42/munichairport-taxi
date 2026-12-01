@@ -23,6 +23,7 @@ import { berlinWallNow, parseClock, rideBeforeNightEnds } from '../utils/nightWi
 import { socialProofPlace, socialProofGuestName, socialProofRoundMins, isSocialProofTest } from '../utils/socialProofPlace';
 import { berlinNowSql } from '../utils/berlinTime';
 import { bookingConfirmUrl, mailOpenPixelUrl } from '../utils/bookingConfirmToken';
+import { brandOf } from '../services/mailBrand';
 import { normalizePickup, wallMs, toWholeNumber, editHoursFrom, checkCapacity, ruleDependsOnTripTime, BOOKING_EDIT_MAX_DAYS_AHEAD } from '../utils/bookingEdit';
 
 const ENCRYPT_KEY = (process.env.CARD_ENCRYPT_KEY || 'muc-taxi-card-secret-key-32chars!').slice(0, 32);
@@ -663,7 +664,10 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
           `SELECT site FROM visitor_sessions WHERE site IS NOT NULL AND (session_id = ? OR visitor_id = ?) LIMIT 1`,
           [session_id || '', visitor_id || ''])
       : [];
-    const experimentVariant = partnerVisit ? null : (variantString(visitor_id, expSettings) || null);
+    // Herkunftsseite: flughafen-muenchen-taxi.de kennzeichnet seine Buchungen in der Notiz
+    // (services/mailBrand.ts). Steuert das Erscheinungsbild der Kundenmails.
+    const bookingSite = !companyAuth && brandOf({ notes }).key === 'fmt' ? 'fmt' : null;
+    const experimentVariant = partnerVisit || bookingSite ? null : (variantString(visitor_id, expSettings) || null);
 
     const result = await run(`
       INSERT INTO bookings (
@@ -677,10 +681,10 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
         rechnung_required, rechnung_adresse, phone_e164, auto_discount_id, auto_discount_amount,
         return_pickup_address, return_dropoff_address, return_pickup_lat, return_pickup_lng,
         return_dropoff_lat, return_dropoff_lng, return_distance_km, return_duration_minutes,
-        return_flight_number, oneway_leg_price, return_price
+        return_flight_number, oneway_leg_price, return_price, site
       ) VALUES (
         ?, 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       )
     `, [
       booking_number,
@@ -742,6 +746,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       customReturn && return_flight_number ? String(return_flight_number).trim().slice(0, 20) || null : null,
       customReturn ? effectiveOneWay : null,
       customReturn?.legPrice ?? null,
+      bookingSite,
     ]);
 
     // Record the confirmed PaymentIntent for online payments
@@ -825,6 +830,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
     // Send notifications asynchronously
     const notificationData: BookingNotificationData = {
       booking_number,
+      site: bookingSite || undefined,
       name,
       email,
       phone,
@@ -1385,6 +1391,7 @@ router.post('/manage/cancel', async (req: Request, res: Response): Promise<void>
     const { sendCancellationEmail, sendAdminCancellationEmail, sendAdminNightCancelRequestEmail, sendPartnerCancelCopy } = await import('../services/notifications');
     const notificationData = {
       booking_number: booking.booking_number,
+      site: booking.site,
       name: booking.name,
       email: booking.email,
       phone: booking.phone,
@@ -1654,6 +1661,7 @@ router.post('/manage/update', async (req: Request, res: Response): Promise<void>
     const { sendBookingChangeNotifications } = await import('../services/notifications');
     sendBookingChangeNotifications({
       booking_number: updated.booking_number,
+      site: updated.site,
       name: updated.name,
       email: updated.email,
       phone: updated.phone,

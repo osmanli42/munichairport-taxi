@@ -1387,6 +1387,15 @@ export async function initializeDatabase(): Promise<void> {
       await conn.execute(`ALTER TABLE bookings ADD COLUMN experiment_variant VARCHAR(80) DEFAULT NULL`);
     } catch (e: any) { if (!e.message?.includes('Duplicate column')) throw e; }
 
+    // Migration: Herkunftsseite der Buchung. 'fmt' = flughafen-muenchen-taxi.de (dessen Backend
+    // setzt das Notiz-Kennzeichen "[flughafen-muenchen-taxi.de]"); NULL = diese Seite.
+    // Steuert das Erscheinungsbild der Kundenmails (services/mailBrand.ts).
+    try {
+      await conn.execute(`ALTER TABLE bookings ADD COLUMN site VARCHAR(10) DEFAULT NULL`);
+      await conn.execute(
+        `UPDATE bookings SET site = 'fmt' WHERE site IS NULL AND notes LIKE '[flughafen-muenchen-taxi.de]%'`);
+    } catch (e: any) { if (!e.message?.includes('Duplicate column')) throw e; }
+
     // Alias-Zuordnung: Kalender-Eventtext → Firma (z.B. "BMW" → company 3)
     await conn.execute(`
       CREATE TABLE IF NOT EXISTS company_aliases (

@@ -501,6 +501,7 @@ router.patch('/bookings/:id/status', authenticateAdmin, async (req: AuthRequest,
     } catch { /* no pixel */ }
     sendCancellationEmail({
       booking_number: booking.booking_number,
+      site: booking.site,
       name: booking.name,
       email: booking.email,
       phone: booking.phone,
