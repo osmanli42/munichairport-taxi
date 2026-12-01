@@ -2,9 +2,13 @@
 // and a button — mail scanners (Outlook Safe Links, Gmail) open links on their own, so the
 // customer mail is sent only by the POST from that button.
 import { Router, Request, Response } from 'express';
+import crypto from 'crypto';
 import { query } from '../db';
 import { verifyBookingConfirmToken } from '../utils/bookingConfirmToken';
 import { sendFinalConfirmation } from '../services/bookingConfirmed';
+import { stopLegs } from '../utils/stopLeg';
+import { returnLeg } from '../utils/returnLeg';
+import { formatPhoneDisplay } from '../utils/phone';
 
 const router = Router();
 
@@ -37,6 +41,9 @@ function page(title: string, body: string): string {
   .note{font-size:13px;color:#6b7280;margin-top:10px;line-height:1.5}
   .ok{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.5;margin-bottom:14px}
   .warn{background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.5;margin-bottom:14px}
+  .copy{margin-top:18px;padding-top:16px;border-top:1px solid #e5e7eb}
+  .copy b{display:block;font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.05em;font-weight:600;margin-bottom:6px}
+  .copy textarea{width:100%;box-sizing:border-box;border:1px solid #d1d5db;border-radius:12px;padding:12px;font:14px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#111827;background:#f9fafb;resize:vertical}
   .err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.5;margin-bottom:14px}
 </style></head><body><div class="wrap"><div class="card">${body}</div></div></body></html>`;
 }
@@ -44,9 +51,74 @@ function page(title: string, body: string): string {
 async function loadBooking(bn: string): Promise<any | null> {
   const [b] = await query<any>(
     `SELECT booking_number, name, email, phone, pickup_address, dropoff_address, pickup_datetime, return_datetime,
-            trip_type, price, status, language, confirmed_email_sent_at
+            trip_type, price, status, language, confirmed_email_sent_at,
+            flight_number, flight_info, return_flight_number, return_pickup_address, return_dropoff_address,
+            zwischenstopp_address, zwischenstopp_leg, vehicle_type, passengers, luggage_count, pickup_sign,
+            payment_method, child_seat
        FROM bookings WHERE booking_number = ?`, [bn]);
   return b || null;
+}
+
+// Fertiger Bestätigungstext zum Kopieren (WhatsApp / eigene Mail) — gleicher Inhalt wie die Kundenmail, als Klartext.
+const VEHICLE_TXT: Record<string, string> = { kombi: 'Kombi', van: 'Van', grossraumtaxi: 'Großraumtaxi' };
+const PAY_TXT: Record<string, string> = { cash: 'Bargeld', card: 'Kreditkarte', rechnung: 'Auf Rechnung', invoice: 'Auf Rechnung', ueberweisung: 'Überweisung' };
+const wallTxt = (s: unknown) => fmtWall(s).replace(' · ', ', ');
+const stripCountry = (a: unknown) => String(a || '').replace(/,\s*(Deutschland|Germany|Almanya)\s*$/i, '');
+
+function whatsappText(b: any): string {
+  const legs = stopLegs(b);
+  const back = b.trip_type === 'roundtrip' && b.return_datetime ? returnLeg(b) : null;
+  const L: string[] = [];
+  L.push(`Buchungsbestätigung ${b.booking_number}`, '');
+  L.push(`Guten Tag ${String(b.name || '').trim()},`, '');
+  L.push('vielen Dank für Ihre Buchung. Hiermit bestätigen wir diese wie folgt.', '');
+  L.push(`Buchungsnummer: ${b.booking_number}`, '');
+  L.push(`Abfahrt am: ${wallTxt(b.pickup_datetime)}`);
+  L.push(`Abholung: ${stripCountry(b.pickup_address)}`);
+  if (legs.hin && b.zwischenstopp_address) L.push(`Zwischenstopp: ${stripCountry(b.zwischenstopp_address)}`);
+  L.push(`Ziel: ${stripCountry(b.dropoff_address)}`);
+  if (b.flight_number) L.push(`Flugnummer: ${b.flight_number}${b.flight_info ? ` · ${b.flight_info}` : ''}`);
+  if (back) {
+    L.push('', `Rückfahrt am: ${wallTxt(b.return_datetime)}`);
+    L.push(`Abholung: ${stripCountry(back.from)}`);
+    if (legs.rueck && b.zwischenstopp_address) L.push(`Zwischenstopp: ${stripCountry(b.zwischenstopp_address)}`);
+    L.push(`Ziel: ${stripCountry(back.to)}`);
+    if (back.flight) L.push(`Flugnummer: ${back.flight}`);
+    L.push('');
+  }
+  L.push(`Fahrzeug: ${VEHICLE_TXT[b.vehicle_type] || b.vehicle_type || 'Kombi'}`);
+  if (b.passengers) L.push(`Passagiere: ${b.passengers}`);
+  if (b.luggage_count != null && b.luggage_count !== '') L.push(`Gepäck: ${b.luggage_count} Stück`);
+  if (Number(b.child_seat) > 0) L.push('Kindersitz: Ja');
+  if (b.pickup_sign) L.push(`Abholschild: ${b.pickup_sign}`);
+  if (b.phone) L.push(`Telefon: ${formatPhoneDisplay(b.phone)}`);
+  L.push(`Fahrpreis: ${Number(b.price || 0).toFixed(2).replace('.', ',')} €`);
+  L.push(`Zahlungsart: ${PAY_TXT[b.payment_method] || 'Bargeld'}`, '');
+  L.push('Wir stehen Ihnen bei Rückfragen jederzeit gerne zur Verfügung.', '');
+  L.push('Mit freundlichen Grüßen', '');
+  L.push('Flughafen München Taxi', 'Eisvogelweg 2, 85356 Freising', 'Tel.: +49 151 41620000', 'WhatsApp: +49 151 41620000',
+    'www.flughafen-muenchen.taxi', 'info@flughafen-muenchen.taxi');
+  return L.join('\n');
+}
+
+function copyBox(res: Response, b: any): string {
+  // helmet blockt Inline-Skripte — nur dieses eine Skript per Nonce erlauben.
+  const nonce = crypto.randomBytes(16).toString('base64');
+  res.set('Content-Security-Policy', `default-src 'self'; script-src 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'`);
+  return `
+    <div class="copy">
+      <b>Text für WhatsApp</b>
+      <textarea id="watxt" readonly rows="14">${esc(whatsappText(b))}</textarea>
+      <button class="btn alt" type="button" id="wacopy">📋 Text kopieren</button>
+    </div>
+    <script nonce="${nonce}">
+      document.getElementById('wacopy').onclick = function () {
+        var t = document.getElementById('watxt'), btn = this;
+        var done = function () { btn.textContent = '✓ Kopiert'; setTimeout(function () { btn.textContent = '📋 Text kopieren'; }, 2000); };
+        if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t.value).then(done, function () { t.select(); document.execCommand('copy'); done(); });
+        else { t.focus(); t.select(); t.setSelectionRange(0, 99999); document.execCommand('copy'); done(); }
+      };
+    </script>`;
 }
 
 function summary(b: any): string {
@@ -91,7 +163,7 @@ async function showPage(req: Request, res: Response) {
     state = `<div class="ok">✓ Bestätigung wurde bereits am ${esc(fmtDt(b.confirmed_email_sent_at))} an ${esc(b.email)} gesendet.</div>`;
     form = `<form method="post"><input type="hidden" name="force" value="1"><button class="btn alt" type="submit">Erneut senden</button></form>`;
   }
-  res.send(page('Buchung bestätigen', `${head(b, 'Buchung endgültig bestätigen')}<div class="body">${state}${summary(b)}${form}</div>`));
+  res.send(page('Buchung bestätigen', `${head(b, 'Buchung endgültig bestätigen')}<div class="body">${state}${summary(b)}${form}${b.status === 'cancelled' ? '' : copyBox(res, b)}</div>`));
 }
 
 // POST /api/booking-confirm/:token — actually confirms and mails the customer
@@ -112,7 +184,7 @@ async function confirmNow(req: Request, res: Response) {
   else if (r.reason === 'cancelled') msg = `<div class="err">Die Buchung ist storniert — nichts gesendet.</div>`;
   else if (r.reason === 'no_email') msg = `<div class="err">Keine E-Mail-Adresse hinterlegt — nichts gesendet.</div>`;
   else msg = `<div class="err">Senden fehlgeschlagen${r.error ? `: ${esc(r.error)}` : ''}. Bitte im Admin erneut versuchen.</div>`;
-  res.send(page(r.ok ? 'Bestätigung gesendet' : 'Buchung bestätigen', `${head(b, r.ok ? 'Bestätigung gesendet' : 'Buchung bestätigen')}<div class="body">${msg}${b ? summary(b) : ''}</div>`));
+  res.send(page(r.ok ? 'Bestätigung gesendet' : 'Buchung bestätigen', `${head(b, r.ok ? 'Bestätigung gesendet' : 'Buchung bestätigen')}<div class="body">${msg}${b ? summary(b) : ''}${b && b.status !== 'cancelled' ? copyBox(res, b) : ''}</div>`));
 }
 
 export default router;
