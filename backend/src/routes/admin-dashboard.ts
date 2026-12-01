@@ -616,6 +616,26 @@ router.get('/day', authenticateAdmin, async (req: AuthRequest, res: Response): P
   }
 });
 
+// GET /api/admin/dashboard/calendar-legs?from=YYYY-MM-DD&to=YYYY-MM-DD — Fahrten, die nur im
+// Google Kalender stehen (ohne Buchung), für die Buchungen-Liste mit Abholtag-Filter. Max. 62 Tage.
+router.get('/calendar-legs', authenticateAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const re = /^\d{4}-\d{2}-\d{2}$/;
+    const from = String(req.query.from || '');
+    const to = String(req.query.to || from);
+    if (!re.test(from) || !re.test(to) || to < from) { res.status(400).json({ error: 'from/to: YYYY-MM-DD' }); return; }
+    if ((Date.parse(to) - Date.parse(from)) / 86_400_000 > 62) { res.status(400).json({ error: 'Zeitraum max. 62 Tage' }); return; }
+    const cal = await loadCalendar(from, to);
+    const legs = cal.legs
+      .filter((l) => { const d = l.leg_time.slice(0, 10); return d >= from && d <= to; })
+      .sort((a, b) => a.leg_time.localeCompare(b.leg_time));
+    res.json({ enabled: cal.enabled, error: cal.error, legs });
+  } catch (error) {
+    console.error('[admin-dashboard/calendar-legs]', error);
+    res.status(500).json({ error: 'failed' });
+  }
+});
+
 // GET /api/admin/dashboard/driver-names — Namen am Ende des Kalender-„Ort“ (letzte 180 Tage) und wie
 // „Uns bleibt“ sie zählt: Partner / eigener Fahrer / Fremdfirma / selten (zählt als eigene Fahrt).
 router.get('/driver-names', authenticateAdmin, async (_req: AuthRequest, res: Response): Promise<void> => {

@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { adminApi, pricesApi, settingsApi, plzSurchargesApi, fixedRoutesApi, Booking, Price, PlzSurcharge, FixedRoute, CalendarStats } from '@/lib/api';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { adminApi, pricesApi, settingsApi, plzSurchargesApi, fixedRoutesApi, Booking, Price, PlzSurcharge, FixedRoute, CalendarStats, CalendarListLeg } from '@/lib/api';
 import { formatPrice, formatDateTime, cn } from '@/lib/utils';
 import { waNumber, parsePhone } from '@/lib/phone';
 import {
@@ -420,6 +420,70 @@ export default function AdminPage() {
       setLoading(false);
     }
   }, [filters]);
+
+  // Abholtag-Filter aktiv → Fahrten, die nur im Google Kalender stehen, mit in die Liste.
+  // Nur ohne andere Filter (Status, Fahrzeug, Zahlungsart … gibt es im Kalender nicht); Suche filtert im Text.
+  const [calLegs, setCalLegs] = useState<CalendarListLeg[]>([]);
+  const [calLegsError, setCalLegsError] = useState('');
+  const calLegsApplicable = !!filters.date_from && !(['status', 'vehicle_type', 'payment', 'customer', 'rechnung', 'paid', 'source', 'trip', 'repeat', 'same_as'] as const).some(k => filters[k]);
+  useEffect(() => {
+    if (!isLoggedIn || activeTab !== 'bookings' || !calLegsApplicable) { setCalLegs([]); setCalLegsError(''); return; }
+    let alive = true;
+    const to = filters.date_to && filters.date_to >= filters.date_from ? filters.date_to : filters.date_from;
+    adminApi.getCalendarLegs(filters.date_from, to)
+      .then(r => { if (!alive) return; setCalLegs(r.legs || []); setCalLegsError(r.error || ''); })
+      .catch(err => { if (!alive) return; setCalLegs([]); setCalLegsError(err.response?.data?.error || 'Kalender nicht erreichbar'); });
+    return () => { alive = false; };
+  }, [isLoggedIn, activeTab, calLegsApplicable, filters.date_from, filters.date_to]);
+  const shownCalLegs = useMemo(() => {
+    const q = filters.search.trim().toLowerCase();
+    return q ? calLegs.filter(l => [l.summary, l.location, l.guest, l.from, l.to].join(' ').toLowerCase().includes(q)) : calLegs;
+  }, [calLegs, filters.search]);
+
+  // Kalender-Fahrten nur auf Seite 1; bei Sortierung nach Abholzeit zeitlich einsortiert, sonst unter den Buchungen.
+  type ListItem = { kind: 'booking'; booking: Booking; time: string } | { kind: 'cal'; leg: CalendarListLeg; time: string };
+  const bookingListItems: ListItem[] = (() => {
+    const rows: ListItem[] = bookings.map(b => ({ kind: 'booking' as const, booking: b, time: String(b.pickup_datetime || '').replace(' ', 'T').slice(0, 16) }));
+    if (!calLegsApplicable || pagination.page > 1 || !shownCalLegs.length) return rows;
+    const cals: ListItem[] = shownCalLegs.map(l => ({ kind: 'cal' as const, leg: l, time: l.leg_time.slice(0, 16) }));
+    if (filters.sort === 'pickup_asc' || filters.sort === 'pickup_desc') {
+      const dir = filters.sort === 'pickup_asc' ? 1 : -1;
+      return [...rows, ...cals].sort((a, b) => dir * a.time.localeCompare(b.time));
+    }
+    return [...rows, ...cals];
+  })();
+  const renderCalRow = (l: CalendarListLeg) => (
+    <tr key={`cal-${l.uid}-${l.leg_time}`} className="bg-teal-50/40 hover:bg-teal-50">
+      <td className="py-3 px-4">
+        <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-teal-100 text-teal-800 px-2 py-0.5 rounded-full">📅 Kalender</span>
+      </td>
+      <td className="py-3 px-4 text-xs">{formatDateTime(l.leg_time)}</td>
+      <td className="py-3 px-4">
+        <div className="font-medium text-gray-900">{l.guest || l.summary || '—'}</div>
+        {(l.from || l.to) && (
+          <div className="text-xs text-gray-500 max-w-[340px]">{l.from || '?'} → {l.via.length ? `${l.via.join(' → ')} → ` : ''}{l.to || '?'}</div>
+        )}
+        {l.guest && l.summary && l.summary !== l.guest && <div className="text-xs text-gray-400 max-w-[340px] truncate" title={l.summary}>{l.summary}</div>}
+        {l.location && <div className="text-xs text-gray-400 max-w-[340px] truncate" title={l.location}>📍 {l.location}</div>}
+      </td>
+      <td className="py-3 px-4 text-gray-400">—</td>
+      <td className="py-3 px-4">
+        {l.price != null
+          ? <span className="font-bold text-teal-700" title={l.price_estimated ? 'Kein Preis im Termin — mit dem Website-Tarif geschätzt' : undefined}>{l.price_estimated ? '~ ' : ''}{formatPrice(l.price)}</span>
+          : <span className="text-xs text-gray-400">kein Preis</span>}
+      </td>
+      <td className="py-3 px-4">
+        <span className="text-xs px-2 py-1 rounded-full font-medium bg-teal-100 text-teal-800">Kalender</span>
+      </td>
+      <td className="py-3 px-4">
+        {l.html_link && (
+          <a href={l.html_link} target="_blank" rel="noopener noreferrer" className="text-xs px-2 py-1 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors inline-flex items-center gap-1" title="Im Google Kalender öffnen">
+            Im Kalender öffnen ↗
+          </a>
+        )}
+      </td>
+    </tr>
+  );
 
   // Arms (or disarms) the automatic invoice for the open booking. The response carries
   // the updated row, so the detail modal and the list badge stay in step without a reload.
@@ -1113,6 +1177,18 @@ export default function AdminPage() {
                     </button>
                   </span>
                 )}
+                {calLegsApplicable && shownCalLegs.length > 0 && (
+                  <span className="inline-flex items-center gap-1 text-xs bg-teal-50 text-teal-800 font-medium px-2 py-0.5 rounded-full ring-1 ring-teal-200">
+                    📅 + {shownCalLegs.length} Kalender-Fahrten
+                    {(() => {
+                      const sum = shownCalLegs.reduce((a, l) => a + (Number(l.price) || 0), 0);
+                      return sum > 0 ? <> · {sum.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</> : null;
+                    })()}
+                  </span>
+                )}
+                {calLegsApplicable && calLegsError && (
+                  <span className="text-xs text-red-600" title={calLegsError}>· Kalender ⚠</span>
+                )}
                 {filters.date_from && (
                   <span className="text-xs text-gray-400">
                     · Abholtag {filters.date_from}{filters.date_to && filters.date_to !== filters.date_from ? ` bis ${filters.date_to}` : ''}
@@ -1154,7 +1230,10 @@ export default function AdminPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-50">
-                        {bookings.map((booking) => (
+                        {bookingListItems.map((item) => {
+                          if (item.kind === 'cal') return renderCalRow(item.leg);
+                          const booking = item.booking;
+                          return (
                           <tr key={booking.id} className="hover:bg-gray-50">
                             <td className="py-3 px-4 font-mono text-xs text-primary-600">{booking.booking_number}</td>
                             <td className="py-3 px-4 text-xs">{formatDateTime(booking.pickup_datetime)}</td>
@@ -1310,7 +1389,8 @@ export default function AdminPage() {
                               </div>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

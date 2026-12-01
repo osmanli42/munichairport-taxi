@@ -135,6 +135,20 @@ export interface Booking {
 }
 
 // Rides that exist only in the Google Calendar (see backend services/calendarRides.ts).
+export interface CalendarListLeg {
+  uid: string;
+  leg_time: string;
+  summary: string;
+  location: string;
+  from: string | null;
+  to: string | null;
+  via: string[];
+  guest: string | null;
+  price: number | null;
+  price_estimated?: boolean;
+  html_link: string | null;
+}
+
 export interface CalendarStats {
   enabled: boolean;
   include: boolean;
@@ -805,6 +819,12 @@ export const adminApi = {
 
   getDashboard: async () => {
     const response = await api.get('/admin/dashboard');
+    return response.data;
+  },
+
+  /** Fahrten nur im Google Kalender (ohne Buchung) für einen Abholtag-Zeitraum. */
+  getCalendarLegs: async (from: string, to: string): Promise<{ enabled: boolean; error: string | null; legs: CalendarListLeg[] }> => {
+    const response = await api.get('/admin/dashboard/calendar-legs', { params: { from, to } });
     return response.data;
   },
 
