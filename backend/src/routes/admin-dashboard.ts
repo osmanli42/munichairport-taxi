@@ -50,6 +50,14 @@ const lastLegSql = `CASE WHEN b.trip_type = 'roundtrip' AND b.return_datetime IS
 const DAYS_AHEAD = 7;
 // Day a calendar ride was taken: Google's "created"; older mirror rows without it fall back to the ride time.
 const ENTERED = `COALESCE(NULLIF(entered_at, ''), ride_time)`;
+// Kalenderzeilen für Umsatz/Eingang: ist der Termin automatisch zur Buchung geworden
+// (services/calendarAutoBooking.ts), gilt der Preis der Buchung; der Rückfahrt-Termin einer
+// Hin- & Rückfahrt und stornierte Buchungen zählen nicht extra.
+const CAL_ROWS = `(SELECT cr.uid, cr.ride_time, cr.entered_at, cr.kind, cr.summary, cr.pickup_address, cr.dropoff_address, cr.location,
+         CASE WHEN bk.calendar_auto = 1 THEN bk.price ELSE cr.price END AS price,
+         CASE WHEN bk.calendar_auto = 1 THEN bk.calendar_price_estimated ELSE cr.price_estimated END AS price_estimated
+    FROM calendar_rides cr LEFT JOIN bookings bk ON bk.id = cr.booking_id AND cr.kind = 'imported'
+   WHERE NOT COALESCE(bk.calendar_auto = 1 AND (bk.calendar_return_uid = cr.uid OR bk.status = 'cancelled'), FALSE)) cal`;
 const CHART_DAYS = 14;
 
 // ---- Google Kalender ---------------------------------------------------------------
@@ -238,7 +246,7 @@ router.get('/', authenticateAdmin, async (_req: AuthRequest, res: Response): Pro
     const intakeCalendar = { today: agg(), yesterday: agg(), week: agg() };
     if (includeCalendar) {
       const entries = await query<{ at: string; price: number | null }>(
-        `SELECT ${ENTERED} AS at, price FROM calendar_rides WHERE kind IN ('ride', 'imported') AND ${ENTERED} >= ?`,
+        `SELECT ${ENTERED} AS at, price FROM ${CAL_ROWS} WHERE kind IN ('ride', 'imported') AND ${ENTERED} >= ?`,
         [`${prevWeekStart}T00:00`]);
       for (const e of entries) {
         const date = e.at.slice(0, 10);
@@ -463,7 +471,7 @@ async function loadPeriod(from: string, to: string, mode: 'booked' | 'driven', i
 
   const rides = !includeCalendar ? [] : await query<any>(`
     SELECT ride_time, ${ENTERED} AS entered, summary, pickup_address, dropoff_address, price, price_estimated, location
-      FROM calendar_rides
+      FROM ${CAL_ROWS}
      WHERE kind IN (${mode === 'booked' ? "'ride', 'imported'" : "'ride'"}) AND ${mode === 'booked' ? ENTERED : 'ride_time'} BETWEEN ? AND ?
      ORDER BY ${mode === 'booked' ? ENTERED : 'ride_time'}`,
     [`${from}T00:00`, `${to}T23:59`]);
