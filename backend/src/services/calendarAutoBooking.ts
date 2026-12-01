@@ -37,9 +37,17 @@ export interface AutoDetails {
   flight: string | null;
   vehicle: 'kombi' | 'van' | 'grossraumtaxi' | null;
   sign: string | null;
+  price: number | null;
 }
 
 const plain = (s: string) => s.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+
+// Erster Betrag: „189,50 €“, „€227,00“, „412.50 €“, „99€“
+function euro(v: string | null): number | null {
+  const m = v?.match(/(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:€|eur)|€\s*(\d{1,4}(?:[.,]\d{1,2})?)/i);
+  const n = m ? Number((m[1] || m[2]).replace(',', '.')) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
 
 function field(text: string, labels: string): string | null {
   const m = text.match(new RegExp(`^\\s*(?:${labels})\\s*\\.?\\s*:\\s*(.+)$`, 'im'));
@@ -68,6 +76,7 @@ export function parseAutoDetails(ev: Pick<CalEvent, 'summary' | 'description'>):
     flight: flight ? flight.split(/[·|,]/)[0].trim().slice(0, 20) : null,
     vehicle: /gro(ß|ss)raum/.test(veh) ? 'grossraumtaxi' : /van|v-klasse|vito/.test(veh) ? 'van' : veh ? 'kombi' : null,
     sign: field(d, 'Abholschild|Name sign|Namensschild'),
+    price: euro(field(d, 'Fahrpreis|Fare|Preis|Price|Gesamtpreis|Total')),
   };
 }
 
@@ -212,7 +221,7 @@ function pairLegs(events: CalEvent[]): Map<string, Leg> {
 /** Fahrtdaten eines Termins — dieselben Felder, die bei einer Kalenderänderung überschrieben werden. */
 async function rideFields(ev: CalEvent, c: { price: number | null; from: string | null; to: string | null; via: string[] }, leg: Leg) {
   const det = parseAutoDetails(ev);
-  let price = c.price;
+  let price = det.price ?? c.price;
   if (price == null) {
     const [est] = await query<{ price: number }>(
       `SELECT price FROM calendar_rides WHERE uid = ? AND ride_time = ? AND price IS NOT NULL`, [ev.uid, ev.start]).catch(() => []);
@@ -269,7 +278,7 @@ async function rideFields(ev: CalEvent, c: { price: number | null; from: string 
       pickup_address: from,
       dropoff_address: to,
       zwischenstopp_address: leg.role !== 'ret' && c.via.length ? c.via.join(VIA) : null,
-      price: price ?? 0,
+      price,
       passengers: pax ?? 1,
       luggage_count: det.luggage ?? 0,
       vehicle_type: det.vehicle || (pax && pax > 4 ? 'van' : 'kombi'),
@@ -356,6 +365,7 @@ export async function syncCalendarAutoBookings(opts: { force?: boolean } = {}): 
         }
         if (auto.calendar_hash === legHash(leg)) continue;
         const { fields } = await rideFields(ev, c, leg);
+        if (fields.price == null) delete fields.price;   // kein Preis gefunden → vorhandenen Preis behalten
         const keys = Object.keys(fields);
         await run(`UPDATE bookings SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND calendar_locked = 0`,
           [...keys.map((k) => fields[k]), auto.id]);
@@ -391,6 +401,7 @@ export async function syncCalendarAutoBookings(opts: { force?: boolean } = {}): 
         calendar_event_uid: ev.uid,
         calendar_auto: 1,
         ...fields,
+        price: fields.price ?? 0,
       } as Record<string, unknown>;
       const keys = Object.keys(cols);
       try {
