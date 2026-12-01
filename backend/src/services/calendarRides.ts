@@ -47,6 +47,8 @@ export interface BookingRef {
   return_pickup_address: string | null;
   return_dropoff_address: string | null;
   calendar_event_uid: string | null;
+  /** Rückfahrt-Termin einer aus dem Kalender übernommenen Hin- & Rückfahrt */
+  calendar_return_uid?: string | null;
   duration_minutes: number | null;
 }
 
@@ -119,13 +121,14 @@ export async function calendarId(): Promise<string | null> {
 export async function loadBookingRefs(): Promise<BookingRef[]> {
   return query<BookingRef>(`
     SELECT id, booking_number, name, price, status, trip_type, pickup_datetime, return_datetime,
-           pickup_address, dropoff_address, return_pickup_address, return_dropoff_address, calendar_event_uid, duration_minutes
+           pickup_address, dropoff_address, return_pickup_address, return_dropoff_address, calendar_event_uid, calendar_return_uid, duration_minutes
       FROM bookings`);
 }
 
 export function classifyEvents(events: CalEvent[], bookings: BookingRef[]): ClassifiedEvent[] {
   const byNumber = new Map(bookings.map((b) => [b.booking_number, b]));
   const byUid = new Map(bookings.filter((b) => b.calendar_event_uid).map((b) => [b.calendar_event_uid!, b]));
+  for (const b of bookings) if (b.calendar_return_uid) byUid.set(b.calendar_return_uid, b);
   // Booking legs per day, for spotting calendar copies that carry no booking number.
   const legsByDay = new Map<string, Array<{ b: BookingRef; min: number; keys: string[] }>>();
   for (const b of bookings) {
