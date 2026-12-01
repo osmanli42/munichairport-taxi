@@ -61,6 +61,7 @@ export async function runAutoRechnungOnce(): Promise<number> {
     `SELECT * FROM bookings
       WHERE (rechnung_number IS NULL OR rechnung_number = '')
         AND status <> 'cancelled'
+        AND COALESCE(calendar_auto, 0) = 0
         AND email IS NOT NULL AND email <> ''
         AND rechnung_attempts < ?
         AND ${rideEnd} <= ?

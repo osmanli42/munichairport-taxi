@@ -637,7 +637,8 @@ async function onStageReached(b: any, stage: AlertKind, actor: string, prev: str
     const detail = actor === 'auto' ? 'automatisch' : actor === 'admin' ? 'durch Admin' : 'durch Fahrer';
     await recordEvent(b, stage, detail);
 
-    if ((stage === 'enroute' || stage === 'arrived') && b.email) {
+    // Aus dem Kalender übernommene Fahrten: keine automatische Mail an den Kunden
+    if ((stage === 'enroute' || stage === 'arrived') && b.email && !Number(b.calendar_auto)) {
       const flag = stage === 'enroute' ? 'tracking_mail_enroute_at' : 'tracking_mail_arrived_at';
       const enabled = stage === 'enroute' ? s.mail_enroute : s.mail_arrived;
       // Skipping straight past "enroute" (e.g. the driver taps "arrived" first) sends only

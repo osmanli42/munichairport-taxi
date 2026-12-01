@@ -16,6 +16,8 @@ import {
   parseInvoiceRide,
   drivingDistanceKm,
   steuersatzForDistance,
+  geoQuery,
+  routeDistanceKm,
   calendarWriteEnabled,
   markEventsInvoiced,
   serviceAccountEmail,
@@ -309,17 +311,6 @@ async function invoicedBookingMap(): Promise<Map<number, { invoice_id: number; i
   return map;
 }
 
-// Für die Entfernung (MwSt) nur die eigentliche Adresse: "Roland Steinzen, Gebrüder-Ott-Weg 17,
-// 81241 München" → Gastfamilie vorne weg, sonst findet Google die Adresse nicht immer.
-function geoQuery(addr: string): string {
-  // "Flughafen München" allein geocodiert Google auf die Münchner Innenstadt (→ Erding 41 km statt ~17)
-  if (/^flughafen münchen, gat$/i.test(addr)) return 'Allgemeine Luftfahrt 1, 85356 München-Flughafen';
-  const t = addr.match(/^flughafen münchen(?:, terminal (\d))?$/i);
-  if (t) return `Flughafen München Terminal ${t[1] || '2'}, 85356 München-Flughafen`;
-  const parts = addr.split(/\s*,\s*/);
-  if (parts.length >= 3 && !/\d/.test(parts[0]) && /\d/.test(parts[1])) return parts.slice(1).join(', ');
-  return addr;
-}
 
 // Standard-Zeitraum: 3 Monate zurück bis 2 Monate voraus — offene UND kommende Rechnungsfahrten
 function defaultRange(): { from: string; to: string } {
@@ -431,14 +422,6 @@ function splitVia(v: unknown): string[] {
   return String(v || '').split(/\s*→\s*/).map((x) => x.trim()).filter(Boolean);
 }
 
-// Strecke über alle Stationen (MwSt-Grenze 50 km gilt für die ganze Fahrt); null, wenn ein Abschnitt fehlt
-async function routeDistanceKm(points: string[]): Promise<number | null> {
-  const clean = points.map((x) => x.trim()).filter(Boolean);
-  if (clean.length < 2) return null;
-  const legs = await Promise.all(clean.slice(1).map((to, i) => drivingDistanceKm(geoQuery(clean[i]), geoQuery(to))));
-  if (legs.some((km) => km === null)) return null;
-  return Math.round((legs as number[]).reduce((a, b) => a + b, 0) * 10) / 10;
-}
 
 // ─── POST /route-distance — Neuberechnung nach Änderung der Stationen im Korb ─
 

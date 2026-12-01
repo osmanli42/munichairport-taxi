@@ -1357,6 +1357,18 @@ export async function initializeDatabase(): Promise<void> {
     try {
       await conn.execute(`CREATE UNIQUE INDEX idx_bookings_cal_uid ON bookings (calendar_event_uid)`);
     } catch (e: any) { if (!e.message?.includes('Duplicate key name')) throw e; }
+    // Automatisch aus dem Google Kalender angelegte Buchungen (services/calendarAutoBooking.ts):
+    // calendar_auto = 1, calendar_locked = 1 sobald der Admin Fahrtdaten ändert (Kalender überschreibt dann nichts mehr),
+    // calendar_hash = Stand des Termins bei der letzten Übernahme, calendar_info = Titel · Ort (nur intern).
+    for (const stmt of [
+      `ALTER TABLE bookings ADD COLUMN calendar_auto TINYINT(1) NOT NULL DEFAULT 0`,
+      `ALTER TABLE bookings ADD COLUMN calendar_locked TINYINT(1) NOT NULL DEFAULT 0`,
+      `ALTER TABLE bookings ADD COLUMN calendar_hash VARCHAR(64) DEFAULT NULL`,
+      `ALTER TABLE bookings ADD COLUMN calendar_info TEXT DEFAULT NULL`,
+    ]) {
+      try { await conn.execute(stmt); }
+      catch (e: any) { if (!e.message?.includes('Duplicate column')) throw e; }
+    }
 
     // Live-visitors dashboard now runs several correlated subqueries against
     // bookings.visitor_id per request (tracking.ts) — this column had no index.

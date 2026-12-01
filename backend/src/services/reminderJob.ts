@@ -36,6 +36,7 @@ export function startReminderJob(): void {
         `SELECT * FROM bookings
          WHERE DATE(pickup_datetime) = DATE(DATE_ADD(NOW(), INTERVAL 1 DAY))
          AND status NOT IN ('cancelled', 'storniert')
+         AND COALESCE(calendar_auto, 0) = 0
          ORDER BY pickup_datetime ASC`
       );
       console.log(`[Reminder] ${bookings.length} fahrt bulundu`);

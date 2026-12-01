@@ -51,6 +51,7 @@ import { startCardChargeReminderJob } from './services/cardChargeReminder';
 import { startCalendarRideAlertJob } from './services/calendarRideAlert';
 import { startCalendarMissingAlertJob } from './services/calendarMissingAlert';
 import { startCalendarRidesJob } from './services/calendarRides';
+import { startCalendarAutoBookingJob } from './services/calendarAutoBooking';
 import { startMailRetryJob } from './services/mailRetry';
 import { startLeerfahrtJob } from './services/leerfahrt';
 import { startLiveAssistAlertJob } from './services/liveAssistAlertJob';
@@ -179,6 +180,7 @@ app.listen(PORT, () => {
       startCardChargeReminderJob();
       startSeoJobs();
       startCalendarRidesJob();
+      startCalendarAutoBookingJob();
       startLeerfahrtJob();
       startMailRetryJob();
       startCalendarRideAlertJob();

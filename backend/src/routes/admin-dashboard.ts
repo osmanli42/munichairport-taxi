@@ -5,6 +5,7 @@
 // here is therefore taken from the Berlin clock (utils/berlinTime), never from new Date().
 
 import { monthEndInvoices } from '../services/monthEndInvoices';
+import { syncCalendarAutoBookings, calendarAutoBookingStatus, AUTO_BOOKING_SETTING } from '../services/calendarAutoBooking';
 import { Router, Response } from 'express';
 import { query } from '../db';
 import { authenticateAdmin, AuthRequest } from '../middleware/auth';
@@ -716,6 +717,16 @@ router.get('/calendar-stats', authenticateAdmin, async (_req: AuthRequest, res: 
 });
 
 // POST /api/admin/dashboard/calendar-sync — re-read the whole calendar now (≈10 s).
+// Kalender → Buchungen (services/calendarAutoBooking.ts): Status und sofortiger Lauf
+router.get('/calendar-autobook', authenticateAdmin, async (_req: AuthRequest, res: Response): Promise<void> => {
+  const [row] = await query<{ setting_value: string }>(`SELECT setting_value FROM settings WHERE setting_key = ?`, [AUTO_BOOKING_SETTING]);
+  res.json({ enabled: (row?.setting_value ?? '1') === '1', last: calendarAutoBookingStatus() });
+});
+router.post('/calendar-autobook/run', authenticateAdmin, async (_req: AuthRequest, res: Response): Promise<void> => {
+  if (!(await calendarId())) { res.status(400).json({ error: 'Kalender nicht verbunden' }); return; }
+  res.json({ last: await syncCalendarAutoBookings() });
+});
+
 router.post('/calendar-sync', authenticateAdmin, async (_req: AuthRequest, res: Response): Promise<void> => {
   if (!(await calendarId())) { res.status(400).json({ error: 'Kalender nicht verbunden' }); return; }
   const result = await syncAll();

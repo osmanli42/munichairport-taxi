@@ -185,7 +185,7 @@ router.get('/bookings', authenticateAdmin, async (req: AuthRequest, res: Respons
     // Gleicher Kunde = gleiche E-Mail ODER gleiche Telefonnummer (E.164) — viele Stammkunden
     // buchen mal mit privater, mal mit Firmen-E-Mail, aber mit derselben Handynummer.
     // Eigene Adressen/Büronummer (Kalender-Importe, manuelle Fahrten) zählen nicht als Kunde.
-    const SAME_CUSTOMER = `((LOWER(b2.email) = LOWER(bookings.email) AND NOT ${ownEmailSql('bookings.email')})
+    const SAME_CUSTOMER = `((bookings.email <> '' AND LOWER(b2.email) = LOWER(bookings.email) AND NOT ${ownEmailSql('bookings.email')})
         OR (bookings.phone_e164 IS NOT NULL AND bookings.phone_e164 <> '' AND bookings.phone_e164 <> '${OWN_PHONE_E164}'
             AND b2.phone_e164 = bookings.phone_e164))`;
     const CUSTOMER_COUNT = `(SELECT COUNT(*) FROM bookings b2 WHERE b2.status <> 'cancelled' AND ${SAME_CUSTOMER})`;
@@ -608,6 +608,26 @@ router.put('/bookings/:id', authenticateAdmin, async (req: AuthRequest, res: Res
   if (updates.length === 0) {
     res.status(400).json({ error: 'No editable fields provided' });
     return;
+  }
+
+  // Aus dem Kalender übernommene Buchung: ändert der Admin die Fahrtdaten, überschreibt der
+  // Kalender sie nicht mehr (calendar_locked). Name/Telefon/E-Mail/Sprache sperren nicht.
+  const [cur] = await query<any>(
+    `SELECT calendar_auto, calendar_locked, DATE_FORMAT(pickup_datetime, '%Y-%m-%d %H:%i') AS pickup_dt,
+            pickup_address, dropoff_address, zwischenstopp_address, price, passengers, luggage_count, vehicle_type, flight_number
+       FROM bookings WHERE id = ?`, [req.params.id]);
+  if (cur && Number(cur.calendar_auto) === 1 && !Number(cur.calendar_locked)) {
+    const norm = (k: string, v: unknown) => {
+      if (v == null || v === '') return '';
+      if (k === 'pickup_datetime') return String(v).replace('T', ' ').slice(0, 16);
+      if (['price', 'passengers', 'luggage_count'].includes(k)) return String(Number(v));
+      return String(v).trim();
+    };
+    const RIDE = ['pickup_datetime', 'pickup_address', 'dropoff_address', 'zwischenstopp_address', 'price',
+      'passengers', 'luggage_count', 'vehicle_type', 'flight_number'];
+    const changed = RIDE.some((k) => Object.prototype.hasOwnProperty.call(req.body, k)
+      && norm(k, req.body[k]) !== norm(k, k === 'pickup_datetime' ? cur.pickup_dt : cur[k]));
+    if (changed) updates.push('calendar_locked = 1');
   }
 
   values.push(req.params.id);

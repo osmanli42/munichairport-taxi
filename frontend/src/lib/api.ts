@@ -123,6 +123,10 @@ export interface Booking {
   charge_error?: string | null;
   // Customer-requested invoice (see autoRechnungJob on the backend)
   rechnung_required?: number | null;
+  // Automatisch aus dem Google Kalender übernommen (backend services/calendarAutoBooking.ts)
+  calendar_auto?: number | null;
+  calendar_locked?: number | null;
+  calendar_info?: string | null;
   rechnung_adresse?: string | null;
   rechnung_number?: string | null;
   rechnung_sent_at?: string | null;
@@ -820,6 +824,16 @@ export const adminApi = {
   getDashboard: async () => {
     const response = await api.get('/admin/dashboard');
     return response.data;
+  },
+
+  getCalendarAutoBooking: async () => {
+    const response = await api.get('/admin/dashboard/calendar-autobook');
+    return response.data as { enabled: boolean; last: { at: string; created: number; updated: number; cancelled: number; error: string | null } | null };
+  },
+
+  runCalendarAutoBooking: async () => {
+    const response = await api.post('/admin/dashboard/calendar-autobook/run', {}, { timeout: 120000 });
+    return response.data as { last: { at: string; created: number; updated: number; cancelled: number; error: string | null } | null };
   },
 
   /** Fahrten nur im Google Kalender (ohne Buchung) für einen Abholtag-Zeitraum. */

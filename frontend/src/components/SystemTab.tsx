@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import PasswordChangeCard from './PasswordChangeCard';
 import TwoFactorCard from './TwoFactorCard';
+import CalendarAutoBookingCard from './CalendarAutoBookingCard';
 import MailOpenCard from './MailOpenCard';
 import CookieBannerCard from './CookieBannerCard';
 import HeroSeasonsCard from './HeroSeasonsCard';
@@ -833,6 +834,7 @@ export default function SystemTab({ token }: { token: string }) {
         </div>
       </div>
 
+      <CalendarAutoBookingCard />
       <MailOpenCard />
       <CookieBannerCard />
       <HeroSeasonsCard />

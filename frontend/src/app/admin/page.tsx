@@ -1258,6 +1258,14 @@ export default function AdminPage() {
                                 )}
                               </div>
                               <div className="text-xs text-gray-500">{booking.phone}</div>
+                              {!!booking.calendar_auto && (
+                                <span
+                                  className="inline-flex items-center gap-1 mt-1 mr-1 bg-teal-100 text-teal-800 text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                                  title={`Aus dem Google Kalender übernommen${booking.calendar_info ? ` — ${booking.calendar_info}` : ''}${booking.calendar_locked ? ' · im Admin geändert, Kalender überschreibt nicht mehr' : ' · folgt Änderungen im Kalender'}`}
+                                >
+                                  📅 Kalender{booking.calendar_locked ? ' 🔒' : ''}
+                                </span>
+                              )}
                               {booking.company_id && (
                                 <span className="inline-flex items-center gap-1 mt-1 bg-amber-100 text-amber-800 text-[10px] font-semibold px-1.5 py-0.5 rounded-full">
                                   🏢 {booking.company_name || 'Kurumsal'}
@@ -3068,6 +3076,17 @@ export default function AdminPage() {
                   ))}
                 </div>
               </div>
+              {!!selectedBooking.calendar_auto && (
+                <div className="text-xs bg-teal-50 border border-teal-200 text-teal-900 rounded-xl px-3 py-2 leading-relaxed">
+                  <b>📅 Aus dem Google Kalender übernommen.</b>{' '}
+                  {selectedBooking.calendar_locked
+                    ? 'Fahrtdaten wurden im Admin geändert — Änderungen im Kalender werden nicht mehr übernommen.'
+                    : 'Änderungen im Kalender (Zeit, Adresse, Preis, Absage) werden automatisch übernommen, bis Sie die Fahrtdaten hier ändern.'}
+                  {' '}Es geht keine automatische Mail an den Kunden.
+                  {selectedBooking.calendar_info && <div className="text-teal-700 mt-1">Termin: {selectedBooking.calendar_info}</div>}
+                  {!selectedBooking.email && <div className="text-amber-700 mt-1">Für Bestätigung/Rechnung per Mail bitte die E-Mail unter „Bearbeiten“ eintragen.</div>}
+                </div>
+              )}
               {/* Endgültige Bestätigung (Mail an den Kunden) */}
               <FinalConfirmButton key={`fc-${selectedBooking.id}`} booking={selectedBooking as any}
                 onSent={(at) => setBookings(prev => prev.map(b => b.id === selectedBooking.id ? ({ ...b, confirmed_email_sent_at: at, status: b.status === 'new' ? 'confirmed' : b.status } as any) : b))} />
