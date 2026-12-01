@@ -1326,7 +1326,7 @@ export default function AdminPage() {
                             </td>
                             <td className="py-3 px-4 capitalize">{booking.vehicle_type}</td>
                             <td className="py-3 px-4">
-                              <span className="font-bold text-primary-600">{formatPrice(booking.price)}</span>
+                              <span className="font-bold text-primary-600" title={booking.calendar_price_estimated ? 'Im Kalender stand kein Preis — mit dem Website-Tarif geschätzt' : undefined}>{booking.calendar_price_estimated ? '~ ' : ''}{formatPrice(booking.price)}</span>
                               <span className={cn(
                                 'ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full font-medium',
                                 booking.steuersatz === 7 ? 'bg-green-100 text-green-700'
@@ -3084,6 +3084,7 @@ export default function AdminPage() {
                     : 'Änderungen im Kalender (Zeit, Adresse, Preis, Absage) werden automatisch übernommen, bis Sie die Fahrtdaten hier ändern.'}
                   {' '}Es geht keine automatische Mail an den Kunden.
                   {selectedBooking.calendar_info && <div className="text-teal-700 mt-1">Termin: {selectedBooking.calendar_info}</div>}
+                  {!!selectedBooking.calendar_price_estimated && <div className="text-amber-700 mt-1">~ Preis geschätzt: Im Kalender stand kein Preis, berechnet mit dem Website-Tarif. Steht später ein Preis im Termin, wird er übernommen.</div>}
                   {!selectedBooking.email && <div className="text-amber-700 mt-1">Für Bestätigung/Rechnung per Mail bitte die E-Mail unter „Bearbeiten“ eintragen.</div>}
                 </div>
               )}

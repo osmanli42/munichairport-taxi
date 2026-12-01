@@ -1367,6 +1367,8 @@ export async function initializeDatabase(): Promise<void> {
       `ALTER TABLE bookings ADD COLUMN calendar_info TEXT DEFAULT NULL`,
       // Hin & Rück in zwei Terminen: UID des Rückfahrt-Termins
       `ALTER TABLE bookings ADD COLUMN calendar_return_uid VARCHAR(191) DEFAULT NULL`,
+      // Kein Preis im Termin → mit dem Website-Tarif geschätzt (Anzeige „~ geschätzt“)
+      `ALTER TABLE bookings ADD COLUMN calendar_price_estimated TINYINT(1) NOT NULL DEFAULT 0`,
     ]) {
       try { await conn.execute(stmt); }
       catch (e: any) { if (!e.message?.includes('Duplicate column')) throw e; }

@@ -18,6 +18,7 @@ import { query, run } from '../db';
 import { berlinDateSql, berlinNowSql } from '../utils/berlinTime';
 import { toE164 } from '../utils/phone';
 import { calendarId, classifyEvents, loadBookingRefs, RE_CAL_CANCELLED } from './calendarRides';
+import { estimateCalendarPrices } from './calendarPriceEstimate';
 import { fetchEventsRange, classifyEvent, parseInvoiceRide, routeDistanceKm, steuersatzForDistance, CalEvent } from './calendarInvoice';
 
 export const AUTO_BOOKING_SETTING = 'calendar_auto_booking';
@@ -221,12 +222,7 @@ function pairLegs(events: CalEvent[]): Map<string, Leg> {
 /** Fahrtdaten eines Termins — dieselben Felder, die bei einer Kalenderänderung überschrieben werden. */
 async function rideFields(ev: CalEvent, c: { price: number | null; from: string | null; to: string | null; via: string[] }, leg: Leg) {
   const det = parseAutoDetails(ev);
-  let price = det.price ?? c.price;
-  if (price == null) {
-    const [est] = await query<{ price: number }>(
-      `SELECT price FROM calendar_rides WHERE uid = ? AND ride_time = ? AND price IS NOT NULL`, [ev.uid, ev.start]).catch(() => []);
-    price = est ? Number(est.price) : null;
-  }
+  const price = det.price ?? c.price;
   const pax = det.passengers;
   const rt = leg.rt;
   let from = c.from || '';
@@ -266,6 +262,15 @@ async function rideFields(ev: CalEvent, c: { price: number | null; from: string 
       round.return_distance_km = retKm;
     }
   }
+  // Kein Preis im Termin: mit dem Website-Tarif schätzen (wie „Suchen“ auf der Startseite). Der Kalender bleibt unverändert.
+  const vehicle = det.vehicle || (pax && pax > 4 ? 'van' : 'kombi');
+  let finalPrice = price;
+  let estimated = 0;
+  if (finalPrice == null) {
+    finalPrice = await estimatePrice(vehicle, from, to, round.trip_type === 'roundtrip'
+      ? [String(round.return_pickup_address || to), String(round.return_dropoff_address || from)] : null);
+    estimated = finalPrice != null ? 1 : 0;
+  }
   let km: number | null = null;
   if (from && to) km = await routeDistanceKm([from, ...(leg.role === 'ret' ? [] : c.via), to]).catch(() => null);
   const maxKm = Math.max(km ?? 0, retKm ?? 0);
@@ -278,10 +283,11 @@ async function rideFields(ev: CalEvent, c: { price: number | null; from: string 
       pickup_address: from,
       dropoff_address: to,
       zwischenstopp_address: leg.role !== 'ret' && c.via.length ? c.via.join(VIA) : null,
-      price,
+      price: finalPrice,
+      calendar_price_estimated: estimated,
       passengers: pax ?? 1,
       luggage_count: det.luggage ?? 0,
-      vehicle_type: det.vehicle || (pax && pax > 4 ? 'van' : 'kombi'),
+      vehicle_type: vehicle,
       flight_number: det.flight,
       distance_km: km,
       steuersatz: km != null ? steuersatzForDistance(maxKm) : null,
@@ -292,9 +298,25 @@ async function rideFields(ev: CalEvent, c: { price: number | null; from: string 
   };
 }
 
-// v2: Hin & Rück — einmalige Neuberechnung aller bisher übernommenen Buchungen
+/** Website-Tarif für eine Fahrt (bei Hin & Rück: beide Strecken minus Hin- & Rückfahrt-Rabatt des Fahrzeugs). */
+async function estimatePrice(vehicle: string, from: string, to: string, back: [string, string] | null): Promise<number | null> {
+  if (!from || !to) return null;
+  // vehicleOf() im Schätzer erkennt das Fahrzeug am Text
+  const hint = vehicle === 'grossraumtaxi' ? 'Großraum' : vehicle === 'van' ? 'van' : '';
+  const legs = [{ from, to, summary: hint, location: '' }, ...(back ? [{ from: back[0], to: back[1], summary: hint, location: '' }] : [])];
+  const est = await estimateCalendarPrices(legs, { left: 4 }).catch(() => new Map<number, number>());
+  if (est.size !== legs.length) return null;
+  let total = [...est.values()].reduce((a, b) => a + b, 0);
+  if (back) {
+    const [row] = await query<{ roundtrip_discount: number }>(`SELECT roundtrip_discount FROM prices WHERE vehicle_type = ?`, [vehicle]).catch(() => []);
+    total = total * (1 - (Number(row?.roundtrip_discount) || 0) / 100);
+  }
+  return Math.ceil(total * 2) / 2;
+}
+
+// v3: Preis-Schätzung — einmalige Neuberechnung aller bisher übernommenen Buchungen
 const legHash = (leg: Leg) => crypto.createHash('sha1')
-  .update(['v2', ...[leg.ev, leg.partner].filter((e): e is CalEvent => !!e).map(eventHash)].join('|')).digest('hex');
+  .update(['v3', ...[leg.ev, leg.partner].filter((e): e is CalEvent => !!e).map(eventHash)].join('|')).digest('hex');
 
 let running = false;
 let lastRun: { at: string; created: number; updated: number; cancelled: number; error: string | null } | null = null;
@@ -365,7 +387,7 @@ export async function syncCalendarAutoBookings(opts: { force?: boolean } = {}): 
         }
         if (auto.calendar_hash === legHash(leg)) continue;
         const { fields } = await rideFields(ev, c, leg);
-        if (fields.price == null) delete fields.price;   // kein Preis gefunden → vorhandenen Preis behalten
+        if (fields.price == null) { delete fields.price; delete fields.calendar_price_estimated; }   // weder Preis noch Schätzung → vorhandenen Preis behalten
         const keys = Object.keys(fields);
         await run(`UPDATE bookings SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND calendar_locked = 0`,
           [...keys.map((k) => fields[k]), auto.id]);

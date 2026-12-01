@@ -127,6 +127,7 @@ export interface Booking {
   calendar_auto?: number | null;
   calendar_locked?: number | null;
   calendar_info?: string | null;
+  calendar_price_estimated?: number | null;
   rechnung_adresse?: string | null;
   rechnung_number?: string | null;
   rechnung_sent_at?: string | null;
