@@ -59,44 +59,79 @@ async function loadBooking(bn: string): Promise<any | null> {
   return b || null;
 }
 
-// Fertiger Bestätigungstext zum Kopieren (WhatsApp / eigene Mail) — gleicher Inhalt wie die Kundenmail, als Klartext.
-const VEHICLE_TXT: Record<string, string> = { kombi: 'Kombi', van: 'Van', grossraumtaxi: 'Großraumtaxi' };
-const PAY_TXT: Record<string, string> = { cash: 'Bargeld', card: 'Kreditkarte', rechnung: 'Auf Rechnung', invoice: 'Auf Rechnung', ueberweisung: 'Überweisung' };
-const wallTxt = (s: unknown) => fmtWall(s).replace(' · ', ', ');
+// Fertiger Bestätigungstext zum Kopieren (WhatsApp / eigene Mail) in der Sprache des Kunden.
+type WaLang = 'de' | 'en' | 'tr';
+const WA: Record<WaLang, Record<string, string>> = {
+  de: {
+    title: 'Buchungsbestätigung', hello: 'Guten Tag', intro: 'vielen Dank für Ihre Buchung. Hiermit bestätigen wir diese wie folgt.',
+    bookingNo: 'Buchungsnummer', depart: 'Abfahrt am', ret: 'Rückfahrt am', pickup: 'Abholung', stop: 'Zwischenstopp', dropoff: 'Ziel',
+    flight: 'Flugnummer', arrival: 'Ankunft', vehicle: 'Fahrzeug', pax: 'Passagiere', luggage: 'Gepäck', pieces: 'Stück',
+    child: 'Kindersitz', yes: 'Ja', sign: 'Abholschild', phone: 'Telefon', price: 'Fahrpreis', payment: 'Zahlungsart', time: 'Uhr',
+    outro: 'Wir stehen Ihnen bei Rückfragen jederzeit gerne zur Verfügung.', regards: 'Mit freundlichen Grüßen', tel: 'Tel.',
+    kombi: 'Kombi', van: 'Van', grossraumtaxi: 'Großraumtaxi',
+    cash: 'Bargeld', card: 'Kreditkarte', rechnung: 'Auf Rechnung', ueberweisung: 'Überweisung',
+  },
+  en: {
+    title: 'Booking confirmation', hello: 'Dear', intro: 'thank you for your booking. We hereby confirm it as follows.',
+    bookingNo: 'Booking number', depart: 'Departure', ret: 'Return', pickup: 'Pickup', stop: 'Stop', dropoff: 'Destination',
+    flight: 'Flight number', arrival: 'Arrival', vehicle: 'Vehicle', pax: 'Passengers', luggage: 'Luggage', pieces: 'pcs',
+    child: 'Child seat', yes: 'Yes', sign: 'Name sign', phone: 'Phone', price: 'Fare', payment: 'Payment', time: '',
+    outro: 'Please do not hesitate to contact us if you have any questions.', regards: 'Kind regards', tel: 'Phone',
+    kombi: 'Estate car', van: 'Van', grossraumtaxi: 'Large taxi',
+    cash: 'Cash', card: 'Credit card', rechnung: 'By invoice', ueberweisung: 'Bank transfer',
+  },
+  tr: {
+    title: 'Rezervasyon onayı', hello: 'Merhaba', intro: 'rezervasyonunuz için teşekkür ederiz. Rezervasyonunuzu aşağıdaki şekilde onaylıyoruz.',
+    bookingNo: 'Rezervasyon numarası', depart: 'Hareket', ret: 'Dönüş', pickup: 'Alış', stop: 'Ara durak', dropoff: 'Varış',
+    flight: 'Uçuş numarası', arrival: 'Varış', vehicle: 'Araç', pax: 'Yolcu', luggage: 'Bagaj', pieces: 'adet',
+    child: 'Çocuk koltuğu', yes: 'Evet', sign: 'Karşılama tabelası', phone: 'Telefon', price: 'Ücret', payment: 'Ödeme şekli', time: '',
+    outro: 'Sorularınız için her zaman bize ulaşabilirsiniz.', regards: 'Saygılarımızla', tel: 'Tel.',
+    kombi: 'Kombi', van: 'Van', grossraumtaxi: 'Büyük taksi',
+    cash: 'Nakit', card: 'Kredi kartı', rechnung: 'Faturalı', ueberweisung: 'Havale',
+  },
+};
 const stripCountry = (a: unknown) => String(a || '').replace(/,\s*(Deutschland|Germany|Almanya)\s*$/i, '');
 
 function whatsappText(b: any): string {
+  const lang: WaLang = (['de', 'en', 'tr'].includes(b.language) ? b.language : 'de') as WaLang;
+  const t = WA[lang];
+  const when = (s: unknown) => {
+    const m = String(s || '').replace(' ', 'T').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    return m ? `${m[3]}.${m[2]}.${m[1]}, ${m[4]}:${m[5]}${t.time ? ` ${t.time}` : ''}` : String(s || '');
+  };
+  const flightInfo = (s: unknown) => String(s || '').replace(/\bAnkunft\b/g, t.arrival);
   const legs = stopLegs(b);
   const back = b.trip_type === 'roundtrip' && b.return_datetime ? returnLeg(b) : null;
+  const pay = b.payment_method === 'invoice' ? 'rechnung' : b.payment_method;
   const L: string[] = [];
-  L.push(`Buchungsbestätigung ${b.booking_number}`, '');
-  L.push(`Guten Tag ${String(b.name || '').trim()},`, '');
-  L.push('vielen Dank für Ihre Buchung. Hiermit bestätigen wir diese wie folgt.', '');
-  L.push(`Buchungsnummer: ${b.booking_number}`, '');
-  L.push(`Abfahrt am: ${wallTxt(b.pickup_datetime)}`);
-  L.push(`Abholung: ${stripCountry(b.pickup_address)}`);
-  if (legs.hin && b.zwischenstopp_address) L.push(`Zwischenstopp: ${stripCountry(b.zwischenstopp_address)}`);
-  L.push(`Ziel: ${stripCountry(b.dropoff_address)}`);
-  if (b.flight_number) L.push(`Flugnummer: ${b.flight_number}${b.flight_info ? ` · ${b.flight_info}` : ''}`);
+  L.push(`${t.title} ${b.booking_number}`, '');
+  L.push(`${t.hello} ${String(b.name || '').trim()},`, '');
+  L.push(t.intro, '');
+  L.push(`${t.bookingNo}: ${b.booking_number}`, '');
+  L.push(`${t.depart}: ${when(b.pickup_datetime)}`);
+  L.push(`${t.pickup}: ${stripCountry(b.pickup_address)}`);
+  if (legs.hin && b.zwischenstopp_address) L.push(`${t.stop}: ${stripCountry(b.zwischenstopp_address)}`);
+  L.push(`${t.dropoff}: ${stripCountry(b.dropoff_address)}`);
+  if (b.flight_number) L.push(`${t.flight}: ${b.flight_number}${b.flight_info ? ` · ${flightInfo(b.flight_info)}` : ''}`);
   if (back) {
-    L.push('', `Rückfahrt am: ${wallTxt(b.return_datetime)}`);
-    L.push(`Abholung: ${stripCountry(back.from)}`);
-    if (legs.rueck && b.zwischenstopp_address) L.push(`Zwischenstopp: ${stripCountry(b.zwischenstopp_address)}`);
-    L.push(`Ziel: ${stripCountry(back.to)}`);
-    if (back.flight) L.push(`Flugnummer: ${back.flight}`);
+    L.push('', `${t.ret}: ${when(b.return_datetime)}`);
+    L.push(`${t.pickup}: ${stripCountry(back.from)}`);
+    if (legs.rueck && b.zwischenstopp_address) L.push(`${t.stop}: ${stripCountry(b.zwischenstopp_address)}`);
+    L.push(`${t.dropoff}: ${stripCountry(back.to)}`);
+    if (back.flight) L.push(`${t.flight}: ${back.flight}`);
     L.push('');
   }
-  L.push(`Fahrzeug: ${VEHICLE_TXT[b.vehicle_type] || b.vehicle_type || 'Kombi'}`);
-  if (b.passengers) L.push(`Passagiere: ${b.passengers}`);
-  if (b.luggage_count != null && b.luggage_count !== '') L.push(`Gepäck: ${b.luggage_count} Stück`);
-  if (Number(b.child_seat) > 0) L.push('Kindersitz: Ja');
-  if (b.pickup_sign) L.push(`Abholschild: ${b.pickup_sign}`);
-  if (b.phone) L.push(`Telefon: ${formatPhoneDisplay(b.phone)}`);
-  L.push(`Fahrpreis: ${Number(b.price || 0).toFixed(2).replace('.', ',')} €`);
-  L.push(`Zahlungsart: ${PAY_TXT[b.payment_method] || 'Bargeld'}`, '');
-  L.push('Wir stehen Ihnen bei Rückfragen jederzeit gerne zur Verfügung.', '');
-  L.push('Mit freundlichen Grüßen', '');
-  L.push('Flughafen München Taxi', 'Eisvogelweg 2, 85356 Freising', 'Tel.: +49 151 41620000', 'WhatsApp: +49 151 41620000',
+  L.push(`${t.vehicle}: ${t[b.vehicle_type] || b.vehicle_type || t.kombi}`);
+  if (b.passengers) L.push(`${t.pax}: ${b.passengers}`);
+  if (b.luggage_count != null && b.luggage_count !== '') L.push(`${t.luggage}: ${b.luggage_count} ${t.pieces}`);
+  if (Number(b.child_seat) > 0) L.push(`${t.child}: ${t.yes}`);
+  if (b.pickup_sign) L.push(`${t.sign}: ${b.pickup_sign}`);
+  if (b.phone) L.push(`${t.phone}: ${formatPhoneDisplay(b.phone)}`);
+  L.push(`${t.price}: ${Number(b.price || 0).toFixed(2).replace('.', ',')} €`);
+  L.push(`${t.payment}: ${t[pay] || t.cash}`, '');
+  L.push(t.outro, '');
+  L.push(t.regards, '');
+  L.push('Flughafen München Taxi', 'Eisvogelweg 2, 85356 Freising', `${t.tel}: +49 151 41620000`, 'WhatsApp: +49 151 41620000',
     'www.flughafen-muenchen.taxi', 'info@flughafen-muenchen.taxi');
   return L.join('\n');
 }
@@ -107,7 +142,7 @@ function copyBox(res: Response, b: any): string {
   res.set('Content-Security-Policy', `default-src 'self'; script-src 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'`);
   return `
     <div class="copy">
-      <b>Text für WhatsApp</b>
+      <b>Text für WhatsApp · ${esc(String(b.language || 'de').toUpperCase())}</b>
       <textarea id="watxt" readonly rows="14">${esc(whatsappText(b))}</textarea>
       <button class="btn alt" type="button" id="wacopy">📋 Text kopieren</button>
     </div>
