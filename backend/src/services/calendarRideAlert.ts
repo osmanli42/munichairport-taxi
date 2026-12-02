@@ -126,6 +126,18 @@ async function sendPending(daily: boolean): Promise<void> {
 
 let checking = false;
 
+// Since 1 Dec 2026 calendarAutoBooking turns every calendar ride into a booking (calendar_auto = 1)
+// within ~15 minutes. Its event then matches that booking's calendar_event_uid and is classified
+// 'imported' — usually before this check first sees it — so it was never announced. For this
+// mail such an entry is still a calendar ride; only real web bookings stay out.
+async function classifyForAlert(events: Parameters<typeof classifyEvents>[0]): Promise<ClassifiedEvent[]> {
+  const classified = classifyEvents(events, await loadBookingRefs());
+  const auto = new Set((await query<{ id: number }>('SELECT id FROM bookings WHERE calendar_auto = 1')).map((r) => r.id));
+  return classified.map((c) => (c.kind === 'imported' && c.booking && auto.has(c.booking.id)
+    ? { ...c, kind: 'ride' as const, price: c.price ?? (Number(c.booking.price) || null) }   // booking holds the tariff estimate
+    : c));
+}
+
 async function check(): Promise<void> {
   if (!live() || checking) return;
   checking = true;
@@ -135,7 +147,7 @@ async function check(): Promise<void> {
 
     const events = await calendarEventsCached(berlinDateSql(0), berlinDateSql(AHEAD_DAYS));
     if (events) {
-      const classified = classifyEvents(events, await loadBookingRefs());
+      const classified = await classifyForAlert(events);
       const knownRows = await query<{ uid: string; kind_seen: string | null }>('SELECT uid, kind_seen FROM calendar_ride_alerts');
       const known = new Map(knownRows.map((r) => [r.uid, r.kind_seen]));
       const uidOf = (c: ClassifiedEvent) => c.event.uid.slice(0, 255);
@@ -195,7 +207,7 @@ export async function calendarAlertPreview(): Promise<{ subject: string; html: s
   const events = await calendarEventsCached(berlinDateSql(0), berlinDateSql(AHEAD_DAYS));
   if (!events) return null;
   const now = berlinNowSql().replace(' ', 'T').slice(0, 16);
-  const rides = classifyEvents(events, await loadBookingRefs())
+  const rides = (await classifyForAlert(events))
     .filter((c) => c.kind === 'ride' && c.event.start! >= now)
     .sort((a, b) => a.event.start!.localeCompare(b.event.start!))
     .slice(0, cfg.calendar_new_mode === 'daily' ? 4 : 1)
