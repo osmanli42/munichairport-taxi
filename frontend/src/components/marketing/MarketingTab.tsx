@@ -51,7 +51,11 @@ export default function MarketingTab({ onRemindersChange }: { onRemindersChange?
   const [texts, setTexts] = useState<Record<MkLang, TextState>>({ de: EMPTY, en: EMPTY, tr: EMPTY });
   const [dirty, setDirty] = useState<Record<MkLang, boolean>>({ de: false, en: false, tr: false });
   const [editor, setEditor] = useState<'text' | 'html'>('text');
-  const [html, setHtml] = useState('');
+  // HTML-Modus: pro Sprache eigenes HTML; leere Sprache bekommt beim Versand das deutsche HTML
+  const [htmlByLang, setHtmlByLang] = useState<Record<MkLang, string>>({ de: '', en: '', tr: '' });
+  const html = htmlByLang[tab];
+  const setHtml = (v: string | ((h: string) => string)) => setHtmlByLang(p => ({ ...p, [tab]: typeof v === 'function' ? v(p[tab]) : v }));
+  const htmlForLang = (l: MkLang) => htmlByLang[l].trim() ? htmlByLang[l] : htmlByLang.de;
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
   const [previewErr, setPreviewErr] = useState('');
   const [confirm, setConfirm] = useState(false);
@@ -214,7 +218,8 @@ export default function MarketingTab({ onRemindersChange }: { onRemindersChange?
   const body = (langs: MkLang[]): MkSendBody => ({
     occasion_id: occasion?.id || null, occasion_year: occasion?.year || null,
     texts: Object.fromEntries(langs.map(l => [l, composed(l)])),
-    isHtml: editor === 'html', html: editor === 'html' ? html : undefined,
+    isHtml: editor === 'html',
+    htmlByLang: editor === 'html' ? Object.fromEntries(langs.map(l => [l, htmlForLang(l)]).filter(([, h]) => h.trim())) : undefined,
     discount, langMode,
   });
   const missingText = usedLangs.filter(l => !texts[l].subject.trim() || (editor === 'text' && !texts[l].message.trim()));
@@ -222,7 +227,7 @@ export default function MarketingTab({ onRemindersChange }: { onRemindersChange?
   // Live-Vorschau (entprellt)
   useEffect(() => {
     const t = texts[tab];
-    if (editor === 'text' ? !t.message.trim() && !t.subject.trim() : !html.trim()) { setPreview(null); return; }
+    if (editor === 'text' ? !t.message.trim() && !t.subject.trim() : !htmlForLang(tab).trim()) { setPreview(null); return; }
     const h = setTimeout(() => {
       marketingApi.preview({ ...body([tab]), lang: tab, name: 'Max Mustermann' })
         .then(p => { setPreview(p); setPreviewErr(''); })
@@ -230,7 +235,7 @@ export default function MarketingTab({ onRemindersChange }: { onRemindersChange?
     }, 400);
     return () => clearTimeout(h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, texts, mode, percent, validDays, maxAmount, editor, html]);
+  }, [tab, texts, mode, percent, validDays, maxAmount, editor, htmlByLang]);
 
   const sendTest = async () => {
     setBusy('test'); setResult(null);
@@ -470,7 +475,10 @@ export default function MarketingTab({ onRemindersChange }: { onRemindersChange?
                 </>
               ) : (
                 <div>
-                  <label className={label}>HTML (tüm diller için aynı · {'{isim}'} = ad · abonelikten çıkma alt bilgisi otomatik eklenir)</label>
+                  <label className={label}>HTML · {LANG_FLAG[tab]} {LANG_LABEL[tab]} <span className="font-normal text-gray-400">(her dilin kendi HTML'i{tab !== 'de' ? ' · boş bırakılırsa Almanca HTML gönderilir' : ''} · {'{isim}'} = ad · abonelikten çıkma alt bilgisi otomatik eklenir)</span></label>
+                  {tab !== 'de' && !html.trim() && htmlByLang.de.trim() && (
+                    <p className="text-xs text-amber-600 mb-1.5">Bu dil için HTML yok — {LANG_LABEL[tab]} müşterilere Almanca HTML gider. Önizleme Almanca'yı gösteriyor.</p>
+                  )}
                   <textarea rows={12} className={cn(input, 'font-mono text-xs')} value={html} onChange={e => setHtml(e.target.value)}
                     onPaste={e => { const t = e.clipboardData.getData('text'); const f = fixMacRoman(t); if (f !== t) { e.preventDefault(); setHtml(h => h + f); } }} />
                 </div>

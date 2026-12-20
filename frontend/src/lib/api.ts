@@ -510,7 +510,7 @@ export interface MkSendBody {
   recipients?: Array<{ email: string; name?: string; lang?: MkLang }>;
   langMode?: 'customer' | MkLang; lang?: MkLang;
   texts: Partial<Record<MkLang, MkSendText>>;
-  isHtml?: boolean; html?: string; discount?: MkDiscount | null;
+  isHtml?: boolean; html?: string; htmlByLang?: Partial<Record<MkLang, string>>; discount?: MkDiscount | null;
 }
 export interface MkCampaign {
   id: number; occasion_id: string | null; occasion_year: number | null; status: string; subject: string;

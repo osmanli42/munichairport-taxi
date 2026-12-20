@@ -262,14 +262,26 @@ function buildMail(opts: { lang: Lang; text: LangText; isHtml: boolean; html?: s
 const pickLang = (texts: Partial<Record<Lang, LangText>>, want: string): Lang =>
   (LANGS.includes(want as Lang) && texts[want as Lang]) ? want as Lang : texts.de ? 'de' : (Object.keys(texts)[0] as Lang);
 
+/** HTML-Modus: pro Sprache eigenes HTML (htmlByLang); fehlt eine Sprache, gilt Deutsch, dann das alte gemeinsame `html`. */
+function htmlFor(body: any, lang: Lang): string | undefined {
+  const by = body?.htmlByLang && typeof body.htmlByLang === 'object' ? body.htmlByLang : {};
+  const own = typeof by[lang] === 'string' && by[lang].trim() ? by[lang] : '';
+  if (own) return own;
+  if (typeof by.de === 'string' && by.de.trim()) return by.de;
+  if (typeof body?.html === 'string' && body.html.trim()) return body.html;
+  const any = LANGS.map(l => by[l]).find(v => typeof v === 'string' && v.trim());
+  return any || undefined;
+}
+const hasHtml = (body: any): boolean => LANGS.some(l => !!htmlFor(body, l));
+
 router.post('/preview', (req: AuthRequest, res: Response) => {
   const texts = parseTexts(req.body);
   const { discount, error } = parseDiscount(req.body);
   if (error) { res.status(400).json({ error }); return; }
-  if (!Object.keys(texts).length && !req.body?.html) { res.status(400).json({ error: 'Text fehlt' }); return; }
+  if (!Object.keys(texts).length && !hasHtml(req.body)) { res.status(400).json({ error: 'Text fehlt' }); return; }
   const lang = pickLang(texts, req.body?.lang);
   const text = texts[lang] || { subject: String(req.body?.subject || ''), message: '' };
-  const m = buildMail({ lang, text, isHtml: !!req.body?.isHtml, html: req.body?.html, name: String(req.body?.name || 'Max Mustermann'),
+  const m = buildMail({ lang, text, isHtml: !!req.body?.isHtml, html: htmlFor(req.body, lang), name: String(req.body?.name || 'Max Mustermann'),
     email: 'vorschau@example.com', campaignId: null, coupon: discount ? { code: 'GS-MUSTER00', d: discount } : null });
   res.json({ subject: m.subject, html: m.html });
 });
@@ -282,9 +294,9 @@ router.post('/test', async (req: AuthRequest, res: Response) => {
   if (!process.env.RESEND_API_KEY) { res.status(400).json({ error: 'RESEND_API_KEY fehlt – E-Mail kann nicht gesendet werden' }); return; }
   const lang = pickLang(texts, req.body?.lang);
   const text = texts[lang];
-  if (!text && !req.body?.html) { res.status(400).json({ error: 'Text fehlt' }); return; }
+  if (!text && !hasHtml(req.body)) { res.status(400).json({ error: 'Text fehlt' }); return; }
   const to = process.env.ADMIN_EMAIL || 'info@flughafen-muenchen.taxi';
-  const m = buildMail({ lang, text: text || { subject: String(req.body?.subject || ''), message: '' }, isHtml: !!req.body?.isHtml, html: req.body?.html,
+  const m = buildMail({ lang, text: text || { subject: String(req.body?.subject || ''), message: '' }, isHtml: !!req.body?.isHtml, html: htmlFor(req.body, lang),
     name: 'Max Mustermann', email: to, campaignId: null, coupon: discount ? { code: 'GS-MUSTER00', d: discount } : null });
   const { error: sendErr } = await new Resend(process.env.RESEND_API_KEY).emails.send({ from: FROM, to, subject: `[TEST] ${m.subject}`, html: m.html });
   if (sendErr) { res.status(500).json({ error: sendErr.message }); return; }
@@ -304,7 +316,7 @@ router.post('/send', async (req: AuthRequest, res: Response) => {
   const isHtml = !!b.isHtml;
   const { discount, error } = parseDiscount(b);
   if (error) { res.status(400).json({ error }); return; }
-  if (!Object.keys(texts).length || (isHtml && !b.html)) { res.status(400).json({ error: 'Betreff und Text fehlen' }); return; }
+  if (!Object.keys(texts).length || (isHtml && !hasHtml(b))) { res.status(400).json({ error: 'Betreff und Text fehlen' }); return; }
   for (const t of Object.values(texts)) if (!t!.subject) { res.status(400).json({ error: 'Betreff fehlt' }); return; }
   const dryRun = process.env.MARKETING_DRY_RUN === '1';
   if (!dryRun && !process.env.RESEND_API_KEY) { res.status(400).json({ error: 'RESEND_API_KEY fehlt – E-Mail kann nicht gesendet werden' }); return; }
@@ -379,7 +391,7 @@ router.post('/send', async (req: AuthRequest, res: Response) => {
       const batch = recipients.slice(i, i + 100);
       const payload = batch.map(r => {
         const code = codes.get(r.email);
-        const m = buildMail({ lang: r.lang, text: texts[r.lang]!, isHtml, html: b.html, name: r.name, email: r.email, campaignId,
+        const m = buildMail({ lang: r.lang, text: texts[r.lang]!, isHtml, html: htmlFor(b, r.lang), name: r.name, email: r.email, campaignId,
           coupon: code && discount ? { code, d: discount } : null });
         return {
           from: FROM, to: r.email, subject: m.subject, html: m.html, replyTo: 'info@flughafen-muenchen.taxi',
