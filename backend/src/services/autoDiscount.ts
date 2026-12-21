@@ -422,7 +422,7 @@ export async function resolveAutoDiscount(input: AutoDiscountInput): Promise<Aut
       const rtMax = r.roundtrip_value != null ? Number(r.roundtrip_value) : 0;
       if (input.isRoundtrip && !(rtMax > 0)) continue;
       // Freie Fahrzeuge füllen sich voraussichtlich ohne Rabatt (Leerfahrt und eigene Regeln bleiben)
-      if (!input.discountShown && trip && await busyHourBlocks(trip.dateStr, trip.minutes, input.km).catch(() => false)) {
+      if (!input.discountShown && trip && await busyHourBlocks(input.autopilot, trip.dateStr, trip.minutes, input.km).catch(() => false)) {
         if (input.autopilot.mode === 'preview') {
           noteCapacityBlock({ ...input.autopilot, tripDate: trip.dateStr, km: input.km }, 'busy').catch(() => {});
         }

@@ -352,12 +352,19 @@ export async function autopilotOffer(ctx: AutopilotContext, ruleId: number): Pro
   try { return await job; } finally { pending.delete(lockKey); }
 }
 
-/** Die freien Fahrzeuge füllen sich voraussichtlich auch ohne Rabatt. Frühbucher-Fahrten sind ausgenommen. */
-export async function busyHourBlocks(tripDate: string, minute: number, km: number | null): Promise<boolean> {
+/**
+ * Die freien Fahrzeuge füllen sich voraussichtlich auch ohne Rabatt. Ausgenommen: Frühbucher-Fahrten und
+ * Besucher, die für diese Strecke und diesen Tag schon einen Rabatt gesehen haben (er darf nicht verschwinden).
+ */
+export async function busyHourBlocks(ctx: Pick<AutopilotContext, 'visitorId' | 'pickup' | 'dropoff'>, tripDate: string, minute: number, km: number | null): Promise<boolean> {
   const s = await settings();
   if (!s.busyHours || !(await demandSettings()).capacityByCars) return false;
   if (isEarlyBooking(s, tripDate)) return false;
-  return (await occupancyAt(tripDate, minute, km)).likelyFull;
+  if (!(await occupancyAt(tripDate, minute, km)).likelyFull) return false;
+  const [seen] = await query<{ percent: number; holdout: number }>(
+    `SELECT percent, holdout FROM autopilot_offers WHERE visitor_id = ? AND route_key = ? AND expires_at > NOW() ORDER BY id DESC LIMIT 1`,
+    [ctx.visitorId, routeKey({ ...ctx, tripDate })]);
+  return !(seen && Number(seen.percent) > 0 && Number(seen.holdout) !== 1);
 }
 
 function isEarlyBooking(s: Settings, tripDate: string): boolean {
