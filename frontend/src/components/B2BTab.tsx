@@ -59,6 +59,7 @@ export default function B2BTab({ token }: { token: string }) {
   const [mahnModal, setMahnModal] = useState<{ invoice: Invoice; mahngebuehr: string } | null>(null);
   const [trackingEnabled, setTrackingEnabled] = useState(true);
   const [monthEndReminder, setMonthEndReminder] = useState(true);
+  const [invoiceQr, setInvoiceQr] = useState(true);
   const [applicationsEnabled, setApplicationsEnabled] = useState(true);
   const [msg, setMsg] = useState('');
   const [newFirmaModal, setNewFirmaModal] = useState(false);
@@ -99,6 +100,7 @@ export default function B2BTab({ token }: { token: string }) {
         const d = await res.json();
         setTrackingEnabled(d.portal_tracking_enabled !== '0');
         setMonthEndReminder(d.month_end_invoice_reminder !== '0');
+        setInvoiceQr(d.invoice_qr_enabled !== '0');
         setApplicationsEnabled(d.b2b_applications_enabled !== '0');
       }
     } catch (e) { console.error(e); }
@@ -268,6 +270,16 @@ export default function B2BTab({ token }: { token: string }) {
     });
     setMonthEndReminder(!monthEndReminder);
     flash(`Monatsende-Erinnerung ${newVal === '1' ? 'aktiviert' : 'deaktiviert'}`);
+  };
+
+  const toggleInvoiceQr = async () => {
+    const newVal = invoiceQr ? '0' : '1';
+    await fetch(`${API}/settings`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ invoice_qr_enabled: newVal }),
+    });
+    setInvoiceQr(!invoiceQr);
+    flash(`QR-Code auf Rechnungen ${newVal === '1' ? 'aktiviert' : 'deaktiviert'}`);
   };
 
   const toggleApplications = async () => {
@@ -607,6 +619,16 @@ export default function B2BTab({ token }: { token: string }) {
             <button onClick={toggleMonthEndReminder}
               className={`relative w-12 h-6 rounded-full transition-colors ${monthEndReminder ? 'bg-green-500' : 'bg-gray-300'}`}>
               <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${monthEndReminder ? 'left-[26px]' : 'left-0.5'}`} />
+            </button>
+          </div>
+          <div className="flex items-center justify-between py-3 border-b border-gray-100">
+            <div>
+              <p className="font-medium text-gray-900">QR-Code auf Rechnungen</p>
+              <p className="text-sm text-gray-500">Offene Überweisungs-Rechnungen (B2B und Kalender) zeigen einen QR-Code, den der Kunde mit seiner Banking-App scannt</p>
+            </div>
+            <button onClick={toggleInvoiceQr}
+              className={`relative w-12 h-6 rounded-full transition-colors ${invoiceQr ? 'bg-green-500' : 'bg-gray-300'}`}>
+              <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${invoiceQr ? 'left-[26px]' : 'left-0.5'}`} />
             </button>
           </div>
           <div className="flex items-center justify-between py-3">

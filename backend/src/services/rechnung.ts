@@ -3,6 +3,7 @@ import path from 'path';
 import { query } from '../db';
 import { formatPhoneDisplay } from '../utils/phone';
 import { returnLeg } from '../utils/returnLeg';
+import { epcPayload, drawQr } from '../utils/epcQr';
 
 // Standard-PDF-Fonts (Helvetica) unterstützen kein Türkisch (ı, ğ, ş, İ fehlen in WinAnsi).
 // Work Sans (SIL OFL) deckt alle Türkisch-Zeichen ab — für Rechnungen mit türkischen Namen registriert.
@@ -19,6 +20,9 @@ export const BANK_SETTINGS_KEYS = [
   'company_name', 'company_address', 'company_phone', 'company_email',
   'company_steuernr', 'company_ustidnr',
 ];
+
+// Switch for the payment QR code on Sammelrechnungen ('0' = off), B2B → Einstellungen.
+const INVOICE_QR_KEY = 'invoice_qr_enabled';
 
 // ─── SHARED BRANDED EMAIL WRAPPER ────────────────────────────────────────────
 
@@ -64,8 +68,8 @@ export function wrapBrandedEmail(opts: { title: string; bodyHtml: string }): str
 
 export async function fetchBankSettings(): Promise<Record<string, string>> {
   const rows = await query<{ setting_key: string; setting_value: string }>(
-    `SELECT setting_key, setting_value FROM settings WHERE setting_key IN (${BANK_SETTINGS_KEYS.map(() => '?').join(',')})`,
-    BANK_SETTINGS_KEYS
+    `SELECT setting_key, setting_value FROM settings WHERE setting_key IN (${[...BANK_SETTINGS_KEYS, INVOICE_QR_KEY].map(() => '?').join(',')})`,
+    [...BANK_SETTINGS_KEYS, INVOICE_QR_KEY]
   );
   const s: Record<string, string> = {};
   for (const key of BANK_SETTINGS_KEYS) s[key] = '';
@@ -601,7 +605,7 @@ const SAMMEL_TEXT = {
     exempt: 'Kein Steuerausweis, da MwSt.-befreit gemäß §4 Nr. 21 UStG',
     bank: 'BANKVERBINDUNG', holder: 'Kontoinhaber:', reference: 'Verwendungszweck:',
     taxNo: 'Steuer-Nr.: ', ownVat: 'USt-IdNr.: ', page: (a: number, b: number) => `Seite ${a} von ${b}`,
-    payment: 'Zahlungsart:', paidCash: 'Bar', paidCard: 'Kreditkarte',
+    qr: 'Mit der Banking-App scannen', payment: 'Zahlungsart:', paidCash: 'Bar', paidCard: 'Kreditkarte',
   },
   en: {
     invoice: 'INVOICE', reminder: 'PAYMENT REMINDER', dunning: 'FINAL REMINDER',
@@ -612,7 +616,7 @@ const SAMMEL_TEXT = {
     exempt: 'No VAT shown — exempt under §4 No. 21 German VAT Act (UStG)',
     bank: 'BANK DETAILS', holder: 'Account holder:', reference: 'Payment reference:',
     taxNo: 'Tax no.: ', ownVat: 'VAT ID: ', page: (a: number, b: number) => `Page ${a} of ${b}`,
-    payment: 'Payment method:', paidCash: 'Cash', paidCard: 'Credit card',
+    qr: 'Scan with your banking app', payment: 'Payment method:', paidCash: 'Cash', paidCard: 'Credit card',
   },
 } as const;
 
@@ -632,6 +636,8 @@ export function generateSammelrechnungPdf(opts: {
   lang?: 'de' | 'en';
   /** Bereits bezahlt (bar / Kreditkarte) → „bezahlt“-Vermerk statt Zahlungsziel und Bankverbindung */
   zahlungsart?: 'ueberweisung' | 'bar' | 'kreditkarte';
+  /** company_invoices.status — a paid or cancelled invoice gets no payment QR code */
+  status?: string;
 }): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const { company, invoiceNumber, periodMonth, mwst, bookings, total, dueDate, mahngebuehr, reminderLevel, s, projectName } = opts;
@@ -859,6 +865,18 @@ export function generateSammelrechnungPdf(opts: {
       doc.font('WorkSans').fillColor(GRAY).text(label, marginL + 12, bY, { width: 110, lineBreak: false });
       doc.font('WorkSans-Bold').fillColor('#111827').text(val, marginL + 125, bY, { width: pageW - 135, lineBreak: false });
       bY += 11;
+    }
+
+    const qr = s[INVOICE_QR_KEY] === '0' || opts.status === 'paid' || opts.status === 'storniert' ? null : epcPayload({
+      name: s.bank_kontoinhaber || companyName, iban: s.bank_iban, bic: s.bank_bic,
+      amount: grandTotal, reference: invoiceNumber,
+    });
+    if (qr) {
+      const qrSize = 70;
+      const qrX = marginL + pageW - qrSize - 20;
+      drawQr(doc, qr, qrX, bankStartY + 6, qrSize);
+      doc.fontSize(6).font('WorkSans').fillColor(GRAY)
+        .text(T.qr, qrX - 18, bankStartY + 79, { width: qrSize + 36, align: 'center', lineBreak: false });
     }
     }
 

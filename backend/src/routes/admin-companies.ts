@@ -380,6 +380,7 @@ router.get('/invoices/:invoiceId/pdf', authenticateAdmin, async (req: AuthReques
       projectName: invoice.project_name,
       lang: invoice.lang === 'en' ? 'en' : 'de',
       zahlungsart: invoice.zahlungsart,
+      status: invoice.status,
     });
 
     res.setHeader('Content-Type', 'application/pdf');
@@ -569,6 +570,7 @@ router.post('/invoices/:invoiceId/remind', authenticateAdmin, async (req: AuthRe
       projectName: invoice.project_name,
       lang: invoice.lang === 'en' ? 'en' : 'de',
       zahlungsart: invoice.zahlungsart,
+      status: invoice.status,
     });
 
     const emailHtml = buildReminderEmail({
@@ -637,6 +639,7 @@ router.post('/invoices/:invoiceId/send', authenticateAdmin, async (req: AuthRequ
       projectName: invoice.project_name,
       lang: invoice.lang === 'en' ? 'en' : 'de',
       zahlungsart: invoice.zahlungsart,
+      status: invoice.status,
     });
 
     // Englische Rechnung (Kalender-Kunde mit englischer Korrespondenz) → englische Mail

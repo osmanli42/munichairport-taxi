@@ -535,6 +535,7 @@ router.get('/invoices/:id/rechnung.pdf', authenticateCompany, async (req: Compan
       s,
       lang: invoice.lang === 'en' ? 'en' : 'de',
       zahlungsart: invoice.zahlungsart,
+      status: invoice.status,
     });
 
     res.setHeader('Content-Type', 'application/pdf');
