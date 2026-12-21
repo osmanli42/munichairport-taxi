@@ -389,7 +389,7 @@ router.get('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
     const startedAt = await apSetting('smart_rabatt_started_at', '');
     // Nur Zeilen der neuen Bewertung: die alten Autopilot-Punkte sind nicht vergleichbar
     const offers = await query<any>(
-      `SELECT o.percent, o.holdout, o.score, o.signals, o.blocked, o.km, o.trip_date, o.created_at, b.booking_number, b.id IS NOT NULL AS booked,
+      `SELECT o.percent, o.holdout, o.score, o.level_cap, o.signals, o.blocked, o.km, o.trip_date, o.created_at, b.booking_number, b.id IS NOT NULL AS booked,
               b.auto_discount_amount AS discount, b.auto_discount_id AS discount_rule, b.price, b.distance_km
          FROM autopilot_offers o LEFT JOIN bookings b ON b.id = o.booking_id AND b.status <> 'cancelled'
         WHERE o.engine = ? AND o.created_at > NOW() - INTERVAL ? DAY ORDER BY o.id DESC`, [SMART_ENGINE, days]);
@@ -397,7 +397,9 @@ router.get('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
     const decided = offers.filter(o => !o.blocked || Number(o.booked) === 1);
     const grp = (f: (o: any) => boolean) => { const xs = decided.filter(f); return { n: xs.length, booked: xs.filter(o => Number(o.booked) === 1).length }; };
     const offered = grp(o => Number(o.holdout) === 0 && Number(o.percent) > 0);
-    const holdout = grp(o => Number(o.holdout) === 1 && Number(o.score) >= minScore);
+    // level_cap > 0 = lag beim Entscheiden über der damaligen Schwelle. Nicht die heutige Schwelle
+    // nehmen: sonst fiele die Kontrollgruppe beim Verschieben des Reglers rückwirkend weg.
+    const holdout = grp(o => Number(o.holdout) === 1 && Number(o.level_cap) > 0);
     const noOffer = grp(o => Number(o.holdout) === 0 && Number(o.percent) === 0);
 
     // Schieberegler: Verteilung der Werte (0,05-Schritte) → „wie viele sähen bei dieser Schwelle Rabatt“
