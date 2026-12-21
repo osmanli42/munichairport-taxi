@@ -17,12 +17,12 @@ const COLOR: Record<SimState, string> = { free: 'bg-emerald-400', likely: 'bg-am
 type RealRide = SmartSimulationDay['rides']['real'][number];
 type Block = { start: number; end: number; extra: number | null; ride: RealRide | null }; // extra = Index der gedachten Fahrt
 
-// Fahrten auf Fahrzeuge verteilen; was keines mehr findet, landet in der letzten, roten Zeile
+// Fahrten auf Fahrzeuge verteilen; jede Zeile ab `vehicles` ist ein fehlendes Fahrzeug (rot), nie überlappen Fahrten
 function assignLanes(blocks: Block[], vehicles: number): Block[][] {
-  const lanes: Block[][] = Array.from({ length: vehicles + 1 }, () => []);
+  const lanes: Block[][] = Array.from({ length: vehicles }, () => []);
   for (const b of [...blocks].sort((x, y) => x.start - y.start)) {
-    const free = lanes.findIndex((l, i) => i < vehicles && (l.length === 0 || l[l.length - 1].end <= b.start));
-    lanes[free < 0 ? vehicles : free].push(b);
+    const free = lanes.find(l => l.length === 0 || l[l.length - 1].end <= b.start);
+    if (free) free.push(b); else lanes.push([b]);
   }
   return lanes;
 }
@@ -101,8 +101,8 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
       return { start, end: start + (known ? known[1] - known[0] : rideMin), extra: i, ride: null };
     }),
   ] : [];
-  const lanes = assignLanes(blocks, sim?.vehicles ?? vehicles);
-  const overflow = lanes[lanes.length - 1].length > 0;
+  const fleet = sim?.vehicles ?? vehicles;
+  const lanes = assignLanes(blocks, fleet);
   // Gleiche Nummer im Balken und in der Liste, nach Abholzeit
   const listed = lanes.flatMap((lane, li) => lane.map(b => ({ b, lane: li }))).sort((x, y) => x.b.start - y.b.start || x.lane - y.lane);
   const numberOf = new Map(listed.map((x, i) => [x.b, i + 1]));
@@ -158,8 +158,8 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
         <div>
           <p className="text-xs text-gray-500 mb-1">Araçlar. Boş yere dokun: hayali fahrt eklenir. Mavi fahrtı sürükle: saati değişir. Maviye dokun: silinir. Griye dokun: listede işaretlenir.</p>
           <div ref={chart} className="relative select-none space-y-1">
-            {lanes.slice(0, overflow ? undefined : -1).map((lane, li) => {
-              const none = li === lanes.length - 1;
+            {lanes.map((lane, li) => {
+              const none = li >= fleet;
               return (
                 <div key={li} onClick={e => { if (!noClick.current) addRide(snap(rawMinute(e.clientX))); }} aria-label={none ? 'Araç yetmiyor' : `Araç ${li + 1}`}
                   className={cn('relative h-9 rounded-lg cursor-copy overflow-hidden', none ? 'bg-red-50 ring-1 ring-inset ring-red-300' : 'bg-gray-100')}>
@@ -184,7 +184,7 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
         {listed.length > 0 && (
           <ul className="rounded-xl border border-gray-200 divide-y divide-gray-100 text-sm">
             {listed.map(({ b, lane }) => {
-              const none = lane === lanes.length - 1;
+              const none = lane >= fleet;
               return (
                 <li key={keyOf(b)} className={cn('flex items-start gap-3 px-3 py-2', none && 'bg-red-50', picked === keyOf(b) && 'bg-amber-50')}
                   onClick={() => setPicked(picked === keyOf(b) ? null : keyOf(b))}>
