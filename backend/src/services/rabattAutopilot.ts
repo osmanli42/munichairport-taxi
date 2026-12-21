@@ -18,7 +18,7 @@
 import { query, run } from '../db';
 import { bucket } from '../utils/experiments';
 import { berlinDateSql } from '../utils/berlinTime';
-import { demandSettings, getDayPace, ridesNear } from './demandPace';
+import { demandSettings, getDayPace, occupancyAt, occupancyFor, OccupancySim, ridesNear, simulatedRides } from './demandPace';
 import { scoreLiveSessions } from './conversionModel';
 
 export const AUTOPILOT_LEVELS = [3, 5, 7] as const;
@@ -36,13 +36,13 @@ export interface AutopilotContext {
 
 export interface AutopilotOffer { percent: number; holdout: boolean; offerId: number | null }
 
-interface Settings { holdoutPct: number; weeklyBudget: number | null; minScore: number; signalQuietDay: boolean; signalGap: boolean; signalBehavior: boolean; signalEarly: boolean; earlyDays: number; signalUsualQuiet: boolean; source: string; direction: string }
+interface Settings { holdoutPct: number; weeklyBudget: number | null; minScore: number; signalQuietDay: boolean; signalGap: boolean; signalBehavior: boolean; signalEarly: boolean; earlyDays: number; signalUsualQuiet: boolean; busyHours: boolean; source: string; direction: string }
 
 let settingsCache: { at: number; s: Settings } | null = null;
 async function settings(): Promise<Settings> {
   if (settingsCache && Date.now() - settingsCache.at < 30_000) return settingsCache.s;
   const rows = await query<{ setting_key: string; setting_value: string }>(
-    `SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('autopilot_holdout_pct', 'autopilot_weekly_budget', 'autopilot_min_score', 'smart_signal_quiet_day', 'smart_signal_gap', 'smart_signal_behavior', 'smart_signal_early', 'smart_early_days', 'smart_signal_usual_quiet', 'smart_source', 'smart_direction')`);
+    `SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('autopilot_holdout_pct', 'autopilot_weekly_budget', 'autopilot_min_score', 'smart_signal_quiet_day', 'smart_signal_gap', 'smart_signal_behavior', 'smart_signal_early', 'smart_early_days', 'smart_signal_usual_quiet', 'smart_busy_hours', 'smart_source', 'smart_direction')`);
   const v = (k: string) => rows.find(r => r.setting_key === k)?.setting_value;
   const num = (x: string | undefined, d: number) => (x != null && x !== '' && Number.isFinite(Number(x)) ? Number(x) : d);
   const budget = v('autopilot_weekly_budget');
@@ -56,6 +56,7 @@ async function settings(): Promise<Settings> {
     signalEarly: v('smart_signal_early') !== '0',
     earlyDays: Math.min(365, Math.max(7, num(v('smart_early_days'), 30))),
     signalUsualQuiet: v('smart_signal_usual_quiet') !== '0',
+    busyHours: v('smart_busy_hours') !== '0',
     source: v('smart_source') || 'all',
     direction: v('smart_direction') || 'all',
   };
@@ -351,18 +352,49 @@ export async function autopilotOffer(ctx: AutopilotContext, ruleId: number): Pro
   try { return await job; } finally { pending.delete(lockKey); }
 }
 
-/** Alle Fahrzeuge belegt: für Live/Replay festhalten, warum kein Rabatt kam. Bestehender Rabatt bleibt im Datensatz. */
-export async function noteCapacityBlock(ctx: Pick<AutopilotContext, 'visitorId' | 'sessionId' | 'pickup' | 'dropoff' | 'tripDate' | 'km'>): Promise<void> {
+/** Die freien Fahrzeuge füllen sich voraussichtlich auch ohne Rabatt. Frühbucher-Fahrten sind ausgenommen. */
+export async function busyHourBlocks(tripDate: string, minute: number, km: number | null): Promise<boolean> {
+  const s = await settings();
+  if (!s.busyHours || !(await demandSettings()).capacityByCars) return false;
+  if (isEarlyBooking(s, tripDate)) return false;
+  return (await occupancyAt(tripDate, minute, km)).likelyFull;
+}
+
+function isEarlyBooking(s: Settings, tripDate: string): boolean {
+  const lead = Math.round((Date.parse(`${tripDate}T12:00:00Z`) - Date.parse(`${berlinDateSql(0)}T12:00:00Z`)) / 86_400_000);
+  return s.signalEarly && lead >= s.earlyDays;
+}
+
+type SimState = 'free' | 'likely' | 'full';
+
+/** Admin-Simulation: ein Tag im 15-Minuten-Raster, neue und alte Zählung nebeneinander. Speichert nichts. */
+export async function simulateDay(date: string, km: number | null, sim: OccupancySim) {
+  const [s, d, rides] = await Promise.all([settings(), demandSettings(), simulatedRides(date, sim)]);
+  const early = isEarlyBooking(s, date);
+  const vehicles = sim.override.capacityVehicles ?? d.capacityVehicles;
+  const minutes = Array.from({ length: 96 }, (_, i) => i * 15);
+  const occ = await occupancyFor(date, minutes.map(minute => ({ minute, km })), sim);
+  const slots = await Promise.all(minutes.map(async (minute, i) => {
+    const near = await ridesNear(date, minute, d.capacityWindow) + sim.extra.filter(m => Math.abs(m - minute) <= d.capacityWindow).length;
+    const cars: SimState = d.capacityEnabled && occ[i].full ? 'full' : s.busyHours && !early && occ[i].likelyFull ? 'likely' : 'free';
+    const window: SimState = d.capacityEnabled && near >= vehicles ? 'full' : 'free';
+    return { minute, busy: occ[i].busy, risk: Math.round(occ[i].risk * 100), near, cars, window };
+  }));
+  return { date, vehicles, windowMin: d.capacityWindow, byCars: d.capacityByCars, early, rides, slots };
+}
+
+/** Alle Fahrzeuge belegt oder voraussichtlich bald belegt: für Live/Replay festhalten, warum kein Rabatt kam. Bestehender Rabatt bleibt im Datensatz. */
+export async function noteCapacityBlock(ctx: Pick<AutopilotContext, 'visitorId' | 'sessionId' | 'pickup' | 'dropoff' | 'tripDate' | 'km'>, reason: 'capacity' | 'busy' = 'capacity'): Promise<void> {
   if (!ctx.visitorId) return;
   const key = routeKey(ctx);
   const r = await run(
-    `UPDATE autopilot_offers SET blocked = 'capacity' WHERE visitor_id = ? AND route_key = ? AND expires_at > NOW() ORDER BY id DESC LIMIT 1`, [ctx.visitorId, key]);
+    `UPDATE autopilot_offers SET blocked = ? WHERE visitor_id = ? AND route_key = ? AND expires_at > NOW() ORDER BY id DESC LIMIT 1`, [reason, ctx.visitorId, key]);
   if (r.affectedRows > 0) return;
   const s = await settings();
   await run(
     `INSERT INTO autopilot_offers (visitor_id, session_id, route_key, trip_date, km, percent, holdout, blocked, engine, expires_at)
-     VALUES (?, ?, ?, ?, ?, 0, ?, 'capacity', ?, NOW() + INTERVAL 24 HOUR)`,
-    [ctx.visitorId, ctx.sessionId, key, ctx.tripDate, ctx.km, bucket(ctx.visitorId, 'rabatt_autopilot') < s.holdoutPct ? 1 : 0, SMART_ENGINE]);
+     VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, NOW() + INTERVAL 24 HOUR)`,
+    [ctx.visitorId, ctx.sessionId, key, ctx.tripDate, ctx.km, bucket(ctx.visitorId, 'rabatt_autopilot') < s.holdoutPct ? 1 : 0, reason, SMART_ENGINE]);
 }
 
 export interface SmartDecision { percent: number; holdout: boolean; blocked: string | null; signals: string[]; score: number | null }

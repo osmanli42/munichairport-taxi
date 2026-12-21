@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Sparkles, Check, AlertTriangle, ChevronDown } from 'lucide-react';
 import { autoDiscountsApi, AutopilotReport, AutopilotSettings } from '@/lib/api';
 import { SMART_SIGNAL_LABELS, minutesToHHMM, hhmmToMinutes } from '@/components/discount/format';
+import SmartSimulation from '@/components/discount/SmartSimulation';
 import { cn } from '@/lib/utils';
 
 const eur = (v: number) => `${v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
@@ -195,7 +196,7 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
             <Box title="Verilen indirim" value={eur(rep.discount)} sub={`${rep.bookings} rezervasyon · bu hafta ${eur(rep.weekSpent)}${s.weeklyBudget ? ` / ${eur(s.weeklyBudget)}` : ''}`} />
           </div>
           <p className="text-xs text-gray-500">
-            Sadece yeni sistemin kararları sayılır. İndirim gösterilmeyen {rep.noOffer.n} kişi · araçlar dolu {rep.capacityBlocked} karar.
+            Sadece yeni sistemin kararları sayılır. İndirim gösterilmeyen {rep.noOffer.n} kişi · araçlar dolu {rep.capacityBlocked} karar · muhtemelen dolacak {rep.busyBlocked} karar.
             {rep.offered.n + rep.noOffer.n > 0 && <> Kararların %{Math.round((rep.offered.n / (rep.offered.n + rep.noOffer.n)) * 100)}'inde indirim çıktı.</>}
           </p>
         </div>
@@ -299,7 +300,7 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
       </div>
 
       {/* Sınırlar */}
-      <Fold title="Sınırlar ve kurallar" hint={`En fazla %${form.maxPercent} · ${form.minKm} km üstü · ${form.capacityEnabled ? `${form.capacityVehicles} araç ±${form.capacityWindow} dk` : 'doluluk kontrolü kapalı'}`}>
+      <Fold title="Sınırlar ve kurallar" hint={`En fazla %${form.maxPercent} · ${form.minKm} km üstü · ${form.capacityEnabled ? form.capacityByCars ? `${form.capacityVehicles} araç, fahrt başı ${form.rideMin}/${form.rideMinWork} dk` : `${form.capacityVehicles} araç ±${form.capacityWindow} dk` : 'doluluk kontrolü kapalı'}`}>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <div><label className={label}>En fazla indirim %</label>
             <input type="number" min={1} max={15} className={input} value={form.maxPercent} onChange={e => setForm({ ...form, maxPercent: Number(e.target.value) })} /></div>
@@ -313,11 +314,39 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
             <input type="number" min={0} max={form.maxPercent} className={input} value={form.roundtripPercent} onChange={e => setForm({ ...form, roundtripPercent: Number(e.target.value) })} /></div>
           <div><label className={label}>Araç sayısı</label>
             <input type="number" min={1} max={50} className={input} value={form.capacityVehicles} onChange={e => setForm({ ...form, capacityVehicles: Number(e.target.value) })} /></div>
-          <div><label className={label}>Doluluk aralığı ± dakika</label>
-            <input type="number" min={5} max={240} step={5} className={input} value={form.capacityWindow} onChange={e => setForm({ ...form, capacityWindow: Number(e.target.value) })} /></div>
+          {form.capacityByCars ? (<>
+          <div><label className={label}>Araç kaç dk dolu (trafiksiz)</label>
+            <input type="number" min={30} max={480} step={5} className={input} value={form.rideMin} onChange={e => setForm({ ...form, rideMin: Number(e.target.value) })} /></div>
+          <div><label className={label}>Araç kaç dk dolu (iş saati)</label>
+            <input type="number" min={30} max={480} step={5} className={input} value={form.rideMinWork} onChange={e => setForm({ ...form, rideMinWork: Number(e.target.value) })} /></div>
+          <div><label className={label}>İş saati başlangıç (Pzt–Cum)</label>
+            <input type="time" className={input} value={minutesToHHMM(form.workFrom)} onChange={e => setForm({ ...form, workFrom: hhmmToMinutes(e.target.value) ?? form.workFrom })} /></div>
+          <div><label className={label}>İş saati bitiş</label>
+            <input type="time" className={input} value={minutesToHHMM(form.workTo)} onChange={e => setForm({ ...form, workTo: hhmmToMinutes(e.target.value) ?? form.workTo })} /></div>
+          </>) : (
+            <div><label className={label}>Doluluk aralığı ± dakika</label>
+              <input type="number" min={5} max={240} step={5} className={input} value={form.capacityWindow} onChange={e => setForm({ ...form, capacityWindow: Number(e.target.value) })} /></div>
+          )}
         </div>
         <div className="flex flex-col gap-2 text-sm">
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.capacityEnabled} onChange={e => setForm({ ...form, capacityEnabled: e.target.checked })} /> Araçlar doluysa hiçbir otomatik indirim gösterme (Leerfahrt dahil)</label>
+          {form.capacityByCars && (<>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={form.busyHours} onChange={e => setForm({ ...form, busyHours: e.target.checked })} /> Araçlar muhtemelen dolacaksa Smart Rabatt verme (ihtimal %30 ve üstü)</label>
+          <div className="text-xs text-gray-500 ml-6 space-y-0.5">
+            <p>Her fahrt bir aracı gidiş-dönüş süresi kadar dolu tutar, 45 km üstü yolda daha uzun. Dolma ihtimali son 8 haftadan hesaplanır, erken rezervasyonlarda bakılmaz.</p>
+            {rep?.noDiscountHours.map((d, i) => (
+              <p key={d.date}><span className="font-semibold text-gray-700">{['Bugün', 'Yarın', 'Öbür gün'][i]}:</span> araçlar dolu {d.full.join(', ') || 'yok'} · muhtemelen dolacak {d.likely.join(', ') || 'yok'}</p>
+            ))}
+          </div>
+          </>)}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2">
+            <span className="text-xs text-gray-600">{form.capacityByCars
+              ? 'Doluluk şu an araç süresine göre hesaplanıyor (yeni).'
+              : `Doluluk şu an eski yöntemle sayılıyor: ±${form.capacityWindow} dakikada ${form.capacityVehicles} fahrt.`}</span>
+            <button type="button" disabled={busy} onClick={() => save({ ...s, capacityByCars: !s.capacityByCars })}
+              className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 disabled:opacity-50">
+              {form.capacityByCars ? 'Eski hesaba dön' : 'Yeni hesaba geç'}</button>
+          </div>
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.ignorePgFloor} onChange={e => setForm({ ...form, ignorePgFloor: e.target.checked })} /> Pflicht-Tarif altına inebilir</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.priceNotice} onChange={e => setForm({ ...form, priceNotice: e.target.checked })} /> Müşteriye „kişiselleştirilmiş fiyat" açıklamasını göster (EGBGB Art. 246a)</label>
         </div>
@@ -334,6 +363,10 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
         )}
         <button onClick={() => save({})} disabled={busy || !dirty || audienceInvalid}
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-white bg-primary-600 hover:bg-primary-700 px-4 py-2 rounded-lg disabled:opacity-50"><Check size={15} /> Kaydet</button>
+      </Fold>
+
+      <Fold title="Simülasyon" hint="Bir gün seç, hayali fahrt ekle, indirimin ne zaman çıkacağını gör">
+        <SmartSimulation vehicles={s.capacityVehicles} rideMin={s.rideMin} rideMinWork={s.rideMinWork} byCars={s.capacityByCars} />
       </Fold>
 
       {/* Son kararlar */}
@@ -353,7 +386,7 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
                       <td className="py-1.5 pr-2 text-right tabular-nums">{r.km ?? '—'}</td>
                       <td className="py-1.5 pr-2 text-right tabular-nums">{r.score != null ? dec2(r.score) : '—'}</td>
                       <td className="py-1.5 pr-2 whitespace-nowrap font-semibold text-gray-900">
-                        {r.blocked === 'capacity' ? 'Araçlar dolu' : r.holdout ? 'Kontrol' : r.percent > 0 ? `%${r.percent}` : 'Yok'}
+                        {r.blocked === 'capacity' ? 'Araçlar dolu' : r.blocked === 'busy' ? 'Dolacak' : r.holdout ? 'Kontrol' : r.percent > 0 ? `%${r.percent}` : 'Yok'}
                         {r.booking && <span className="block text-xs font-normal text-emerald-700">{r.booking}</span>}
                       </td>
                       <td className="py-1.5 text-xs text-gray-500">{r.signals.map(k => SMART_SIGNAL_LABELS[k] || k).join(', ') || '—'}</td>

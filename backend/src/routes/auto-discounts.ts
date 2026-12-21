@@ -3,11 +3,11 @@ import { query, run } from '../db';
 import { authenticateAdmin } from '../middleware/auth';
 import { invalidateAutoDiscountCache, resolveBannerDiscount, ruleLabels, windowMatches } from '../services/autoDiscount';
 import { visitorDistanceToBase } from '../services/visitorDistance';
-import { demandSettings, getDayPace, invalidateDemandCache, rideMinutesOn, ridesNear } from '../services/demandPace';
+import { demandSettings, getDayPace, invalidateDemandCache, rideMinutesOn, ridesNear, occupancyRanges } from '../services/demandPace';
 import { loadCostSettings } from '../services/netEarnings';
 import { vacanciesAround, DEFAULT_LEER_END_KM, parsePlzList } from '../services/leerfahrt';
 import { searchStats } from '../services/searchDemand';
-import { invalidateAutopilotSettings, SMART_ENGINE } from '../services/rabattAutopilot';
+import { invalidateAutopilotSettings, simulateDay, SMART_ENGINE } from '../services/rabattAutopilot';
 import { berlinDateSql, berlinNowSql } from '../utils/berlinTime';
 
 const router = Router();
@@ -465,10 +465,12 @@ router.get('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
         signalEarly: (await apSetting('smart_signal_early', '1')) !== '0',
         earlyDays: Number(await apSetting('smart_early_days', '30')) || 30,
         signalUsualQuiet: (await apSetting('smart_signal_usual_quiet', '1')) !== '0',
+        busyHours: (await apSetting('smart_busy_hours', '1')) !== '0',
         leerEnabled: dem.leerEnabled,
         capacityEnabled: dem.capacityEnabled,
         capacityVehicles: dem.capacityVehicles,
-        capacityWindow: dem.capacityWindow,
+        capacityByCars: dem.capacityByCars, capacityWindow: dem.capacityWindow,
+        rideMin: dem.rideMin, rideMinWork: dem.rideMinWork, workFrom: dem.workFrom, workTo: dem.workTo,
         priceNotice: (await apSetting('smart_price_notice_enabled', '1')) !== '0',
         // Kimler görsün
         zoneInside: rule.zone_scope !== 'outside',
@@ -490,7 +492,9 @@ router.get('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
       report: {
         days, startedAt: startedAt || null,
         offers: decided.length,
-        capacityBlocked: offers.length - decided.length,
+        capacityBlocked: offers.filter(o => o.blocked === 'capacity' && Number(o.booked) !== 1).length,
+        busyBlocked: offers.filter(o => o.blocked === 'busy' && Number(o.booked) !== 1).length,
+        noDiscountHours: await Promise.all([0, 1, 2].map(n => occupancyRanges(berlinDateSql(n)))).catch(() => []),
         holdout, offered, noOffer,
         levels: [3, 5, 7].map(l => ({ percent: l, ...grp(o => Number(o.holdout) === 0 && Number(o.percent) === l) })),
         bookings: Number(money?.n) || 0, discount: Number(money?.discount) || 0, revenue: Number(money?.revenue) || 0,
@@ -512,6 +516,25 @@ router.get('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
     });
   } catch (e: any) {
     res.status(500).json({ error: e.message || 'Autopilot konnte nicht geladen werden' });
+  }
+});
+
+// GET /admin/autopilot/simulate?date=YYYY-MM-DD&km=40&extra=300,315&vehicles=3&rideMin=90&rideMinWork=120 — nur Berechnung
+router.get('/admin/autopilot/simulate', authenticateAdmin, async (req: Request, res: Response): Promise<void> => {
+  const date = String(req.query.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || date < berlinDateSql(0) || date > berlinDateSql(365)) {
+    res.status(400).json({ error: 'Tarih bugün ile 1 yıl sonrası arasında olmalı' }); return;
+  }
+  const within = (v: unknown, min: number, max: number) => { const n = Number(v); return v != null && v !== '' && n >= min && n <= max ? Math.round(n) : undefined; };
+  const extra = String(req.query.extra || '').split(',').filter(Boolean).map(Number).filter(m => Number.isInteger(m) && m >= 0 && m < 1440).slice(0, 30);
+  const override = Object.fromEntries(Object.entries({
+    capacityVehicles: within(req.query.vehicles, 1, 50), rideMin: within(req.query.rideMin, 30, 480), rideMinWork: within(req.query.rideMinWork, 30, 480),
+  }).filter(([, v]) => v !== undefined));
+  try {
+    res.json(await simulateDay(date, within(req.query.km, 1, 1000) ?? null, { extra, override }));
+  } catch (e) {
+    console.error('smart rabatt simulation failed:', e);
+    res.status(500).json({ error: 'Simülasyon hesaplanamadı' });
   }
 });
 
@@ -560,6 +583,7 @@ router.put('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
     await flag('smart_signal_behavior', b.signalBehavior);
     await flag('smart_signal_early', b.signalEarly);
     await flag('smart_signal_usual_quiet', b.signalUsualQuiet);
+    await flag('smart_busy_hours', b.busyHours);
     if (b.earlyDays != null) await upsert('smart_early_days', String(Math.round(num(b.earlyDays, 7, 365, 30))));
     await flag('leer_discount_enabled', b.leerEnabled);
     await flag('auto_discount_capacity_enabled', b.capacityEnabled);
@@ -568,7 +592,12 @@ router.put('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
     if (['all', 'ads', 'other'].includes(b.source)) await upsert('smart_source', b.source);
     if (['all', 'from_airport', 'to_airport'].includes(b.direction)) await upsert('smart_direction', b.direction);
     if (b.capacityVehicles != null) await upsert('auto_discount_capacity_vehicles', String(Math.round(num(b.capacityVehicles, 1, 50, 3))));
+    await flag('capacity_by_cars', b.capacityByCars);
     if (b.capacityWindow != null) await upsert('auto_discount_capacity_window', String(Math.round(num(b.capacityWindow, 5, 240, 45))));
+    if (b.rideMin != null) await upsert('capacity_ride_min', String(Math.round(num(b.rideMin, 30, 480, 105))));
+    if (b.rideMinWork != null) await upsert('capacity_ride_min_work', String(Math.round(num(b.rideMinWork, 30, 480, 120))));
+    if (b.workFrom != null) await upsert('capacity_work_from', String(Math.round(num(b.workFrom, 0, 1439, 420))));
+    if (b.workTo != null) await upsert('capacity_work_to', String(Math.round(num(b.workTo, 0, 1439, 1140))));
     invalidateAutoDiscountCache();
     invalidateAutopilotSettings();
     invalidateDemandCache();

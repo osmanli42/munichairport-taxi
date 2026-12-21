@@ -1705,6 +1705,11 @@ export async function initializeDatabase(): Promise<void> {
       ['auto_discount_capacity_enabled', '1'],
       ['auto_discount_capacity_vehicles', '3'],
       ['auto_discount_capacity_window', '45'],
+      ['capacity_by_cars', '1'],
+      ['capacity_ride_min', '105'],
+      ['capacity_ride_min_work', '120'],
+      ['capacity_work_from', '420'],
+      ['capacity_work_to', '1140'],
       // Smart Rabatt: welche Signale zählen; Hinweis „automatisiert personalisierter Preis“ (EGBGB Art. 246a).
       ['smart_signal_quiet_day', '1'],
       ['smart_signal_gap', '1'],
@@ -1713,6 +1718,7 @@ export async function initializeDatabase(): Promise<void> {
       ['smart_signal_early', '1'],
       ['smart_early_days', '30'],
       ['smart_signal_usual_quiet', '1'],
+      ['smart_busy_hours', '1'],
       ['smart_price_notice_enabled', '1'],
       // Saisonale Hero-Bilder der Startseite: Zeitraum (Berliner Datum, beide Tage inklusive) → Bild.
       // Pflege im Admin (System → Hero-Kalender); außerhalb der Zeiträume das Standard-Hero.

@@ -1,8 +1,8 @@
 // Automatische Rabatte (Rabatte-Tab): kural bazlı, kod gerektirmeyen indirim motoru.
 // Hem POST /api/bookings (kesin fiyat) hem POST /calculate-price (önizleme) kullanır.
-import { audienceAllows, autopilotOffer, findOfferForBooking, noteCapacityBlock } from './rabattAutopilot';
+import { audienceAllows, autopilotOffer, busyHourBlocks, findOfferForBooking, noteCapacityBlock } from './rabattAutopilot';
 import { query } from '../db';
-import { paceForTrip, ruleUsesOnTripDate, ridesNear, demandSettings } from './demandPace';
+import { paceForTrip, ruleUsesOnTripDate, ridesNear, demandSettings, occupancyAt } from './demandPace';
 import { leerMatch, Coords, parsePlzList } from './leerfahrt';
 
 export interface AutoDiscountRule {
@@ -396,8 +396,10 @@ export async function resolveAutoDiscount(input: AutoDiscountInput): Promise<Aut
   if (candidates.length > 0 && input.autopilot && trip && !input.discountShown) {
     const cap = await demandSettings();
     if (cap.capacityEnabled) {
-      const near = await ridesNear(trip.dateStr, trip.minutes, cap.capacityWindow).catch(() => 0);
-      if (near >= cap.capacityVehicles) {
+      const full = await (cap.capacityByCars
+        ? occupancyAt(trip.dateStr, trip.minutes, input.km).then(o => o.full)
+        : ridesNear(trip.dateStr, trip.minutes, cap.capacityWindow).then(n => n >= cap.capacityVehicles)).catch(() => false);
+      if (full) {
         if (input.autopilot.mode === 'preview') {
           noteCapacityBlock({ ...input.autopilot, tripDate: trip.dateStr, km: input.km }).catch(() => {});
         }
@@ -419,6 +421,13 @@ export async function resolveAutoDiscount(input: AutoDiscountInput): Promise<Aut
       // roundtrip_value % dazu (Admin „Hin & Rück: zusätzlich %", NULL/0 = kein zweiter Rabatt)
       const rtMax = r.roundtrip_value != null ? Number(r.roundtrip_value) : 0;
       if (input.isRoundtrip && !(rtMax > 0)) continue;
+      // Freie Fahrzeuge füllen sich voraussichtlich ohne Rabatt (Leerfahrt und eigene Regeln bleiben)
+      if (!input.discountShown && trip && await busyHourBlocks(trip.dateStr, trip.minutes, input.km).catch(() => false)) {
+        if (input.autopilot.mode === 'preview') {
+          noteCapacityBlock({ ...input.autopilot, tripDate: trip.dateStr, km: input.km }, 'busy').catch(() => {});
+        }
+        continue;
+      }
       const maxPercent = Number(r.discount_value) || 0;
       const ctx = { ...input.autopilot, tripDate: tripDateStr, tripMinutes: trip?.minutes ?? null, km: input.km, maxPercent };
       const offer = input.autopilot.mode === 'preview'

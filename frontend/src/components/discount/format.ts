@@ -36,6 +36,7 @@ export const SMART_SIGNAL_LABELS: Record<string, string> = {
 export function smartLine(d: SmartDecision): string {
   const why = d.signals.map(k => SMART_SIGNAL_LABELS[k] || k).join(', ');
   if (d.blocked === 'capacity') return 'Smart: indirim yok — araçlar dolu';
+  if (d.blocked === 'busy') return 'Smart: indirim yok — araçlar muhtemelen dolacak';
   if (d.holdout) return 'Smart: kontrol grubu — indirim gösterilmez';
   if (d.percent > 0) return `Smart: %${d.percent}${why ? ` — ${why}` : ''}`;
   return `Smart: indirim yok${why ? ` — sinyal yetmedi (${why})` : ' — sinyal yok'}`;

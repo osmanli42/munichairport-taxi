@@ -1,0 +1,214 @@
+'use client';
+
+// Smart Rabatt → „Simülasyon": Tag wählen, gedachte Fahrten in die Zeitleiste setzen und ziehen, Kundenuhrzeit
+// verschieben → sofort sehen, ob ein Rabatt möglich wäre. Rechnet das Backend (simulateDay), gespeichert wird nichts.
+
+import { useEffect, useRef, useState } from 'react';
+import { Plus, RotateCcw } from 'lucide-react';
+import { autoDiscountsApi, SimState, SmartSimulationDay } from '@/lib/api';
+import { minutesToHHMM } from '@/components/discount/format';
+import { cn } from '@/lib/utils';
+
+const DAY = 1440, STEP = 15;
+const pct = (m: number) => `${(Math.min(DAY, Math.max(0, m)) / DAY) * 100}%`;
+const berlinDate = (plus: number) => new Date(Date.now() + plus * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+const COLOR: Record<SimState, string> = { free: 'bg-emerald-400', likely: 'bg-amber-400', full: 'bg-red-500' };
+
+type Block = { start: number; end: number; extra: number | null }; // extra = Index der gedachten Fahrt
+
+// Fahrten auf Fahrzeuge verteilen; was keines mehr findet, landet in der letzten, roten Zeile
+function assignLanes(blocks: Block[], vehicles: number): Block[][] {
+  const lanes: Block[][] = Array.from({ length: vehicles + 1 }, () => []);
+  for (const b of [...blocks].sort((x, y) => x.start - y.start)) {
+    const free = lanes.findIndex((l, i) => i < vehicles && (l.length === 0 || l[l.length - 1].end <= b.start));
+    lanes[free < 0 ? vehicles : free].push(b);
+  }
+  return lanes;
+}
+
+export default function SmartSimulation({ vehicles: savedVehicles, rideMin: savedMin, rideMinWork: savedWork, byCars }: { vehicles: number; rideMin: number; rideMinWork: number; byCars: boolean }) {
+  const [date, setDate] = useState(berlinDate(1));
+  const [km, setKm] = useState(40);
+  const [vehicles, setVehicles] = useState(savedVehicles);
+  const [rideMin, setRideMin] = useState(savedMin);
+  const [rideMinWork, setRideMinWork] = useState(savedWork);
+  const [extra, setExtra] = useState<number[]>([]);
+  const [customer, setCustomer] = useState(480);
+  const [sim, setSim] = useState<SmartSimulationDay | null>(null);
+  const [err, setErr] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [drag, setDrag] = useState<{ index: number; minute: number } | null>(null);
+  const noClick = useRef(false);
+  const chart = useRef<HTMLDivElement>(null);
+
+  const extraKey = extra.join(',');
+  useEffect(() => {
+    let stale = false;
+    setLoading(true);
+    const t = setTimeout(async () => {
+      try {
+        const d = await autoDiscountsApi.simulateAutopilot({ date, km, extra: extraKey, vehicles, rideMin, rideMinWork });
+        if (!stale) { setSim(d); setErr(''); }
+      } catch (e: any) { if (!stale) setErr(e?.response?.data?.error || 'Simülasyon yüklenemedi'); }
+      if (!stale) setLoading(false);
+    }, 200);
+    return () => { stale = true; clearTimeout(t); };
+  }, [date, km, extraKey, vehicles, rideMin, rideMinWork]);
+
+  const rawMinute = (clientX: number) => {
+    const r = chart.current!.getBoundingClientRect();
+    return ((clientX - r.left) / r.width) * DAY;
+  };
+  const snap = (m: number) => Math.min(DAY - STEP, Math.max(0, Math.round(m / STEP) * STEP));
+  const addRide = (m: number) => setExtra(x => (x.length < 30 ? [...x, m] : x));
+  // Am window statt am Block: beim Ziehen kann der Block in eine andere Zeile wechseln und wird dann neu
+  // aufgebaut, ein pointerup am Block käme nie an.
+  const startDrag = (index: number, start: number, clientX: number, pointerId: number) => {
+    const grab = rawMinute(clientX) - start;
+    let minute = start, moved = false;
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      const m = snap(rawMinute(e.clientX) - grab);
+      if (m !== minute) { minute = m; moved = true; setDrag({ index, minute }); }
+    };
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      setDrag(null);
+      if (e.type === 'pointercancel') return;
+      noClick.current = true; // der Klick nach dem Loslassen soll keine neue Fahrt anlegen
+      setTimeout(() => { noClick.current = false; }, 0);
+      setExtra(x => (moved ? x.map((v, k) => (k === index ? minute : v)) : x.filter((_, k) => k !== index)));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  };
+  const changed = extra.length > 0 || vehicles !== savedVehicles || rideMin !== savedMin || rideMinWork !== savedWork;
+  const reset = () => { setExtra([]); setVehicles(savedVehicles); setRideMin(savedMin); setRideMinWork(savedWork); };
+
+  const blocks: Block[] = sim ? [
+    ...sim.rides.real.map(([start, end]) => ({ start, end, extra: null })),
+    // Position sofort aus dem eigenen Stand, nur die Dauer kommt vom Server
+    ...extra.map((m, i) => {
+      const start = drag?.index === i ? drag.minute : m;
+      const known = sim.rides.extra[i];
+      return { start, end: start + (known ? known[1] - known[0] : rideMin), extra: i };
+    }),
+  ] : [];
+  const lanes = assignLanes(blocks, sim?.vehicles ?? vehicles);
+  const overflow = lanes[lanes.length - 1].length > 0;
+  const slot = sim?.slots[customer / STEP];
+  const state = slot ? slot[byCars ? 'cars' : 'window'] : null;
+  // Zusammenhängende Zeiten mit gleichem Ergebnis, Ende = erste Uhrzeit, ab der es wieder anders ist
+  const rangesOf = (key: 'cars' | 'window') => {
+    const out: { state: SimState; from: number; to: number }[] = [];
+    for (const x of sim?.slots || []) {
+      const last = out[out.length - 1];
+      if (last && last.state === x[key]) last.to = x.minute + STEP; else out.push({ state: x[key], from: x.minute, to: x.minute + STEP });
+    }
+    return out;
+  };
+  const span = (r: { from: number; to: number }) => `${minutesToHHMM(r.from)}–${r.to >= DAY ? '24:00' : minutesToHHMM(r.to)}`;
+  const current = rangesOf(byCars ? 'cars' : 'window').find(r => customer >= r.from && customer < r.to);
+  const verdict = !slot || !sim || !state ? null
+    : state === 'full' ? { cls: 'bg-red-50 border-red-200 text-red-800', title: `Müşteri ${minutesToHHMM(customer)} isterse: indirim yok, araçlar dolu`, why: byCars ? `Bu fahrt sürerken ${slot.busy} fahrt aynı anda yolda, boş araç yok.` : `±${sim.windowMin} dakika içinde ${slot.near} fahrt var.` }
+    : state === 'likely' ? { cls: 'bg-amber-50 border-amber-200 text-amber-900', title: `Müşteri ${minutesToHHMM(customer)} isterse: Smart Rabatt yok, araçlar muhtemelen dolacak`, why: `Şu an ${slot.busy}/${sim.vehicles} araç dolu, kalanların dolma ihtimali %${slot.risk}.` }
+    : { cls: 'bg-emerald-50 border-emerald-200 text-emerald-900', title: `Müşteri ${minutesToHHMM(customer)} isterse: indirim çıkabilir`, why: byCars ? `${slot.busy}/${sim.vehicles} araç dolu, kalanların dolma ihtimali %${slot.risk}.${sim.early ? ' Erken rezervasyon olduğu için ihtimale bakılmaz.' : ''}` : `±${sim.windowMin} dakika içinde ${slot.near} fahrt var.` };
+
+  const input = 'mt-1 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white';
+  const label = 'text-xs text-gray-500';
+  const strip = (key: 'cars' | 'window', name: string) => (
+    <div>
+      <p className="text-xs text-gray-500 mb-1">{name}{(key === 'cars') === byCars && <span className="ml-1 font-semibold text-gray-700">(şu an açık olan)</span>}</p>
+      <div className="flex h-4 rounded overflow-hidden bg-gray-100">
+        {sim?.slots.map(x => <div key={x.minute} title={minutesToHHMM(x.minute)} onClick={() => setCustomer(x.minute)} className={cn('flex-1 cursor-pointer', COLOR[x[key]])} />)}
+      </div>
+      <p className="text-xs text-gray-600 mt-1">İndirim yok: {rangesOf(key).filter(r => r.state !== 'free').map(r => `${span(r)}${r.state === 'likely' ? ' (muhtemelen dolacak)' : ''}`).join(', ') || 'hiçbir saatte'}</p>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-gray-500">Sadece deneme: hiçbir şey kaydedilmez, gerçek sipariş oluşmaz.</p>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {['Bugün', 'Yarın', 'Öbür gün'].map((l, i) => (
+          <button key={l} type="button" onClick={() => setDate(berlinDate(i))}
+            className={cn('text-sm font-semibold px-3 py-1.5 rounded-lg border', date === berlinDate(i) ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-500 border-gray-200')}>{l}</button>
+        ))}
+        <input type="date" aria-label="Simülasyon tarihi" min={berlinDate(0)} max={berlinDate(365)} value={date} onChange={e => e.target.value && setDate(e.target.value)}
+          className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white" />
+      </div>
+
+      {err && <p className="text-sm text-red-600">{err}</p>}
+
+      <div className={cn('space-y-3 transition-opacity', loading && 'opacity-60')}>
+        {/* Zeitleiste: eine Zeile je Fahrzeug */}
+        <div>
+          <p className="text-xs text-gray-500 mb-1">Araçlar. Boş yere dokun: hayali fahrt eklenir. Mavi fahrtı sürükle: saati değişir. Maviye dokun: silinir.</p>
+          <div ref={chart} className="relative select-none space-y-1">
+            {lanes.slice(0, overflow ? undefined : -1).map((lane, li) => {
+              const none = li === lanes.length - 1;
+              return (
+                <div key={li} onClick={e => { if (!noClick.current) addRide(snap(rawMinute(e.clientX))); }} aria-label={none ? 'Araç yetmiyor' : `Araç ${li + 1}`}
+                  className={cn('relative h-9 rounded-lg cursor-copy overflow-hidden', none ? 'bg-red-50 ring-1 ring-inset ring-red-300' : 'bg-gray-100')}>
+                  <span className={cn('absolute left-1.5 top-0.5 text-[10px]', none ? 'text-red-600 font-semibold' : 'text-gray-400')}>{none ? 'Araç yetmiyor' : `Araç ${li + 1}`}</span>
+                  {lane.map((b, i) => (
+                    <div key={b.extra != null ? `x${b.extra}` : `r${i}`} title={`${minutesToHHMM(Math.max(0, b.start))} – ${minutesToHHMM(Math.min(DAY - 1, Math.round(b.end)))}`}
+                      onClick={e => e.stopPropagation()}
+                      onPointerDown={b.extra == null ? undefined : e => { e.preventDefault(); startDrag(b.extra!, b.start, e.clientX, e.pointerId); }}
+                      style={{ left: pct(b.start), width: `calc(${pct(b.end)} - ${pct(b.start)})` }}
+                      className={cn('absolute top-1 bottom-1 rounded-md', none ? 'bg-red-500' : b.extra != null ? 'bg-blue-500' : 'bg-slate-600', b.extra != null && 'cursor-grab touch-none ring-1 ring-blue-700')} />
+                  ))}
+                </div>
+              );
+            })}
+            <div className="absolute inset-y-0 w-0.5 bg-gray-900 pointer-events-none" style={{ left: pct(customer) }} />
+          </div>
+          <div className="flex justify-between text-[10px] text-gray-400 mt-1">{[0, 6, 12, 18, 24].map(h => <span key={h}>{String(h).padStart(2, '0')}:00</span>)}</div>
+        </div>
+
+        {/* Kundenuhrzeit */}
+        <div>
+          <label className="text-sm font-semibold text-gray-900 flex items-center justify-between">Müşterinin istediği saat <span className="text-lg font-bold tabular-nums">{minutesToHHMM(customer)}</span></label>
+          <input type="range" min={0} max={DAY - STEP} step={STEP} value={customer} onChange={e => setCustomer(Number(e.target.value))} aria-label="Müşterinin istediği saat" className="w-full accent-gray-900" />
+        </div>
+        {verdict && (
+          <div className={cn('rounded-xl border px-4 py-3', verdict.cls)} aria-live="polite">
+            <p className="font-bold">{verdict.title}</p>
+            <p className="text-sm">{verdict.why}</p>
+            {state !== 'free' && current && <p className="text-sm mt-1">Alış saati <strong>{span(current)}</strong> arasında olan herkes için geçerli.</p>}
+            {state === 'free' && <p className="text-xs mt-1 opacity-80">Müşterinin puanı ve diğer koşullar da tutmalı.</p>}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => addRide(customer)} className="inline-flex items-center gap-1.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 px-3 py-2 rounded-lg"><Plus size={15} /> {minutesToHHMM(customer)} için hayali fahrt ekle</button>
+          {changed && <button type="button" onClick={reset} className="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 px-3 py-2 rounded-lg"><RotateCcw size={14} /> Sıfırla</button>}
+        </div>
+
+        {strip('cars', 'Yeni hesap: araç süresi')}
+        {strip('window', `Eski hesap: ±${sim?.windowMin ?? ''} dakika`)}
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
+          {([['free', 'indirim çıkabilir'], ['likely', 'muhtemelen dolacak, Smart Rabatt yok'], ['full', 'araçlar dolu, hiç indirim yok']] as [SimState, string][]).map(([k, t]) => (
+            <span key={k} className="inline-flex items-center gap-1.5"><span className={cn('w-2.5 h-2.5 rounded-sm', COLOR[k])} />{t}</span>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div><label className={label}>Araç sayısı: {vehicles}</label>
+          <input type="range" min={1} max={8} value={vehicles} onChange={e => setVehicles(Number(e.target.value))} aria-label="Araç sayısı" className="mt-2 w-full accent-gray-900" /></div>
+        <div><label className={label}>Müşterinin yolu (km)</label>
+          <input type="number" min={1} max={1000} className={input} value={km || ''} onChange={e => setKm(Number(e.target.value))} /></div>
+        <div><label className={label}>Trafiksiz süre: {rideMin} dk</label>
+          <input type="range" min={45} max={240} step={15} value={rideMin} onChange={e => setRideMin(Number(e.target.value))} aria-label="Trafiksiz süre" className="mt-2 w-full accent-gray-900" /></div>
+        <div><label className={label}>İş saati süresi: {rideMinWork} dk</label>
+          <input type="range" min={45} max={240} step={15} value={rideMinWork} onChange={e => setRideMinWork(Number(e.target.value))} aria-label="İş saati süresi" className="mt-2 w-full accent-gray-900" /></div>
+      </div>
+    </div>
+  );
+}

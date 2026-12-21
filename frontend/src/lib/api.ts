@@ -551,15 +551,21 @@ export interface AutopilotSettings {
   enabled: boolean; maxPercent: number; minKm: number; excludeStamm: boolean; excludeBusiness: boolean;
   ignorePgFloor: boolean; roundtripPercent: number; holdoutPct: number; weeklyBudget: number; minScore: number;
   signalQuietDay: boolean; signalGap: boolean; signalBehavior: boolean; leerEnabled: boolean;
-  signalEarly: boolean; earlyDays: number; signalUsualQuiet: boolean;
-  capacityEnabled: boolean; capacityVehicles: number; capacityWindow: number; priceNotice: boolean;
+  signalEarly: boolean; earlyDays: number; signalUsualQuiet: boolean; busyHours: boolean;
+  capacityEnabled: boolean; capacityVehicles: number; capacityByCars: boolean; capacityWindow: number; rideMin: number; rideMinWork: number; workFrom: number; workTo: number; priceNotice: boolean;
   zoneInside: boolean; zoneOutside: boolean; stammFrom: number; visitorScope: 'alle' | 'fern' | 'nah';
   vehicles: string[]; weekdays: number[]; tripFrom: number | null; tripTo: number | null;
   maxKm: number | null; maxDaysAhead: number | null; maxPerTripDate: number | null; allowFixedRoutes: boolean;
   source: 'all' | 'ads' | 'other'; direction: 'all' | 'from_airport' | 'to_airport';
 }
+export type SimState = 'free' | 'likely' | 'full';
+export interface SmartSimulationDay {
+  date: string; vehicles: number; windowMin: number; byCars: boolean; early: boolean;
+  rides: { real: Array<[number, number]>; extra: Array<[number, number]> };
+  slots: Array<{ minute: number; busy: number; risk: number; near: number; cars: SimState; window: SimState }>;
+}
 export interface AutopilotReport {
-  days: number; startedAt: string | null; offers: number; capacityBlocked: number;
+  days: number; startedAt: string | null; offers: number; capacityBlocked: number; busyBlocked: number; noDiscountHours: Array<{ date: string; full: string[]; likely: string[] }>;
   holdout: { n: number; booked: number }; offered: { n: number; booked: number }; noOffer: { n: number; booked: number };
   levels: Array<{ percent: number; n: number; booked: number }>;
   bookings: number; discount: number; revenue: number; weekSpent: number; globalIgnorePgFloor: boolean;
@@ -573,6 +579,8 @@ export interface AutopilotReport {
 export const autoDiscountsApi = {
   autopilot: async (days = 30): Promise<{ settings: AutopilotSettings; report: AutopilotReport }> =>
     (await api.get('/auto-discounts/admin/autopilot', { params: { days } })).data,
+  simulateAutopilot: async (p: { date: string; km: number; extra: string; vehicles: number; rideMin: number; rideMinWork: number }): Promise<SmartSimulationDay> =>
+    (await api.get('/auto-discounts/admin/autopilot/simulate', { params: p })).data,
   saveAutopilot: async (s: Partial<AutopilotSettings>) => (await api.put('/auto-discounts/admin/autopilot', s)).data,
   searchStats: async (from: string, to: string): Promise<SearchStats> => {
     const response = await api.get('/auto-discounts/admin/search-stats', { params: { from, to } });

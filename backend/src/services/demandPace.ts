@@ -33,13 +33,13 @@ const wallMs = (w: string) => Date.parse(`${w.length === 10 ? `${w}T00:00` : w}:
 const msWall = (ms: number) => new Date(ms).toISOString().slice(0, 16);
 const addDays = (date: string, n: number) => msWall(wallMs(date) + n * 86_400_000).slice(0, 10);
 
-type DemandSettings = { enabled: boolean; minExpected: number; horizonDays: number; gapEnabled: boolean; leerEnabled: boolean; capacityEnabled: boolean; capacityVehicles: number; capacityWindow: number };
+type DemandSettings = { enabled: boolean; minExpected: number; horizonDays: number; gapEnabled: boolean; leerEnabled: boolean; capacityEnabled: boolean; capacityVehicles: number; capacityByCars: boolean; capacityWindow: number; rideMin: number; rideMinWork: number; workFrom: number; workTo: number };
 let settingsCache: (DemandSettings & { at: number }) | null = null;
 
 export async function demandSettings(): Promise<DemandSettings> {
   if (settingsCache && Date.now() - settingsCache.at < SETTINGS_CACHE_MS) return settingsCache;
   const rows = await query<{ setting_key: string; setting_value: string }>(
-    `SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('demand_discount_enabled', 'demand_min_expected', 'demand_horizon_days', 'gap_discount_enabled', 'leer_discount_enabled', 'auto_discount_capacity_enabled', 'auto_discount_capacity_vehicles', 'auto_discount_capacity_window')`
+    `SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('demand_discount_enabled', 'demand_min_expected', 'demand_horizon_days', 'gap_discount_enabled', 'leer_discount_enabled', 'auto_discount_capacity_enabled', 'auto_discount_capacity_vehicles', 'auto_discount_capacity_window', 'capacity_by_cars', 'capacity_ride_min', 'capacity_ride_min_work', 'capacity_work_from', 'capacity_work_to')`
   );
   const m = Object.fromEntries(rows.map(r => [r.setting_key, r.setting_value]));
   const num = (v: unknown, d: number) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
@@ -51,7 +51,12 @@ export async function demandSettings(): Promise<DemandSettings> {
     horizonDays: num(m.demand_horizon_days, 14),
     capacityEnabled: m.auto_discount_capacity_enabled === '1',
     capacityVehicles: num(m.auto_discount_capacity_vehicles, 3),
+    capacityByCars: m.capacity_by_cars !== '0', // aus = alte Zählung im Zeitfenster (Admin „Eski hesaba dön“)
     capacityWindow: num(m.auto_discount_capacity_window, 45),
+    rideMin: num(m.capacity_ride_min, 105),
+    rideMinWork: num(m.capacity_ride_min_work, 120),
+    workFrom: num(m.capacity_work_from, 420),
+    workTo: num(m.capacity_work_to, 1140),
     at: Date.now(),
   };
   return settingsCache;
@@ -61,10 +66,11 @@ export function invalidateDemandCache(): void {
   settingsCache = null;
   paceCache.clear();
   gapCache.clear();
+  historyCache = null;
 }
 
 // bookedAt = Berlin-Wanduhr; minute = Abholzeit als Minute des Tages (0–1439)
-type Leg = { date: string; bookedAt: string; minute: number };
+type Leg = { date: string; bookedAt: string; minute: number; km: number | null };
 const minuteOf = (w: string) => Number(w.slice(11, 13)) * 60 + Number(w.slice(14, 16));
 
 // Alle Fahrten an den gegebenen Tagen, jeweils mit dem Zeitpunkt, ab dem sie feststanden.
@@ -74,8 +80,8 @@ async function legsOn(dates: string[]): Promise<Leg[]> {
   const ph = dates.map(() => '?').join(',');
   const legs: Leg[] = [];
 
-  const bookings = await query<{ pickup_datetime: string; return_datetime: string | null; trip_type: string; created_utc: string }>(
-    `SELECT pickup_datetime, return_datetime, trip_type,
+  const bookings = await query<{ pickup_datetime: string; return_datetime: string | null; trip_type: string; distance_km: string | null; return_distance_km: string | null; created_utc: string }>(
+    `SELECT pickup_datetime, return_datetime, trip_type, distance_km, return_distance_km,
             DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_utc
        FROM bookings
       WHERE status != 'cancelled'
@@ -87,10 +93,10 @@ async function legsOn(dates: string[]): Promise<Leg[]> {
     // created_at ist UTC → Berliner Wanduhr, damit alles in derselben Uhr verglichen wird
     const bookedAt = wall(berlinNowSql(new Date(b.created_utc)));
     const out = wall(b.pickup_datetime);
-    if (set.has(out.slice(0, 10))) legs.push({ date: out.slice(0, 10), bookedAt, minute: minuteOf(out) });
+    if (set.has(out.slice(0, 10))) legs.push({ date: out.slice(0, 10), bookedAt, minute: minuteOf(out), km: Number(b.distance_km) || null });
     if (b.trip_type === 'roundtrip' && b.return_datetime) {
       const back = wall(b.return_datetime);
-      if (set.has(back.slice(0, 10))) legs.push({ date: back.slice(0, 10), bookedAt, minute: minuteOf(back) });
+      if (set.has(back.slice(0, 10))) legs.push({ date: back.slice(0, 10), bookedAt, minute: minuteOf(back), km: Number(b.return_distance_km ?? b.distance_km) || null });
     }
   }
 
@@ -103,7 +109,7 @@ async function legsOn(dates: string[]): Promise<Leg[]> {
     const rideTime = wall(c.ride_time);
     // Ältere Spiegelzeilen ohne Google-"created": typischer Vorlauf von einem Tag angenommen
     const bookedAt = c.entered_at ? wall(c.entered_at) : msWall(wallMs(rideTime) - 86_400_000);
-    legs.push({ date: rideTime.slice(0, 10), bookedAt, minute: minuteOf(rideTime) });
+    legs.push({ date: rideTime.slice(0, 10), bookedAt, minute: minuteOf(rideTime), km: null });
   }
   return legs;
 }
@@ -187,15 +193,20 @@ export async function ruleUsesOnTripDate(ruleId: number, date: string): Promise<
 // früheren Wochen: eine Abholzeit gilt als Lücke, wenn rundherum keine Fahrt eingetragen ist.
 
 const GAP_CACHE_MS = 2 * 60_000; // kurz, damit eine neue Buchung die Lücke schnell schließt
-const gapCache = new Map<string, { minutes: number[]; at: number }>();
+const gapCache = new Map<string, { rides: Ride[]; at: number }>();
+type Ride = { minute: number; km: number | null };
 
 /** Abholzeiten (Minute des Tages) aller Fahrten an einem Datum. */
 export async function rideMinutesOn(date: string): Promise<number[]> {
+  return (await ridesOn(date)).map(r => r.minute);
+}
+
+async function ridesOn(date: string): Promise<Ride[]> {
   const hit = gapCache.get(date);
-  if (hit && Date.now() - hit.at < GAP_CACHE_MS) return hit.minutes;
-  const minutes = (await legsOn([date])).map(l => l.minute).sort((a, b) => a - b);
-  gapCache.set(date, { minutes, at: Date.now() });
-  return minutes;
+  if (hit && Date.now() - hit.at < GAP_CACHE_MS) return hit.rides;
+  const rides = (await legsOn([date])).map(l => ({ minute: l.minute, km: l.km })).sort((a, b) => a.minute - b.minute);
+  gapCache.set(date, { rides, at: Date.now() });
+  return rides;
 }
 
 /**
@@ -209,4 +220,103 @@ export async function ridesNear(date: string, minute: number, windowMin: number)
   if (from < 0) n += (await rideMinutesOn(addDays(date, -1))).filter(m => m >= 1440 + from).length;
   if (to > 1439) n += (await rideMinutesOn(addDays(date, 1))).filter(m => m <= to - 1440).length;
   return n;
+}
+
+// ---- Freie Fahrzeuge -----------------------------------------------------------------------
+// Eine Fahrt belegt ein Fahrzeug für Hin- UND Rückweg (München–Flughafen–München): ohne Verkehr
+// 105 Min. (90 + Puffer), in der Arbeitszeit 120 Min. (Admin). Längere Strecken anteilig mehr. Gezählt wird,
+// wie viele Fahrzeuge gleichzeitig unterwegs sind, während die neue Fahrt laufen würde.
+
+const HISTORY_CACHE_MS = 10 * 60_000;
+const ROUND_TRIP_KM = 45; // bis zu dieser Strecke gilt die eingestellte Dauer
+const FULL_RISK = 0.3;    // ab dieser Wahrscheinlichkeit füllen sich die Fahrzeuge auch ohne Rabatt
+const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
+
+type Busy = [start: number, end: number]; // Minuten ab 00:00 des Fahrttags
+
+function busyTime(s: DemandSettings, date: string, minute: number, km: number | null): number {
+  const work = !isWeekend(date) && minute >= s.workFrom && minute < s.workTo;
+  return (work ? s.rideMinWork : s.rideMin) * Math.max(1, (km ?? 0) / ROUND_TRIP_KM);
+}
+
+/** Höchste Zahl gleichzeitig belegter Fahrzeuge im Zeitraum [from, to). */
+export function peakBusy(rides: Busy[], from: number, to: number): number {
+  const hits = rides.filter(([a, b]) => a < to && b > from);
+  return Math.max(0, ...hits.map(([a]) => Math.max(a, from)).map(p => hits.filter(([a, b]) => a <= p && b > p).length));
+}
+
+/** Belegungen rund um ein Datum; Vor- und Folgetag zählen mit (Fahrten über Mitternacht). */
+async function busyAround(s: DemandSettings, date: string): Promise<Busy[]> {
+  const days = await Promise.all([-1, 0, 1].map(async o => {
+    const d = addDays(date, o);
+    return (await ridesOn(d)).map((r): Busy => [o * 1440 + r.minute, o * 1440 + r.minute + busyTime(s, d, r.minute, r.km)]);
+  }));
+  return days.flat();
+}
+
+let historyCache: { byDate: Map<string, Leg[]>; days: string[]; at: number } | null = null;
+async function history() {
+  if (historyCache && Date.now() - historyCache.at < HISTORY_CACHE_MS) return historyCache;
+  const today = berlinDateSql(0);
+  const days = Array.from({ length: HISTORY_WEEKS * 7 }, (_, i) => addDays(today, -1 - i));
+  const byDate = new Map<string, Leg[]>();
+  for (const l of await legsOn(days)) byDate.set(l.date, [...(byDate.get(l.date) || []), l]);
+  historyCache = { byDate, days, at: Date.now() };
+  return historyCache;
+}
+
+/** Nur Admin-Simulation: gedachte Fahrten (Minute des Tages) und abweichende Fahrzeugzahl/Fahrtdauer. */
+export interface OccupancySim { extra: number[]; override: Partial<Pick<DemandSettings, 'capacityVehicles' | 'rideMin' | 'rideMinWork'>> }
+const extraBusy = (s: DemandSettings, date: string, sim?: OccupancySim) => (sim?.extra || []).map((m): Busy => [m, m + busyTime(s, date, m, null)]);
+
+/** Belegungen des Tages für die Zeitleiste der Simulation: echte Fahrten und gedachte (Reihenfolge wie sim.extra). */
+export async function simulatedRides(date: string, sim: OccupancySim): Promise<{ real: Busy[]; extra: Busy[] }> {
+  const s = { ...(await demandSettings()), ...sim.override };
+  return { real: (await busyAround(s, date)).filter(([a, b]) => a < 1440 && b > 0), extra: extraBusy(s, date, sim) };
+}
+
+export interface Occupancy { busy: number; vehicles: number; full: boolean; risk: number; likelyFull: boolean }
+
+/**
+ * Belegung für eine neue Fahrt. busy = Fahrzeuge, die dann schon unterwegs sind.
+ * risk = Anteil der letzten 8 Wochen (Mo–Fr bzw. Wochenende), an denen der heutige Plan plus die
+ * Fahrten, die dort bei gleichem Vorlauf noch dazukamen, alle Fahrzeuge belegt hätte.
+ */
+export async function occupancyFor(date: string, minutes: { minute: number; km?: number | null }[], sim?: OccupancySim): Promise<Occupancy[]> {
+  const s = { ...(await demandSettings()), ...sim?.override };
+  const [real, h] = await Promise.all([busyAround(s, date), history()]);
+  const planned = [...real, ...extraBusy(s, date, sim)];
+  const leadMs = wallMs(date) - wallMs(wall(berlinNowSql()));
+  const similar = h.days.filter(d => isWeekend(d) === isWeekend(date)).map(d => {
+    const cutoff = msWall(wallMs(d) - leadMs);
+    return (h.byDate.get(d) || []).filter(l => l.bookedAt > cutoff).map((l): Busy => [l.minute, l.minute + busyTime(s, d, l.minute, l.km)]);
+  });
+  return minutes.map(({ minute, km }) => {
+    const end = minute + busyTime(s, date, minute, km ?? null);
+    const busy = peakBusy(planned, minute, end);
+    const full = busy >= s.capacityVehicles;
+    const risk = full ? 1 : similar.filter(later => peakBusy([...planned, ...later], minute, end) >= s.capacityVehicles).length / similar.length;
+    return { busy, vehicles: s.capacityVehicles, full, risk, likelyFull: risk >= FULL_RISK };
+  });
+}
+
+export async function occupancyAt(date: string, minute: number, km: number | null = null): Promise<Occupancy> {
+  return (await occupancyFor(date, [{ minute, km }]))[0];
+}
+
+/** Zeiten ohne Rabatt an einem Tag für den Admin, z. B. { full: ["07:00–08:30"], likely: [...] }. */
+export async function occupancyRanges(date: string): Promise<{ date: string; full: string[]; likely: string[] }> {
+  const slots = await occupancyFor(date, Array.from({ length: 48 }, (_, i) => ({ minute: i * 30 })));
+  const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const ranges = (hit: (o: Occupancy) => boolean) => {
+    const out: string[] = [];
+    for (let i = 0; i < 48; i++) {
+      if (!hit(slots[i]) || (i > 0 && hit(slots[i - 1]))) continue;
+      let e = i;
+      while (e < 47 && hit(slots[e + 1])) e++;
+      out.push(e === i ? hhmm(i * 30) : `${hhmm(i * 30)}–${hhmm(e * 30)}`);
+    }
+    return out;
+  };
+  return { date, full: ranges(o => o.full), likely: ranges(o => !o.full && o.likelyFull) };
 }
