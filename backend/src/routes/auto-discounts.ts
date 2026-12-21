@@ -430,7 +430,8 @@ router.get('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
     const rateH = holdout.n ? holdout.booked / holdout.n : 0;
     const enough = offered.n >= 20 && holdout.n >= 20;
     const se = enough ? Math.sqrt((rateO * (1 - rateO)) / offered.n + (rateH * (1 - rateH)) / holdout.n) : 0;
-    const confidence: 'low' | 'uncertain' | 'reliable' = !enough ? 'low' : Math.abs(rateO - rateH) > 1.96 * se ? 'reliable' : 'uncertain';
+    // Unter 10 Buchungen in der Kontrollgruppe trägt die Näherung nicht: 1–2 Kunden kippen das Ergebnis
+    const confidence: 'low' | 'uncertain' | 'reliable' = !enough || holdout.booked < 10 ? 'low' : Math.abs(rateO - rateH) > 1.96 * se ? 'reliable' : 'uncertain';
     const extraBookings = enough ? (rateO - rateH) * offered.n : null;
     const netGain = extraBookings != null && avgNet != null ? Math.round((extraBookings * avgNet - discountGiven) * 100) / 100 : null;
 
