@@ -165,6 +165,27 @@ router.get('/customers', async (_req: AuthRequest, res: Response) => {
 });
 
 // Gespeicherte Auswahl „Eski site“-Kontakte (bleibt über Sitzungen und Geräte erhalten)
+/**
+ * Wer hat diesen Anlass schon bekommen? Für „İlk N kişiyi seç“: große Listen in Teilen senden,
+ * ohne jemanden doppelt anzuschreiben. Ohne Anlass: alle Kampagnen der letzten 3 Tage.
+ */
+router.get('/sent', async (req: AuthRequest, res: Response) => {
+  try {
+    const occasionId = req.query.occasion_id ? String(req.query.occasion_id).slice(0, 60) : '';
+    const year = parseInt(String(req.query.occasion_year || ''), 10);
+    const rows = occasionId && year
+      ? await query<{ email: string }>(`SELECT DISTINCT r.email FROM marketing_campaign_recipients r
+           JOIN marketing_campaigns c ON c.id = r.campaign_id
+          WHERE c.occasion_id = ? AND c.occasion_year = ? AND c.status IN ('sending', 'sent')`, [occasionId, year])
+      : await query<{ email: string }>(`SELECT DISTINCT r.email FROM marketing_campaign_recipients r
+           JOIN marketing_campaigns c ON c.id = r.campaign_id
+          WHERE c.created_at >= NOW() - INTERVAL 3 DAY AND c.status IN ('sending', 'sent')`);
+    res.json(rows.map(r => r.email));
+  } catch (e: any) {
+    res.status(500).json({ error: e.message || 'Versandliste konnte nicht geladen werden' });
+  }
+});
+
 router.get('/picked', async (_req: AuthRequest, res: Response) => {
   try {
     res.json(await query<{ email: string; name: string | null }>('SELECT email, name FROM marketing_picked ORDER BY created_at'));

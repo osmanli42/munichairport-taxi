@@ -46,6 +46,9 @@ export default function MarketingTab({ onRemindersChange }: { onRemindersChange?
   const [showMax, setShowMax] = useState(300);
   const [confirmClear, setConfirmClear] = useState(false);
   const [search, setSearch] = useState('');
+  // Bereits für diesen Anlass Angeschriebene (für „İlk N kişiyi seç“ in Teilen senden)
+  const [sentSet, setSentSet] = useState<Set<string>>(new Set());
+  const [firstN, setFirstN] = useState(500);
   const [langMode, setLangMode] = useState<'customer' | MkLang>('customer');
   const [tab, setTab] = useState<MkLang>('de');
   const [texts, setTexts] = useState<Record<MkLang, TextState>>({ de: EMPTY, en: EMPTY, tr: EMPTY });
@@ -193,6 +196,20 @@ export default function MarketingTab({ onRemindersChange }: { onRemindersChange?
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pool, search, srcFilter, typeFilter, isOn]);
   const countBy = (f: (r: Row) => boolean) => pool.filter(f).length;
+  const loadSent = useCallback(() => {
+    marketingApi.sent(occasion ? { id: occasion.id, year: occasion.year } : null)
+      .then(list => setSentSet(new Set(list))).catch(() => setSentSet(new Set()));
+  }, [occasion]);
+  useEffect(() => { loadSent(); }, [loadSent]);
+  const sentVisible = useMemo(() => visible.filter(r => sentSet.has(r.email)).length, [visible, sentSet]);
+  /** Nur die ersten N noch nicht angeschriebenen der sichtbaren Liste auswählen, alle anderen sichtbaren abwählen. */
+  const selectFirstN = () => {
+    const n = Math.max(1, Math.floor(firstN) || 0);
+    const pick = visible.filter(r => !r.optedOut && !sentSet.has(r.email)).slice(0, n);
+    const keep = new Set(pick.map(r => r.email));
+    setOn(visible.filter(r => !keep.has(r.email) && isOn(r)), false);
+    setOn(pick.filter(r => !isOn(r)), true);
+  };
   const segCount = (k: SegmentKey) => (customers || []).filter(c => !c.optedOut && inSegment(c, k, yearAgo)).length;
   const contactsNew = useMemo(() => { const known = new Set((customers || []).map(c => c.email)); return contacts.filter(c => !known.has(c.email)).length; }, [customers, contacts]);
 
@@ -251,6 +268,7 @@ export default function MarketingTab({ onRemindersChange }: { onRemindersChange?
       const r = await marketingApi.send({ ...body(usedLangs), recipients: selected.map(x => ({ email: x.email, name: x.name || undefined, lang: x.lang })) });
       setResult({ ok: r.failed === 0, text: `${r.sent} kişiye gönderildi${r.failed ? `, ${r.failed} hata` : ''}${r.skippedOptout ? ` · ${r.skippedOptout} abonelikten çıkmış kişi atlandı` : ''}${r.codes ? ` · ${r.codes} kişisel indirim linki oluşturuldu` : ''}${r.dryRun ? ' (DENEME MODU – gerçek gönderim yok)' : ''}.` });
       await reloadCalendar();
+      loadSent();
     } catch (e) { setResult({ ok: false, text: errOf(e, 'Gönderim başarısız') }); }
     setBusy('');
   };
@@ -395,6 +413,15 @@ export default function MarketingTab({ onRemindersChange }: { onRemindersChange?
               <button onClick={() => setOn(visible, true)} className="text-xs font-semibold text-gray-600 border border-gray-200 px-2.5 py-2 rounded-lg hover:bg-gray-50 whitespace-nowrap">Görünenleri seç ({visible.length})</button>
               <button onClick={() => setOn(visible, false)} className="text-xs font-semibold text-gray-600 border border-gray-200 px-2.5 py-2 rounded-lg hover:bg-gray-50 whitespace-nowrap">Kaldır</button>
             </div>
+            <div className="mt-2 flex items-center gap-2 flex-wrap text-xs text-gray-500">
+              <span className="font-semibold text-gray-600">Parça parça gönder:</span>
+              <input type="number" min={1} step={100} value={firstN} onChange={e => setFirstN(Number(e.target.value))}
+                className="w-20 text-xs border border-gray-200 rounded-lg px-2 py-1.5" />
+              <button onClick={selectFirstN} className="text-xs font-semibold text-primary-700 border border-primary-200 px-2.5 py-1.5 rounded-lg hover:bg-primary-50 whitespace-nowrap">
+                İlk {Math.max(1, Math.floor(firstN) || 0)} kişiyi seç
+              </button>
+              <span>Görünen listeden, bu kampanyada henüz gönderilmemiş ilk kişiler seçilir; diğerleri kaldırılır.{sentVisible > 0 && <> · <b className="text-emerald-700">{sentVisible}</b> kişiye zaten gönderildi</>}</span>
+            </div>
             <div className="mt-2 flex items-center gap-1.5 flex-wrap text-xs">
               {withContacts && ([['all', 'Tümü', () => true], ['web', 'Web müşterileri', (r: Row) => !r.contact], ['contact', 'Eski site', (r: Row) => r.contact]] as const).map(([k, l, f]) => (
                 <button key={k} onClick={() => { setSrcFilter(k); setShowMax(300); }}
@@ -417,6 +444,7 @@ export default function MarketingTab({ onRemindersChange }: { onRemindersChange?
                   <span className="flex-1 min-w-0 truncate"><span className="font-medium text-gray-900">{r.name || '—'}</span> <span className="text-gray-500">{r.email}</span></span>
                   <span className="shrink-0 flex items-center gap-1 text-[11px]">
                     {r.optedOut && <span className="px-1.5 py-0.5 rounded bg-gray-200 text-gray-600 font-semibold">çıktı</span>}
+                    {sentSet.has(r.email) && <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">✓ gönderildi</span>}
                     {r.contact && <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">eski site</span>}
                     {r.firm && <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700" title={r.isBusiness ? 'Firma hesabı / Rechnung' : 'Şirket e-posta alan adı'}>{r.isBusiness ? 'Firma' : emailDomain(r.email)}</span>}
                     {r.bookingCount >= 2 && <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700">{r.bookingCount}×</span>}

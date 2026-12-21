@@ -538,6 +538,8 @@ export const marketingApi = {
   savePicked: async (b: { add?: Array<{ email: string; name?: string }>; remove?: string[] }): Promise<{ count: number }> =>
     (await api.put('/admin/marketing2/picked', b)).data,
   clearPicked: async () => (await api.delete('/admin/marketing2/picked')).data,
+  sent: async (occasion?: { id: string; year: number } | null): Promise<string[]> =>
+    (await api.get('/admin/marketing2/sent', { params: occasion ? { occasion_id: occasion.id, occasion_year: occasion.year } : {} })).data,
   preview: async (b: MkSendBody & { name?: string }): Promise<{ subject: string; html: string }> => (await api.post('/admin/marketing2/preview', b)).data,
   test: async (b: MkSendBody): Promise<{ to: string }> => (await api.post('/admin/marketing2/test', b)).data,
   send: async (b: MkSendBody): Promise<{ campaignId: number; sent: number; failed: number; skippedOptout: number; codes: number; dryRun: boolean; errors: Array<{ email: string; error: string }> }> =>
