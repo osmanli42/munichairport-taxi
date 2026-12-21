@@ -70,7 +70,9 @@ export function invalidateDemandCache(): void {
 }
 
 // bookedAt = Berlin-Wanduhr; minute = Abholzeit als Minute des Tages (0–1439)
-type Leg = { date: string; bookedAt: string; minute: number; km: number | null };
+type Leg = { date: string; bookedAt: string; minute: number; km: number | null; info: RideInfo };
+/** Nur für die Anzeige in der Admin-Simulation; ref = Buchungsnummer, null = reine Kalenderfahrt. */
+export interface RideInfo { from: string | null; to: string | null; ref: string | null }
 const minuteOf = (w: string) => Number(w.slice(11, 13)) * 60 + Number(w.slice(14, 16));
 
 // Alle Fahrten an den gegebenen Tagen, jeweils mit dem Zeitpunkt, ab dem sie feststanden.
@@ -80,8 +82,10 @@ async function legsOn(dates: string[]): Promise<Leg[]> {
   const ph = dates.map(() => '?').join(',');
   const legs: Leg[] = [];
 
-  const bookings = await query<{ pickup_datetime: string; return_datetime: string | null; trip_type: string; distance_km: string | null; return_distance_km: string | null; created_utc: string }>(
+  const bookings = await query<{ pickup_datetime: string; return_datetime: string | null; trip_type: string; distance_km: string | null; return_distance_km: string | null; created_utc: string;
+    booking_number: string; pickup_address: string | null; dropoff_address: string | null; return_pickup_address: string | null; return_dropoff_address: string | null }>(
     `SELECT pickup_datetime, return_datetime, trip_type, distance_km, return_distance_km,
+            booking_number, pickup_address, dropoff_address, return_pickup_address, return_dropoff_address,
             DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_utc
        FROM bookings
       WHERE status != 'cancelled'
@@ -93,15 +97,17 @@ async function legsOn(dates: string[]): Promise<Leg[]> {
     // created_at ist UTC → Berliner Wanduhr, damit alles in derselben Uhr verglichen wird
     const bookedAt = wall(berlinNowSql(new Date(b.created_utc)));
     const out = wall(b.pickup_datetime);
-    if (set.has(out.slice(0, 10))) legs.push({ date: out.slice(0, 10), bookedAt, minute: minuteOf(out), km: Number(b.distance_km) || null });
+    if (set.has(out.slice(0, 10))) legs.push({ date: out.slice(0, 10), bookedAt, minute: minuteOf(out), km: Number(b.distance_km) || null,
+      info: { from: b.pickup_address, to: b.dropoff_address, ref: b.booking_number } });
     if (b.trip_type === 'roundtrip' && b.return_datetime) {
       const back = wall(b.return_datetime);
-      if (set.has(back.slice(0, 10))) legs.push({ date: back.slice(0, 10), bookedAt, minute: minuteOf(back), km: Number(b.return_distance_km ?? b.distance_km) || null });
+      if (set.has(back.slice(0, 10))) legs.push({ date: back.slice(0, 10), bookedAt, minute: minuteOf(back), km: Number(b.return_distance_km ?? b.distance_km) || null,
+        info: { from: b.return_pickup_address || b.dropoff_address, to: b.return_dropoff_address || b.pickup_address, ref: b.booking_number } });
     }
   }
 
-  const cal = await query<{ ride_time: string; entered_at: string | null }>(
-    `SELECT ride_time, entered_at FROM calendar_rides
+  const cal = await query<{ ride_time: string; entered_at: string | null; pickup_address: string | null; dropoff_address: string | null; location: string | null }>(
+    `SELECT ride_time, entered_at, pickup_address, dropoff_address, location FROM calendar_rides
       WHERE kind = 'ride' AND LEFT(ride_time, 10) IN (${ph})`,
     dates
   );
@@ -109,7 +115,8 @@ async function legsOn(dates: string[]): Promise<Leg[]> {
     const rideTime = wall(c.ride_time);
     // Ältere Spiegelzeilen ohne Google-"created": typischer Vorlauf von einem Tag angenommen
     const bookedAt = c.entered_at ? wall(c.entered_at) : msWall(wallMs(rideTime) - 86_400_000);
-    legs.push({ date: rideTime.slice(0, 10), bookedAt, minute: minuteOf(rideTime), km: null });
+    legs.push({ date: rideTime.slice(0, 10), bookedAt, minute: minuteOf(rideTime), km: null,
+      info: { from: c.pickup_address || c.location, to: c.dropoff_address, ref: null } });
   }
   return legs;
 }
@@ -194,7 +201,7 @@ export async function ruleUsesOnTripDate(ruleId: number, date: string): Promise<
 
 const GAP_CACHE_MS = 2 * 60_000; // kurz, damit eine neue Buchung die Lücke schnell schließt
 const gapCache = new Map<string, { rides: Ride[]; at: number }>();
-type Ride = { minute: number; km: number | null };
+type Ride = { minute: number; km: number | null; info: RideInfo };
 
 /** Abholzeiten (Minute des Tages) aller Fahrten an einem Datum. */
 export async function rideMinutesOn(date: string): Promise<number[]> {
@@ -204,7 +211,7 @@ export async function rideMinutesOn(date: string): Promise<number[]> {
 async function ridesOn(date: string): Promise<Ride[]> {
   const hit = gapCache.get(date);
   if (hit && Date.now() - hit.at < GAP_CACHE_MS) return hit.rides;
-  const rides = (await legsOn([date])).map(l => ({ minute: l.minute, km: l.km })).sort((a, b) => a.minute - b.minute);
+  const rides = (await legsOn([date])).map(l => ({ minute: l.minute, km: l.km, info: l.info })).sort((a, b) => a.minute - b.minute);
   gapCache.set(date, { rides, at: Date.now() });
   return rides;
 }
@@ -247,9 +254,15 @@ export function peakBusy(rides: Busy[], from: number, to: number): number {
 
 /** Belegungen rund um ein Datum; Vor- und Folgetag zählen mit (Fahrten über Mitternacht). */
 async function busyAround(s: DemandSettings, date: string): Promise<Busy[]> {
+  return (await ridesAround(s, date)).map(r => [r.start, r.end]);
+}
+
+export interface SimulatedRide extends RideInfo { start: number; end: number; km: number | null }
+
+async function ridesAround(s: DemandSettings, date: string): Promise<SimulatedRide[]> {
   const days = await Promise.all([-1, 0, 1].map(async o => {
     const d = addDays(date, o);
-    return (await ridesOn(d)).map((r): Busy => [o * 1440 + r.minute, o * 1440 + r.minute + busyTime(s, d, r.minute, r.km)]);
+    return (await ridesOn(d)).map((r): SimulatedRide => ({ start: o * 1440 + r.minute, end: o * 1440 + r.minute + busyTime(s, d, r.minute, r.km), km: r.km, ...r.info }));
   }));
   return days.flat();
 }
@@ -270,9 +283,9 @@ export interface OccupancySim { extra: number[]; override: Partial<Pick<DemandSe
 const extraBusy = (s: DemandSettings, date: string, sim?: OccupancySim) => (sim?.extra || []).map((m): Busy => [m, m + busyTime(s, date, m, null)]);
 
 /** Belegungen des Tages für die Zeitleiste der Simulation: echte Fahrten und gedachte (Reihenfolge wie sim.extra). */
-export async function simulatedRides(date: string, sim: OccupancySim): Promise<{ real: Busy[]; extra: Busy[] }> {
+export async function simulatedRides(date: string, sim: OccupancySim): Promise<{ real: SimulatedRide[]; extra: Busy[] }> {
   const s = { ...(await demandSettings()), ...sim.override };
-  return { real: (await busyAround(s, date)).filter(([a, b]) => a < 1440 && b > 0), extra: extraBusy(s, date, sim) };
+  return { real: (await ridesAround(s, date)).filter(r => r.start < 1440 && r.end > 0), extra: extraBusy(s, date, sim) };
 }
 
 export interface Occupancy { busy: number; vehicles: number; full: boolean; risk: number; likelyFull: boolean }

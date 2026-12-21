@@ -561,7 +561,7 @@ export interface AutopilotSettings {
 export type SimState = 'free' | 'likely' | 'full';
 export interface SmartSimulationDay {
   date: string; vehicles: number; windowMin: number; byCars: boolean; early: boolean;
-  rides: { real: Array<[number, number]>; extra: Array<[number, number]> };
+  rides: { real: Array<{ start: number; end: number; km: number | null; from: string | null; to: string | null; ref: string | null }>; extra: Array<[number, number]> };
   slots: Array<{ minute: number; busy: number; risk: number; near: number; cars: SimState; window: SimState }>;
 }
 export interface AutopilotReport {

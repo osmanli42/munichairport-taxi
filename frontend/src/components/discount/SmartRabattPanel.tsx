@@ -227,7 +227,7 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
             <input type="number" min={1} max={50} className={input} value={form.stammFrom} onChange={e => setForm({ ...form, stammFrom: Number(e.target.value) })} /></div>
         )}
         <details className="group rounded-xl border border-gray-200">
-          <summary className="px-3 py-2 cursor-pointer list-none flex items-center justify-between gap-3">
+          <summary className="px-3 py-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden flex items-center justify-between gap-3">
             <span className="min-w-0"><span className="block text-sm font-semibold text-gray-900">Daha fazla koşul</span>
               <span className="block text-xs text-gray-500">Ziyaretçi konumu, kaynak, yön, araç, gün ve saat, gün sınırı</span></span>
             <ChevronDown size={16} className="text-gray-400 flex-shrink-0 transition-transform group-open:rotate-180" />
@@ -441,7 +441,7 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
 function Fold({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
   return (
     <details className="group border-t border-gray-100">
-      <summary className="px-5 py-3 cursor-pointer list-none flex items-center justify-between gap-3">
+      <summary className="px-5 py-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden flex items-center justify-between gap-3">
         <span className="min-w-0"><span className="block text-sm font-bold text-gray-900">{title}</span><span className="block text-xs text-gray-500">{hint}</span></span>
         <ChevronDown size={16} className="text-gray-400 flex-shrink-0 transition-transform group-open:rotate-180" />
       </summary>
