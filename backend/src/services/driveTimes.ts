@@ -27,14 +27,8 @@ const legsOf = (t: Trip): { approach: Pair; ride: Pair; back: Pair } | null => {
   return from && to ? { approach: [BASE, from], ride: [from, to], back: [to, BASE] } : null;
 };
 
-/** Fahrzeiten je Fahrt (gleiche Reihenfolge); null = (noch) nicht bekannt. Höchstens `maxNew` neue Google-Abfragen. */
-export async function driveTimes(trips: Trip[], maxNew: number): Promise<{ times: (DriveTimes | null)[]; missing: number }> {
-  const want = new Map<string, Pair>();
-  for (const t of trips) {
-    const l = legsOf(t);
-    if (!l) continue;
-    for (const p of t.minutes ? [l.approach, l.back] : [l.approach, l.ride, l.back]) want.set(pairKey(...p), p);
-  }
+/** Strecken aus distance_cache, fehlende (höchstens `maxNew`) von Google; was in der Map fehlt, ist noch nicht bekannt. */
+async function routesFor(want: Map<string, Pair>, maxNew: number): Promise<Map<string, Route | null>> {
   const known = new Map<string, Route | null>();
   const keys = [...want.keys()];
   for (let i = 0; i < keys.length; i += 500) {
@@ -56,6 +50,25 @@ export async function driveTimes(trips: Trip[], maxNew: number): Promise<{ times
         [k, route?.km ?? null, route?.minutes ?? null]);
     }));
   }
+  return known;
+}
+
+/** Fahrzeit in Minuten je Adresspaar (gleiche Reihenfolge); null = nicht bekannt. Höchstens `maxNew` neue Google-Abfragen. */
+export async function pairMinutes(pairs: [from: string | null, to: string | null][], maxNew: number): Promise<(number | null)[]> {
+  const keyed = pairs.map(([a, b]): Pair | null => { const from = place(a), to = place(b); return from && to ? [from, to] : null; });
+  const known = await routesFor(new Map(keyed.flatMap((p): [string, Pair][] => (p ? [[pairKey(...p), p]] : []))), maxNew);
+  return keyed.map(p => (p && known.get(pairKey(...p))?.minutes) ?? null);
+}
+
+/** Fahrzeiten je Fahrt (gleiche Reihenfolge); null = (noch) nicht bekannt. Höchstens `maxNew` neue Google-Abfragen. */
+export async function driveTimes(trips: Trip[], maxNew: number): Promise<{ times: (DriveTimes | null)[]; missing: number }> {
+  const want = new Map<string, Pair>();
+  for (const t of trips) {
+    const l = legsOf(t);
+    if (!l) continue;
+    for (const p of t.minutes ? [l.approach, l.back] : [l.approach, l.ride, l.back]) want.set(pairKey(...p), p);
+  }
+  const known = await routesFor(want, maxNew);
   const times = trips.map((t): DriveTimes | null => {
     const l = legsOf(t);
     if (!l) return null;
@@ -63,5 +76,5 @@ export async function driveTimes(trips: Trip[], maxNew: number): Promise<{ times
     const minutes = t.minutes ?? ride?.minutes;
     return approach && back && minutes ? { approach: approach.minutes, ride: minutes, back: back.minutes, km: ride?.km ?? null } : null;
   });
-  return { times, missing: keys.filter(k => !known.has(k)).length };
+  return { times, missing: [...want.keys()].filter(k => !known.has(k)).length };
 }

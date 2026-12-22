@@ -2,7 +2,7 @@
 import { Router, Request, Response } from 'express';
 import { authenticateAdmin } from '../middleware/auth';
 import { berlinDateSql } from '../utils/berlinTime';
-import { dispoDay, lockDay, saveCarNames, setLane, unlockDay } from '../services/dispo';
+import { dispoDay, lockDay, saveCarNames, saveCarVans, setLane, unlockDay } from '../services/dispo';
 import { PARTNER } from '../services/dispoPlan';
 
 const router = Router();
@@ -36,9 +36,11 @@ router.put('/ride', handle(async (date, req) => {
 router.post('/lock', handle(date => lockDay(date)));
 router.post('/unlock', handle(date => unlockDay(date)));
 router.put('/cars', handle(async (_date, req) => {
-  const names = req.body?.names;
-  if (!Array.isArray(names) || names.length > 50) return 'İsimler geçersiz';
-  await saveCarNames(names.map(n => String(n ?? '').trim().slice(0, 30)));
+  const { names, vans } = req.body || {};
+  if (names !== undefined && (!Array.isArray(names) || names.length > 50)) return 'İsimler geçersiz';
+  if (vans !== undefined && (!Array.isArray(vans) || vans.length > 50 || vans.some(v => typeof v !== 'boolean'))) return 'Araç tipi geçersiz';
+  if (names) await saveCarNames(names.map((n: unknown) => String(n ?? '').trim().slice(0, 30)));
+  if (vans) await saveCarVans(vans);
 }));
 
 export default router;

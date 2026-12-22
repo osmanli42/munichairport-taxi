@@ -80,6 +80,7 @@ export function invalidateDemandCache(): void {
 type Leg = { date: string; bookedAt: string; minute: number; km: number | null; driveMin: number | null; info: RideInfo };
 /** Für Admin-Simulation und Dispo; key = feste Kennung der Fahrt, ref = Buchungsnummer, null = reine Kalenderfahrt. */
 export interface RideInfo { key: string; from: string | null; to: string | null; ref: string | null }
+export const calendarRideKey = (uid: string, date: string) => `c${crypto.createHash('sha1').update(uid).digest('hex').slice(0, 24)}:${date}`;
 const minuteOf = (w: string) => Number(w.slice(11, 13)) * 60 + Number(w.slice(14, 16));
 
 // Alle Fahrten an den gegebenen Tagen, jeweils mit dem Zeitpunkt, ab dem sie feststanden.
@@ -124,7 +125,7 @@ async function legsOn(dates: string[]): Promise<Leg[]> {
     // Ältere Spiegelzeilen ohne Google-"created": typischer Vorlauf von einem Tag angenommen
     const bookedAt = c.entered_at ? wall(c.entered_at) : msWall(wallMs(rideTime) - 86_400_000);
     legs.push({ date: rideTime.slice(0, 10), bookedAt, minute: minuteOf(rideTime), km: null, driveMin: null,
-      info: { key: `c${crypto.createHash('sha1').update(c.uid).digest('hex').slice(0, 24)}:${rideTime.slice(0, 10)}`, from: c.pickup_address || c.location, to: c.dropoff_address, ref: null } });
+      info: { key: calendarRideKey(c.uid, rideTime.slice(0, 10)), from: c.pickup_address || c.location, to: c.dropoff_address, ref: null } });
   }
   return legs;
 }
@@ -323,8 +324,15 @@ export interface Direction { fromAir: boolean; toAir: boolean }
 const TO_AIRPORT: Direction = { fromAir: false, toAir: true };
 export const directionOf = (from: string | null, to: string | null): Direction => ({ fromAir: AIRPORT_RE.test(from || ''), toAir: AIRPORT_RE.test(to || '') });
 
+const inWork = (s: DemandSettings, date: string, minute: number) => !isWeekend(date) && minute >= s.workFrom && minute < s.workTo;
+/** Zuschlag auf Google-Zeiten (ohne Verkehr) zu einer Uhrzeit. */
+export async function trafficAt(date: string): Promise<(minute: number) => number> {
+  const s = await demandSettings();
+  return minute => (inWork(s, date, minute) ? WORK_TRAFFIC : 1);
+}
+
 function jobOf(s: DemandSettings, date: string, r: { minute: number; km: number | null; drive?: DriveTimes | null }, dir: Direction): Job {
-  const work = !isWeekend(date) && r.minute >= s.workFrom && r.minute < s.workTo;
+  const work = inWork(s, date, r.minute);
   const f = work ? WORK_TRAFFIC : 1;
   // Eingestellte Dauer = eine Strecke mit Gast, eine leer
   const half = ((work ? s.rideMinWork : s.rideMin) * Math.max(1, (r.km ?? 0) / ROUND_TRIP_KM) - STOP_MIN) / 2;

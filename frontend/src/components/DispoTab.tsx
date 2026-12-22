@@ -27,6 +27,7 @@ export default function DispoTab() {
   const [day, setDay] = useState<DispoDay | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ key: string; dy: number; lane: number | null } | null>(null);
   const board = useRef<HTMLDivElement>(null);
@@ -36,13 +37,16 @@ export default function DispoTab() {
   const load = useCallback(async (work: () => Promise<DispoDay>) => {
     const id = ++request.current;
     setBusy(true);
+    setNote('');
     try {
       const d = await work();
-      if (id === request.current) { setDay(d); setErr(''); }
+      if (id === request.current) { setDay(d); setErr(''); return d; }
     } catch (e: any) {
       if (id === request.current) setErr(e?.response?.data?.error || 'Plan yüklenemedi');
+    } finally {
+      if (id === request.current) setBusy(false);
     }
-    if (id === request.current) setBusy(false);
+    return null;
   }, []);
   useEffect(() => { setDay(null); setPicked(null); void load(() => dispoApi.day(date)); }, [date, load]);
 
@@ -52,6 +56,13 @@ export default function DispoTab() {
   const inLane = (lane: number) => rides.filter(r => r.lane === lane);
   const laneName = (l: number) => (l === PARTNER ? 'Partner' : l === OPEN ? 'Açıkta' : cars[l]);
   const move = (key: string, lane: number | null) => void load(() => dispoApi.move(date, key, lane));
+  const suggest = async () => {
+    const before = new Map(rides.map(r => [r.key, r.lane]));
+    const d = await load(() => dispoApi.unlock(date));
+    if (!d) return;
+    const changed = d.rides.filter(r => before.get(r.key) !== r.lane).length;
+    setNote(changed ? `${changed} fahrtın yeri değişti.` : 'Plan aynı kaldı, bu dağılım zaten en iyisi.');
+  };
 
   const open = inLane(OPEN), late = rides.filter(r => r.late > 0), tight = rides.filter(r => r.slack != null && r.late === 0 && r.slack < TIGHT);
   const partner = inLane(PARTNER);
@@ -136,7 +147,8 @@ export default function DispoTab() {
           <p className="text-sm font-semibold text-gray-900">{clock(r.pickup)} <span className="font-normal text-gray-500">→ varış ~{clock(r.arrive)}</span>
             {r.flight && <span className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700"><Plane size={11} aria-hidden />{r.flight}</span>}</p>
           <p className="text-xs text-gray-600 break-words">{r.from || 'Alış adresi yok'} → {r.to || 'varış adresi yok'}</p>
-          <p className="text-xs text-gray-500">{[r.name, r.vehicle && (VEHICLE[r.vehicle] || r.vehicle), r.passengers && `${r.passengers} kişi`, r.km && `${Math.round(r.km)} km`, r.ref || 'Takvim', !r.real && 'varsayılan süre'].filter(Boolean).join(' · ')}</p>
+          <p className="text-xs text-gray-500">{[r.name, r.vehicle && (VEHICLE[r.vehicle] || r.vehicle), r.passengers && `${r.passengers} kişi`, r.km && `${Math.round(r.km)} km`, r.price && `${Math.round(r.price)} €`, r.ref || 'Takvim', !r.real && 'varsayılan süre'].filter(Boolean).join(' · ')}</p>
+          {r.wrongCar && <p className="text-xs text-amber-700 mt-0.5">Bu fahrt Van istiyor, {laneName(r.lane)} Kombi.</p>}
           {r.alternative && <p className="text-xs text-red-700 mt-0.5">{laneName(r.alternative.lane)} alırsa: {r.alternative.late >= 1 ? `bu müşteri ${Math.round(r.alternative.late)} dk` : 'bu müşteri beklemez'}{r.alternative.others >= 1 ? `, aynı araçta bir diğeri ${Math.round(r.alternative.others)} dk` : ''}{r.alternative.late >= 1 || r.alternative.others >= 1 ? ' bekler' : ''}</p>}
         </div>
         <select aria-label={`${numberOf.get(r.key)} numaralı fahrtı kim yapacak`} value={r.fixed ? r.lane : 'auto'} disabled={busy}
@@ -150,9 +162,10 @@ export default function DispoTab() {
     </li>
   );
 
-  const group = (lane: number, title: React.ReactNode, cls: string) => (
+  const group = (lane: number, title: React.ReactNode, cls: string, hint?: string) => (
     <section key={lane} className={cn('rounded-xl border bg-white p-3', cls)}>
       <div className="flex items-center justify-between gap-2 mb-1">{title}<span className="text-xs text-gray-400">{inLane(lane).length} fahrt</span></div>
+      {hint && <p className="text-xs text-gray-600 mb-1">{hint}</p>}
       {inLane(lane).length ? <ul className="space-y-1">{inLane(lane).map(rideCard)}</ul> : <p className="text-xs text-gray-400 py-2">Fahrt yok</p>}
     </section>
   );
@@ -192,18 +205,21 @@ export default function DispoTab() {
             <div className="relative h-4 mt-1 text-[10px] text-gray-400">{ticks.map((t, i) => <span key={t} className={cn('absolute', i === 0 ? '' : t === to ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: pct(t) }}>{clock(t)}</span>)}</div>
             <p className="text-xs text-gray-500 mt-2">Fahrtı yukarı ya da aşağı sürükle: o araca kilitlenir, kalanı yeniden planlanır. Kutu, şoför Münih’ten çıkınca başlar, dönünce biter.</p>
             <div className="flex flex-wrap gap-2 mt-3">
-              <button type="button" disabled={busy} onClick={() => void load(() => dispoApi.unlock(date))} className="inline-flex items-center gap-1.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 px-3 py-2 rounded-lg"><LockOpen size={14} aria-hidden /> En iyi planı öner</button>
+              <button type="button" disabled={busy} onClick={() => void suggest()} className="inline-flex items-center gap-1.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 px-3 py-2 rounded-lg"><LockOpen size={14} aria-hidden /> En iyi planı öner</button>
               <button type="button" disabled={busy} onClick={() => void load(() => dispoApi.lock(date))} className="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 disabled:opacity-60 px-3 py-2 rounded-lg"><Lock size={14} aria-hidden /> Bu planı kilitle</button>
             </div>
             <p className="text-xs text-gray-500 mt-1">„En iyi planı öner“ araç kilitlerini açar, partnerdekiler partnerde kalır.</p>
+            <p role="status" className={cn('text-sm font-semibold text-gray-800', note && 'mt-2')}>{note}</p>
           </div>
 
-          {open.length > 0 && group(OPEN, <h3 className="font-bold text-red-700">Açıkta: araç yok</h3>, 'border-red-300')}
+          {open.length > 0 && group(OPEN, <h3 className="font-bold text-red-700">Açıkta: araç yok</h3>, 'border-red-300', 'Bu saatlerde uygun araçlar dolu. Günün toplam kazancı en yüksek kalsın diye bu fahrtlar seçildi.')}
           <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-            {cars.map((c, i) => group(i, <input key={`${i}-${c}`} defaultValue={c} maxLength={30} aria-label={`${i + 1}. aracın adı`} onBlur={e => rename(i, e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} className="font-bold text-gray-900 bg-transparent border-b border-dashed border-gray-300 focus:border-blue-500 outline-none min-w-0 w-40" />, 'border-gray-200'))}
+            {cars.map((c, i) => group(i, <div className="flex flex-wrap items-center gap-2 min-w-0"><input key={`${i}-${c}`} defaultValue={c} maxLength={30} aria-label={`${i + 1}. aracın adı`} onBlur={e => rename(i, e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} className="font-bold text-gray-900 bg-transparent border-b border-dashed border-gray-300 focus:border-blue-500 outline-none min-w-0 w-32" />
+              <select aria-label={`${c} hangi fahrtları yapar`} value={day.vans[i] ? 'van' : 'kombi'} disabled={busy} onChange={e => void load(() => dispoApi.carTypes(date, day.vans.map((v, k) => (k === i ? e.target.value === 'van' : v))))}
+                className="border border-gray-200 rounded-lg px-1.5 py-1 text-xs bg-white text-gray-700"><option value="van">Van: her fahrt</option><option value="kombi">Kombi: Van işi almaz</option></select></div>, 'border-gray-200'))}
             {group(PARTNER, <h3 className="font-bold text-violet-700">Partner</h3>, 'border-violet-200')}
           </div>
-          <p className="text-xs text-gray-400">Yollar Google’dan, trafiksiz; iş saatlerinde %15 uzatılır. Uçakla gelen müşteri için alış saatinden sonra 30 dakika pay var. Araç tipi (Van, Großraum) plana katılmaz, listeden kontrol et.</p>
+          <p className="text-xs text-gray-400">Yollar Google’dan, trafiksiz; iş saatlerinde %15 uzatılır. İki fahrt arasındaki yol doğrudan ölçülür, Münih’e dönüş sayılmaz. Uçakla gelen müşteri için alış saatinden sonra 30 dakika pay var. Gidiş dönüşte ücret iki yola bölünür.</p>
         </div>
       )}
     </div>

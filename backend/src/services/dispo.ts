@@ -2,64 +2,98 @@
 // an den Partner gegebene Fahrten zählen nicht mehr als eigenes Fahrzeug (auch nicht beim Smart Rabatt).
 import { query, run } from '../db';
 import { berlinDateSql, berlinNowSql } from '../utils/berlinTime';
-import { demandSettings, forgetDay, plannedRides } from './demandPace';
-import { driveRow, leastLate, OPEN, PARTNER, planDay } from './dispoPlan';
+import { calendarRideKey, demandSettings, forgetDay, plannedRides, trafficAt } from './demandPace';
+import { Day, driveRow, leastLate, OPEN, PARTNER, planDay, transferBounds } from './dispoPlan';
+import { pairMinutes } from './driveTimes';
+import { loadCostSettings } from './netEarnings';
 
-type Detail = { name: string | null; vehicle: string | null; passengers: number | null; flight: string | null };
+type Detail = { name: string | null; vehicle: string | null; passengers: number | null; flight: string | null; price: number | null };
+const NOBODY: Detail = { name: null, vehicle: null, passengers: null, flight: null, price: null };
+type Planned = Awaited<ReturnType<typeof plannedRides>>;
 
-async function detailsOf(keys: string[]): Promise<Map<string, Detail>> {
+async function detailsOf(date: string, keys: string[]): Promise<Map<string, Detail>> {
   const out = new Map<string, Detail>();
   const ids = [...new Set(keys.filter(k => k.startsWith('b')).map(k => Number(k.slice(1).split(':')[0])))];
-  if (!ids.length) return out;
-  const rows = await query<any>(`SELECT id, name, vehicle_type, passengers, flight_number, return_flight_number FROM bookings WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
+  const [rows, calendar] = await Promise.all([
+    ids.length ? query<any>(`SELECT id, name, vehicle_type, passengers, flight_number, return_flight_number, trip_type, price, return_price FROM bookings WHERE id IN (${ids.map(() => '?').join(',')})`, ids) : [],
+    keys.some(k => k.startsWith('c')) ? query<{ uid: string; price: string | null }>(`SELECT uid, price FROM calendar_rides WHERE kind = 'ride' AND LEFT(ride_time, 10) = ?`, [date]) : [],
+  ]);
   for (const r of rows) {
     const d = { name: r.name, vehicle: r.vehicle_type, passengers: r.passengers };
-    out.set(`b${r.id}:out`, { ...d, flight: r.flight_number || null });
-    out.set(`b${r.id}:back`, { ...d, flight: r.return_flight_number || null });
+    const total = Number(r.price) || null;
+    const back = r.trip_type !== 'roundtrip' || !total ? null : Number(r.return_price) || total / 2;
+    out.set(`b${r.id}:out`, { ...d, flight: r.flight_number || null, price: total && total - (back ?? 0) });
+    out.set(`b${r.id}:back`, { ...d, flight: r.return_flight_number || null, price: back });
   }
+  for (const c of calendar) out.set(calendarRideKey(c.uid, date), { ...NOBODY, price: Number(c.price) || null });
   return out;
 }
 
-async function carNames(cars: number): Promise<string[]> {
-  const [row] = await query<{ setting_value: string }>(`SELECT setting_value FROM settings WHERE setting_key = 'dispo_car_names'`);
-  let saved: unknown = [];
-  try { saved = JSON.parse(row?.setting_value || '[]'); } catch { /* leer */ }
-  return Array.from({ length: cars }, (_, i) => String((Array.isArray(saved) && saved[i]) || `Araç ${i + 1}`));
+async function setting(key: string): Promise<unknown[]> {
+  const [row] = await query<{ setting_value: string }>(`SELECT setting_value FROM settings WHERE setting_key = ?`, [key]);
+  try { const v = JSON.parse(row?.setting_value || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+const saveSetting = (key: string, value: unknown[]) =>
+  run(`INSERT INTO settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`, [key, JSON.stringify(value)]);
+
+const MAX_NEW_DIRECT = 40;  // neue Google-Abfragen je Aufruf; jedes Paar wird nur einmal gefragt
+const LOOK_AHEAD = 240;     // liegt mehr dazwischen, fährt der Wagen ohnehin zurück
+const NEAR_MISS = 30;       // auch knapp unmögliche Anschlüsse messen, damit „x dk bekler“ stimmt
+
+/** Leerfahrten zwischen allen Fahrten: direkt gemessen, wo die schon bekannten Zeiten die Frage nicht entscheiden. */
+async function emptyLegs(date: string, rides: Planned): Promise<number[][]> {
+  const bounds = rides.map(a => rides.map(b => transferBounds(a.job, b.job)));
+  const go = bounds.map(row => row.map(b => b.high));
+  const ask = rides.flatMap((a, i) => rides.flatMap((b, k) => {
+    const room = b.job.latest - a.job.arrive;
+    const { low, high } = bounds[i][k];
+    return k > i && high - low >= 5 && low * 0.9 <= room + NEAR_MISS && room <= LOOK_AHEAD ? [{ i, k, room }] : [];
+  })).sort((x, y) => x.room - y.room);
+  const [minutes, traffic] = await Promise.all([pairMinutes(ask.map(({ i, k }) => [rides[i].info.to, rides[k].info.from]), MAX_NEW_DIRECT), trafficAt(date)]);
+  ask.forEach(({ i, k }, n) => { const m = minutes[n]; if (m !== null) go[i][k] = m * traffic(rides[i].job.arrive); });
+  return go;
 }
 
+const KM_PRICE = 2.4, MIN_PRICE = 40; // Schätzung für Kalenderfahrten ohne Preis
+const needsVan = (d: Detail) => d.vehicle === 'van' || d.vehicle === 'grossraumtaxi' || (d.passengers ?? 0) > 4;
+
 export async function dispoDay(date: string) {
-  const [{ capacityVehicles: cars }, rides] = await Promise.all([demandSettings(), plannedRides(date)]);
-  const [saved, details, names] = await Promise.all([
+  const [{ capacityVehicles: cars }, rides, cost] = await Promise.all([demandSettings(), plannedRides(date), loadCostSettings()]);
+  const [saved, details, names, vans, go] = await Promise.all([
     query<{ ride_key: string; lane: number }>(`SELECT ride_key, lane FROM dispo_plan WHERE ride_date = ?`, [date]),
-    detailsOf(rides.map(r => r.info.key)), carNames(cars),
+    detailsOf(date, rides.map(r => r.info.key)), setting('dispo_car_names'), setting('dispo_car_vans'), emptyLegs(date, rides),
   ]);
   const laneOf = new Map(saved.map(s => [s.ride_key, Number(s.lane)]));
   const jobs = rides.map(r => r.job);
+  const who = rides.map(r => details.get(r.info.key) ?? NOBODY);
+  const day: Day = {
+    jobs, go, van: who.map(needsVan), vanCar: Array.from({ length: cars }, (_, c) => vans[c] !== false),
+    worth: rides.map((r, i) => (who[i].price ?? Math.max(MIN_PRICE, (r.km ?? 0) * KM_PRICE)) * (1 - cost.driverPct / 100) - (r.km ?? 0) * (cost.lPer100 / 100) * cost.eurPerL),
+  };
   // Fester Wagen, den es nach einer kleineren Fahrzeugzahl nicht mehr gibt → wieder frei planen
   const fixed = new Map(rides.flatMap((r, i): [number, number][] => { const l = laneOf.get(r.info.key); return l !== undefined && l < cars ? [[i, l]] : []; }));
-  const lanes = planDay(jobs, cars, fixed);
+  const { lanes } = planDay(day, fixed);
   const stops = new Map<number, ReturnType<typeof driveRow>[number]>();
   for (let c = 0; c < cars; c++) {
     const row = jobs.map((_, i) => i).filter(i => lanes[i] === c); // rides sind nach Abholzeit sortiert
-    driveRow(row.map(i => jobs[i])).forEach((s, k) => stops.set(row[k], s));
+    driveRow(day, row).forEach((s, k) => stops.set(row[k], s));
   }
   const nextOf = (i: number) => lanes.findIndex((l, k) => k > i && l === lanes[i]);
   return {
-    date, cars: names, now: date === berlinDateSql(0) ? minuteNow() : null,
+    date, cars: Array.from({ length: cars }, (_, i) => String(names[i] || `Araç ${i + 1}`)), vans: day.vanCar, now: date === berlinDateSql(0) ? minuteNow() : null,
     rides: rides.map((r, i) => {
       const j = jobs[i], s = stops.get(i);
       const before = s?.direct && i > 0 ? lanes.lastIndexOf(lanes[i], i - 1) : -1;
       const next = s ? nextOf(i) : -1;
       const free = s?.free ?? j.arrive;
       return {
-        key: r.info.key, ref: r.info.ref, from: r.info.from, to: r.info.to, km: r.km, real: r.real,
-        ...(details.get(r.info.key) ?? { name: null, vehicle: null, passengers: null, flight: null }),
-        lane: lanes[i], fixed: fixed.has(i),
+        key: r.info.key, ref: r.info.ref, from: r.info.from, to: r.info.to, km: r.km, real: r.real, ...who[i],
+        lane: lanes[i], fixed: fixed.has(i), wrongCar: lanes[i] >= 0 && day.van[i] && !day.vanCar[lanes[i]],
         pickup: j.pickup, arrive: free,
         start: before >= 0 ? stops.get(before)!.free : j.pickup - j.approach,
         end: next >= 0 && stops.get(next)!.direct ? free : free + j.back,
         slack: s?.slack == null ? null : Math.round(s.slack), late: Math.round(s?.late ?? 0), direct: !!s?.direct,
-        alternative: lanes[i] === OPEN ? leastLate(jobs, lanes, cars, i) : null,
+        alternative: lanes[i] === OPEN ? leastLate(day, lanes, i) : null,
       };
     }),
   };
@@ -85,6 +119,6 @@ export async function unlockDay(date: string): Promise<void> {
   forgetDay(date);
 }
 
-export async function saveCarNames(names: string[]): Promise<void> {
-  await run(`INSERT INTO settings (setting_key, setting_value) VALUES ('dispo_car_names', ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`, [JSON.stringify(names)]);
-}
+export const saveCarNames = (names: string[]) => saveSetting('dispo_car_names', names);
+/** true = Van/Großraum, false = nur Kombi-Fahrten. */
+export const saveCarVans = (vans: boolean[]) => saveSetting('dispo_car_vans', vans);
