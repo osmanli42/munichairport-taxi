@@ -1283,6 +1283,10 @@ export async function initializeDatabase(): Promise<void> {
         KEY idx_storno_company_invoice (company_invoice_id)
       )
     `);
+    // Only a collected card payment makes the Stornorechnung a "Gutschrift" (services/storno.ts).
+    try {
+      await conn.execute(`ALTER TABLE invoice_cancellations ADD COLUMN is_credit TINYINT(1) DEFAULT NULL AFTER reason`);
+    } catch (e: any) { if (!e.message?.includes('Duplicate column')) throw e; }
 
     // Index for the auto-invoice cron's candidate scan (runs every minute).
     try {

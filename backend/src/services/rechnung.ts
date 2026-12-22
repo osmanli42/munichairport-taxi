@@ -1000,10 +1000,13 @@ export function generateStornoPdf(opts: {
   recipient: string[];
   lines: StornoLine[];
   reason?: string | null;
+  // True only when a card payment was actually collected: then the document speaks of a
+  // credit/refund. Otherwise no money came in, and it just cancels the invoice.
+  credit: boolean;
   s: Record<string, string>;
 }): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const { storno_number, original_number, booking_number, recipient, lines, reason, s } = opts;
+    const { storno_number, original_number, booking_number, recipient, lines, reason, credit, s } = opts;
     const lang = opts.lang === 'en' ? 'en' : 'de';
     const isEn = lang === 'en';
 
@@ -1068,8 +1071,8 @@ export function generateStornoPdf(opts: {
     doc.moveTo(marginL, y).lineTo(marginL + pageW, y).lineWidth(1).strokeColor(BRAND).stroke();
     y += 14;
     doc.fontSize(9.5).font('WorkSans').fillColor('#111827').text(isEn
-      ? `We hereby cancel invoice no. ${original_number} dated ${dateStr(opts.original_date)} in full. The amounts below are credited.`
-      : `Hiermit stornieren wir die Rechnung Nr. ${original_number} vom ${dateStr(opts.original_date)} vollständig. Die folgenden Beträge werden gutgeschrieben.`,
+      ? `We hereby cancel invoice no. ${original_number} dated ${dateStr(opts.original_date)} in full.${credit ? ' The amounts below are credited.' : ''}`
+      : `Hiermit stornieren wir die Rechnung Nr. ${original_number} vom ${dateStr(opts.original_date)} vollständig.${credit ? ' Die folgenden Beträge werden gutgeschrieben.' : ''}`,
       marginL, y, { width: pageW });
     y = doc.y + 12;
 
@@ -1136,7 +1139,9 @@ export function generateStornoPdf(opts: {
     doc.moveTo(totX, ty).lineTo(marginL + pageW, ty).lineWidth(0.5).strokeColor(BRAND).stroke();
     ty += 5;
     doc.fontSize(11).font('WorkSans-Bold').fillColor(RED);
-    doc.text(isEn ? 'TOTAL CREDIT:' : 'GUTSCHRIFT GESAMT:', totX, ty, { width: 160, lineBreak: false });
+    doc.text(credit
+      ? (isEn ? 'TOTAL CREDIT:' : 'GUTSCHRIFT GESAMT:')
+      : (isEn ? 'TOTAL CANCELLED:' : 'STORNOBETRAG:'), totX, ty, { width: 160, lineBreak: false });
     doc.text(fmtPrice(-grand), totValX, ty, { width: 80, align: 'right', lineBreak: false });
     ty += 26;
 
@@ -1147,8 +1152,8 @@ export function generateStornoPdf(opts: {
       ty = doc.y + 10;
     }
     doc.fontSize(8).font('WorkSans').fillColor(GRAY).text(isEn
-      ? 'This cancellation invoice corrects the invoice named above (§14 UStG); its VAT is reduced accordingly. Any amount already paid will be refunded or offset.'
-      : 'Diese Stornorechnung berichtigt die oben genannte Rechnung (§14 UStG); die darin ausgewiesene Umsatzsteuer wird entsprechend gemindert. Ein bereits gezahlter Betrag wird erstattet bzw. verrechnet.',
+      ? `This cancellation invoice corrects the invoice named above (§14 UStG); its VAT is reduced accordingly.${credit ? ' Any amount already paid will be refunded or offset.' : ''}`
+      : `Diese Stornorechnung berichtigt die oben genannte Rechnung (§14 UStG); die darin ausgewiesene Umsatzsteuer wird entsprechend gemindert.${credit ? ' Ein bereits gezahlter Betrag wird erstattet bzw. verrechnet.' : ''}`,
       marginL, ty, { width: pageW });
 
     // ── FOOTER on every page

@@ -29,6 +29,8 @@ export interface StornoRow {
   lines_json: string;
   recipient_json: string;
   reason: string | null;
+  // Snapshot of cardWasCharged() at creation; NULL on rows from before the column existed.
+  is_credit: number | null;
   sent_to: string | null;
   sent_at: string | null;
   send_error: string | null;
@@ -37,6 +39,12 @@ export interface StornoRow {
 }
 
 const rate = (v: unknown): 0 | 7 | 19 | null => ([0, 7, 19].includes(Number(v)) && v !== null && v !== '' ? Number(v) as 0 | 7 | 19 : null);
+
+/** Card money really came in (Stripe charge, or a card payment date set in admin). */
+function cardWasCharged(b: any): boolean {
+  return b?.payment_method === 'card' && b.charge_status !== 'failed'
+    && (b.charge_status === 'succeeded' || !!b.stripe_charge_id || !!b.stripe_payment_date);
+}
 
 async function createStorno(row: {
   kind: 'single' | 'sammel';
@@ -49,6 +57,7 @@ async function createStorno(row: {
   lines: StornoLine[];
   recipient: string[];
   reason?: string | null;
+  is_credit: boolean;
   created_by?: string | null;
 }, alsoInTx?: (conn: any) => Promise<void>): Promise<StornoRow> {
   const amount = Math.round(row.lines.reduce((s, l) => s + l.gross, 0) * 100) / 100;
@@ -59,11 +68,11 @@ async function createStorno(row: {
     const [res] = await conn.execute(
       `INSERT INTO invoice_cancellations
          (storno_number, kind, booking_id, company_invoice_id, original_number, original_date, amount, lang,
-          lines_json, recipient_json, reason, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          lines_json, recipient_json, reason, is_credit, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [number, row.kind, row.booking_id ?? null, row.company_invoice_id ?? null, row.original_number,
         row.original_date, amount, row.lang, JSON.stringify(row.lines), JSON.stringify(row.recipient),
-        row.reason?.trim() || null, row.created_by ?? null]
+        row.reason?.trim() || null, row.is_credit ? 1 : 0, row.created_by ?? null]
     );
     if (alsoInTx) await alsoInTx(conn);
     return (res as any).insertId as number;
@@ -79,9 +88,12 @@ export async function getStorno(id: number): Promise<StornoRow | null> {
 
 export async function renderStornoPdf(st: StornoRow): Promise<Buffer> {
   let bookingNumber: string | null = null;
+  let credit = !!st.is_credit;
   if (st.booking_id) {
-    const [b] = await query<{ booking_number: string }>('SELECT booking_number FROM bookings WHERE id = ?', [st.booking_id]);
+    const [b] = await query<any>(
+      'SELECT booking_number, payment_method, charge_status, stripe_charge_id, stripe_payment_date FROM bookings WHERE id = ?', [st.booking_id]);
     bookingNumber = b?.booking_number || null;
+    if (st.is_credit == null) credit = cardWasCharged(b);
   }
   return generateStornoPdf({
     storno_number: st.storno_number,
@@ -93,6 +105,7 @@ export async function renderStornoPdf(st: StornoRow): Promise<Buffer> {
     recipient: JSON.parse(st.recipient_json || '[]'),
     lines: JSON.parse(st.lines_json || '[]'),
     reason: st.reason,
+    credit,
     s: await fetchBankSettings(),
   });
 }
@@ -210,7 +223,7 @@ export async function stornoSingleInvoice(
   const storno = await createStorno({
     kind: 'single', booking_id: b.id, original_number: b.rechnung_number,
     original_date: b.rechnung_sent_at || null,
-    lang, lines, recipient, reason: opts.reason, created_by: opts.createdBy,
+    lang, lines, recipient, reason: opts.reason, is_credit: cardWasCharged(b), created_by: opts.createdBy,
   });
   console.log(`[storno] ${storno.storno_number} for ${b.rechnung_number} (booking ${b.booking_number}) by ${opts.createdBy || '?'}`);
 
@@ -284,7 +297,8 @@ export async function stornoCompanyInvoice(
   const storno = await createStorno({
     kind: 'sammel', company_invoice_id: inv.id, original_number: inv.invoice_number,
     original_date: inv.created_at || null,
-    lang, lines, recipient, reason: opts.reason, created_by: opts.createdBy,
+    // Sammelrechnungen are paid by bank transfer, never by card.
+    lang, lines, recipient, reason: opts.reason, is_credit: false, created_by: opts.createdBy,
   }, async (conn) => {
     await conn.execute(`UPDATE company_invoices SET status = 'storniert' WHERE id = ?`, [inv.id]);
   });
