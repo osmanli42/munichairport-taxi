@@ -550,7 +550,9 @@ export const marketingApi = {
 export interface AutopilotSettings {
   enabled: boolean; maxPercent: number; minKm: number; excludeStamm: boolean; excludeBusiness: boolean;
   ignorePgFloor: boolean; roundtripPercent: number; holdoutPct: number; weeklyBudget: number; minScore: number;
-  signalQuietDay: boolean; signalGap: boolean; signalBehavior: boolean; leerEnabled: boolean;
+  signalQuietDay: boolean; signalGap: boolean; gapDays: number; dwellSeconds: number;
+  targetEnabled: boolean; targetLow: number; targetHigh: number; targetLowPercent: number; targetHighPercent: number;
+  signalBehavior: boolean; leerEnabled: boolean;
   signalEarly: boolean; earlyDays: number; signalUsualQuiet: boolean; signalLong: boolean; busyHours: boolean;
   capacityEnabled: boolean; capacityVehicles: number; capacityByCars: boolean; capacityWindow: number; rideMin: number; rideMinWork: number; workFrom: number; workTo: number; priceNotice: boolean;
   zoneInside: boolean; zoneOutside: boolean; stammFrom: number; visitorScope: 'alle' | 'fern' | 'nah';
@@ -571,7 +573,7 @@ export interface SmartSimulationDay {
   slots: Array<{ minute: number; busy: number; risk: number; near: number; cars: SimState; window: SimState }>;
 }
 export interface AutopilotReport {
-  days: number; startedAt: string | null; offers: number; capacityBlocked: number; busyBlocked: number; noDiscountHours: Array<{ date: string; full: string[]; likely: string[] }>;
+  days: number; startedAt: string | null; offers: number; capacityBlocked: number; busyBlocked: number; targetBlocked: number; targetDays: Array<{ date: string; rides: number; percent: number | null }>; noDiscountHours: Array<{ date: string; full: string[]; likely: string[] }>;
   holdout: { n: number; booked: number }; offered: { n: number; booked: number }; noOffer: { n: number; booked: number };
   levels: Array<{ percent: number; n: number; booked: number }>;
   bookings: number; discount: number; revenue: number; weekSpent: number; globalIgnorePgFloor: boolean;

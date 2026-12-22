@@ -229,12 +229,14 @@ function ResultsContent() {
   const [zwischenstoppEnabled, setZwischenstoppEnabled] = useState(false);
   const [returnAddressEnabled, setReturnAddressEnabled] = useState(false);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [dwellSeconds, setDwellSeconds] = useState(30); // Smart Rabatt „Bekleme“ (Admin)
   useEffect(() => {
     fetch(`${API_URL}/settings`).then(r => r.json()).then(s => {
       if (s.stadtfahrt_enabled === '1') setStadtfahrtEnabled(true);
       if (s.anfahrt_price_per_km) setAnfahrtPricePerKm(parseFloat(s.anfahrt_price_per_km));
       if (s.zwischenstopp_enabled === '1') setZwischenstoppEnabled(true);
       if (s.return_address_enabled === '1') setReturnAddressEnabled(true);
+      if (Number(s.smart_dwell_seconds) > 0) setDwellSeconds(Number(s.smart_dwell_seconds));
 
       if (s.plz_surcharge_enabled === '1') {
         const plzMatch = pickup?.match(/\b(\d{5})\b/);
@@ -391,7 +393,6 @@ function ResultsContent() {
   useEffect(() => {
     if (!distanceKm || distanceKm <= 0) return;
     const refresh = () => setDiscountRefresh(n => n + 1);
-    const dwell = setTimeout(refresh, 47_000); // knapp nach DWELL_SECONDS (45 s) in rabattAutopilot.ts
     let hiddenAt = 0;
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') hiddenAt = Date.now();
@@ -415,11 +416,17 @@ function ResultsContent() {
     document.addEventListener('visibilitychange', onVisibility);
     document.documentElement.addEventListener('mouseleave', onLeave);
     return () => {
-      clearTimeout(dwell);
       document.removeEventListener('visibilitychange', onVisibility);
       document.documentElement.removeEventListener('mouseleave', onLeave);
     };
   }, [distanceKm, pickup, dropoff, date, time, tripType]);
+
+  // Knapp nach der Wartezeit am Server (dort zählt sie ab der ersten Preisabfrage)
+  useEffect(() => {
+    if (!distanceKm || distanceKm <= 0 || !settingsLoaded) return;
+    const dwell = setTimeout(() => setDiscountRefresh(n => n + 1), (dwellSeconds + 2) * 1000);
+    return () => clearTimeout(dwell);
+  }, [distanceKm, pickup, dropoff, date, time, tripType, settingsLoaded, dwellSeconds]);
 
   // Rückfahrt-Streckenpreis je Fahrzeug — eigene, schnelle Anfrage (price_only: ohne Rabatt-Vorschau),
   // parallel zur Rabatt-Vorschau, damit der Preis nicht auf diese warten muss

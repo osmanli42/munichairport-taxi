@@ -102,9 +102,9 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
   const confText = net?.confidence === 'reliable' ? 'güvenilir' : net?.confidence === 'uncertain' ? 'henüz kesin değil' : 'veri az';
 
   const signalToggles: Array<{ key: 'signalBehavior' | 'signalQuietDay' | 'signalGap' | 'signalEarly' | 'signalUsualQuiet' | 'signalLong' | 'leerEnabled'; title: string; desc: string }> = [
-    { key: 'signalBehavior', title: 'Müşteri hareketi', desc: 'Geri dönme, bekleme, çıkış, tekrar gelme' },
+    { key: 'signalBehavior', title: 'Müşteri hareketi', desc: `Geri dönme, ${form.dwellSeconds} sn bekleme, çıkış, tekrar gelme` },
     { key: 'signalQuietDay', title: 'Sakin gün', desc: 'Gün normalden az doluysa' },
-    { key: 'signalGap', title: 'Boş saat', desc: 'En fazla 3 gün sonrası, 10–22, ±2 saatte fahrt yok' },
+    { key: 'signalGap', title: 'Boş saat', desc: `${form.gapDays} güne kadar, 10–22, ±2 saatte fahrt yok${form.gapDays > 3 ? `. 4. günden sonra puanı düşük${form.targetEnabled ? '' : ', tek başına en fazla %5'}` : ''}` },
     { key: 'signalEarly', title: 'Erken rezervasyon', desc: `Fahrt ${form.earlyDays}+ gün sonra (uçak bileti gibi)` },
     { key: 'signalUsualQuiet', title: 'Genelde sakin saat', desc: '3 günden uzak tarihlerde: o gün ve saat son 8 haftada çoğunlukla boştu' },
     { key: 'signalLong', title: 'Uzun yol', desc: '100 km ve üstü (ör. Avusturya): puanı 0,35, eşik 0,35 ya da altındaysa tek başına yeter' },
@@ -122,7 +122,7 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
           <div className="min-w-0">
             <p className="font-bold text-gray-900">Smart Rabatt</p>
             <p className="text-sm text-gray-500 max-w-2xl">
-              Takvime ve müşterinin hareketlerine göre puan verir. Puan aşağıdaki eşiği geçerse %3–{form.maxPercent} indirim çıkar. Gösterilen indirim düşmez, sadece artabilir; araçlar dolarsa sayfa yenilenince kalkar.
+              Takvime ve müşterinin hareketlerine göre puan verir. Puan aşağıdaki eşiği geçerse {form.targetEnabled ? 'günlük hedefe göre' : `%3–${form.maxPercent}`} indirim çıkar. Gösterilen indirim düşmez, sadece artabilir; araçlar dolarsa sayfa yenilenince kalkar.
               {!on && <b className="text-gray-700"> Kapalıyken eski Sakin gün ve Boş saat kuralları kendi şalterleriyle çalışır.</b>}
             </p>
           </div>
@@ -164,7 +164,7 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
         <div className="flex justify-between text-xs text-gray-500">
           <span>Gevşek: çok kişi</span><span>Orta</span><span>Katı: az kişi</span>
         </div>
-        <p className="text-sm text-gray-700">{zone.text}</p>
+        <p className="text-sm text-gray-700">{form.targetEnabled ? zone.text.replace(', yüzdeler düşük kalır', '').replace(', yüzdeler yüksek olur', '') : zone.text}</p>
         <p className="text-sm text-gray-500">
           {share != null
             ? <>Bu eşikte son {rep?.days} günde ziyaretçilerin <b className="text-gray-900">%{share}</b>'i indirim hakkı kazanırdı.</>
@@ -175,6 +175,44 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-white bg-primary-600 hover:bg-primary-700 px-4 py-2 rounded-lg disabled:opacity-50"><Check size={15} /> Kaydet</button>
           {msg && <span className="text-sm text-green-700">{msg}</span>}
         </div>
+      </div>
+
+      {/* Günlük hedef */}
+      <div className="border-t border-gray-100 px-5 py-4 space-y-3">
+        <label className="flex items-start gap-2.5 cursor-pointer">
+          <input type="checkbox" className="mt-1" checked={form.targetEnabled} onChange={e => setForm({ ...form, targetEnabled: e.target.checked })} />
+          <span><span className="block text-sm font-bold text-gray-900">Günlük hedef</span>
+            <span className="block text-xs text-gray-500">Kimin indirim göreceğini puan seçer, yüzdeyi o günkü fahrt sayısı belirler. {form.targetEnabled ? 'Araçların dolu olduğu saatlere yine indirim çıkmaz.' : `Kapalı: yüzde puana göre %3–${form.maxPercent} (eski sistem).`}</span></span>
+        </label>
+        {form.targetEnabled && (<>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div><label className={label}>Bu sayıdan az fahrt varsa</label>
+              <input type="number" min={1} max={100} className={input} value={form.targetLow} onChange={e => setForm({ ...form, targetLow: Number(e.target.value) })} /></div>
+            <div><label className={label}>indirim %</label>
+              <input type="number" min={0} max={form.maxPercent} className={input} value={form.targetLowPercent} onChange={e => setForm({ ...form, targetLowPercent: Number(e.target.value) })} /></div>
+            <div><label className={label}>Sonra bu sayıya kadar</label>
+              <input type="number" min={form.targetLow} max={100} className={input} value={form.targetHigh} onChange={e => setForm({ ...form, targetHigh: Number(e.target.value) })} /></div>
+            <div><label className={label}>indirim %</label>
+              <input type="number" min={0} max={form.maxPercent} className={input} value={form.targetHighPercent} onChange={e => setForm({ ...form, targetHighPercent: Number(e.target.value) })} /></div>
+          </div>
+          <p className="text-sm text-gray-700">0–{form.targetLow - 1} fahrt: <b>%{form.targetLowPercent}</b>{form.targetHigh > form.targetLow && <> · {form.targetLow}–{form.targetHigh - 1} fahrt: <b>%{form.targetHighPercent}</b></>} · {form.targetHigh} ve üstü: <b>indirim yok</b></p>
+        </>)}
+        {rep && rep.targetDays.length > 0 && (
+          <div>
+            <p className="text-xs text-gray-500 mb-1.5">Google Takvimdeki fahrtlar ve henüz yazılmamış yeni siparişler; ❌ olanlar sayılmaz</p>
+            <div className="grid grid-cols-4 md:grid-cols-8 gap-2">
+              {rep.targetDays.map((d, i) => (
+                <div key={d.date} className="rounded-xl border border-gray-200 px-2 py-2 text-center">
+                  <p className="text-xs text-gray-500">{i === 0 ? 'Bugün' : `${d.date.slice(8, 10)}.${d.date.slice(5, 7)}.`}</p>
+                  <p className="text-lg font-bold text-gray-900 tabular-nums leading-tight">{d.rides}{s.targetEnabled && <span className="text-xs font-normal text-gray-400">/{s.targetHigh}</span>}</p>
+                  {d.percent != null && <p className={cn('text-xs font-semibold', d.percent > 0 ? 'text-emerald-700' : 'text-gray-500')}>{d.percent > 0 ? `%${d.percent}` : 'yok'}</p>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        <button onClick={() => save({})} disabled={busy || !dirty || audienceInvalid}
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-white bg-primary-600 hover:bg-primary-700 px-4 py-2 rounded-lg disabled:opacity-50"><Check size={15} /> Kaydet</button>
       </div>
 
       {/* Sonuç özeti */}
@@ -197,7 +235,7 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
             <Box title="Verilen indirim" value={eur(rep.discount)} sub={`${rep.bookings} rezervasyon · bu hafta ${eur(rep.weekSpent)}${s.weeklyBudget ? ` / ${eur(s.weeklyBudget)}` : ''}`} />
           </div>
           <p className="text-xs text-gray-500">
-            Sadece yeni sistemin kararları sayılır. İndirim gösterilmeyen {rep.noOffer.n} kişi · araçlar dolu {rep.capacityBlocked} karar · muhtemelen dolacak {rep.busyBlocked} karar.
+            Sadece yeni sistemin kararları sayılır. İndirim gösterilmeyen {rep.noOffer.n} kişi · araçlar dolu {rep.capacityBlocked} karar · muhtemelen dolacak {rep.busyBlocked} karar{rep.targetBlocked > 0 && <> · günün hedefi dolu {rep.targetBlocked} karar</>}.
             {rep.offered.n + rep.noOffer.n > 0 && <> Kararların %{Math.round((rep.offered.n / (rep.offered.n + rep.noOffer.n)) * 100)}'inde indirim çıktı.</>}
           </p>
         </div>
@@ -292,10 +330,20 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
             </label>
           ))}
         </div>
+        <div className="flex flex-wrap gap-3">
+        {form.signalBehavior && (
+          <div className="w-full max-w-xs"><label className={label}>Bekleme: kaç saniye sonra puan alsın (eskisi 45)</label>
+            <input type="number" min={15} max={120} className={input} value={form.dwellSeconds} onChange={e => setForm({ ...form, dwellSeconds: Number(e.target.value) })} /></div>
+        )}
+        {form.signalGap && (
+          <div className="w-full max-w-xs"><label className={label}>Boş saat: kaç gün sonrasına kadar (3 = eski hali)</label>
+            <input type="number" min={3} max={14} className={input} value={form.gapDays} onChange={e => setForm({ ...form, gapDays: Number(e.target.value) })} /></div>
+        )}
         {form.signalEarly && (
-          <div className="max-w-xs"><label className={label}>Erken rezervasyon: kaç gün ve sonrası</label>
+          <div className="w-full max-w-xs"><label className={label}>Erken rezervasyon: kaç gün ve sonrası</label>
             <input type="number" min={7} max={365} className={input} value={form.earlyDays} onChange={e => setForm({ ...form, earlyDays: Number(e.target.value) })} /></div>
         )}
+        </div>
         <button onClick={() => save({})} disabled={busy || !dirty || audienceInvalid}
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-white bg-primary-600 hover:bg-primary-700 px-4 py-2 rounded-lg disabled:opacity-50"><Check size={15} /> Kaydet</button>
       </div>
@@ -387,7 +435,7 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
                       <td className="py-1.5 pr-2 text-right tabular-nums">{r.km ?? '—'}</td>
                       <td className="py-1.5 pr-2 text-right tabular-nums">{r.score != null ? dec2(r.score) : '—'}</td>
                       <td className="py-1.5 pr-2 whitespace-nowrap font-semibold text-gray-900">
-                        {r.blocked === 'capacity' ? 'Araçlar dolu' : r.blocked === 'busy' ? 'Dolacak' : r.holdout ? 'Kontrol' : r.percent > 0 ? `%${r.percent}` : 'Yok'}
+                        {r.blocked === 'capacity' ? 'Araçlar dolu' : r.blocked === 'busy' ? 'Dolacak' : r.blocked === 'target' ? 'Hedef doldu' : r.holdout ? 'Kontrol' : r.percent > 0 ? `%${r.percent}` : 'Yok'}
                         {r.booking && <span className="block text-xs font-normal text-emerald-700">{r.booking}</span>}
                       </td>
                       <td className="py-1.5 text-xs text-gray-500">{r.signals.map(k => SMART_SIGNAL_LABELS[k] || k).join(', ') || '—'}</td>
@@ -424,7 +472,7 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
             </div>
           )}
           <div className="rounded-xl border border-gray-100 p-3">
-            <p className="text-xs font-semibold text-gray-500 mb-2">Yüzdeye göre (algoritma iyi olanı daha sık seçer)</p>
+            <p className="text-xs font-semibold text-gray-500 mb-2">Yüzdeye göre{s.targetEnabled ? '' : ' (algoritma iyi olanı daha sık seçer)'}</p>
             {rep.levels.map(l => (
               <div key={l.percent} className="flex items-center gap-2 text-sm py-0.5">
                 <span className="w-10 font-bold text-gray-900">%{l.percent}</span>

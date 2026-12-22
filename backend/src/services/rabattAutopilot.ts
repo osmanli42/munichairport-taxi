@@ -18,7 +18,7 @@
 import { query, run } from '../db';
 import { bucket } from '../utils/experiments';
 import { berlinDateSql } from '../utils/berlinTime';
-import { demandSettings, directionOf, getDayPace, occupancyAt, occupancyFor, OccupancySim, ridesNear, simulatedRides } from './demandPace';
+import { demandSettings, directionOf, getDayPace, occupancyAt, occupancyFor, OccupancySim, ridesNear, ridesOnDay, simulatedRides } from './demandPace';
 import { scoreLiveSessions } from './conversionModel';
 
 export const AUTOPILOT_LEVELS = [3, 5, 7] as const;
@@ -36,13 +36,17 @@ export interface AutopilotContext {
 
 export interface AutopilotOffer { percent: number; holdout: boolean; offerId: number | null }
 
-interface Settings { holdoutPct: number; weeklyBudget: number | null; minScore: number; signalQuietDay: boolean; signalGap: boolean; signalBehavior: boolean; signalEarly: boolean; earlyDays: number; signalUsualQuiet: boolean; signalLong: boolean; busyHours: boolean; source: string; direction: string }
+interface Settings { holdoutPct: number; weeklyBudget: number | null; minScore: number; signalQuietDay: boolean; signalGap: boolean; gapDays: number; signalBehavior: boolean; signalEarly: boolean; earlyDays: number; signalUsualQuiet: boolean; signalLong: boolean; busyHours: boolean; source: string; direction: string; dwellSeconds: number; target: DayTarget | null }
+
+/** Tagesziel: unter `low` Fahrten am Fahrttag lowPercent, bis `high` highPercent, danach kein Rabatt. */
+export interface DayTarget { low: number; high: number; lowPercent: number; highPercent: number }
+export const targetPercent = (t: DayTarget, rides: number): number => (rides < t.low ? t.lowPercent : rides < t.high ? t.highPercent : 0);
 
 let settingsCache: { at: number; s: Settings } | null = null;
 async function settings(): Promise<Settings> {
   if (settingsCache && Date.now() - settingsCache.at < 30_000) return settingsCache.s;
   const rows = await query<{ setting_key: string; setting_value: string }>(
-    `SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('autopilot_holdout_pct', 'autopilot_weekly_budget', 'autopilot_min_score', 'smart_signal_quiet_day', 'smart_signal_gap', 'smart_signal_behavior', 'smart_signal_early', 'smart_early_days', 'smart_signal_usual_quiet', 'smart_signal_long', 'smart_busy_hours', 'smart_source', 'smart_direction')`);
+    `SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('autopilot_holdout_pct', 'autopilot_weekly_budget', 'autopilot_min_score', 'smart_signal_quiet_day', 'smart_signal_gap', 'smart_gap_days', 'smart_signal_behavior', 'smart_signal_early', 'smart_early_days', 'smart_signal_usual_quiet', 'smart_signal_long', 'smart_busy_hours', 'smart_source', 'smart_direction', 'smart_dwell_seconds', 'smart_target_enabled', 'smart_target_low', 'smart_target_high', 'smart_target_low_pct', 'smart_target_high_pct')`);
   const v = (k: string) => rows.find(r => r.setting_key === k)?.setting_value;
   const num = (x: string | undefined, d: number) => (x != null && x !== '' && Number.isFinite(Number(x)) ? Number(x) : d);
   const budget = v('autopilot_weekly_budget');
@@ -52,6 +56,7 @@ async function settings(): Promise<Settings> {
     minScore: Math.min(0.9, Math.max(0, num(v('autopilot_min_score'), 0.45))),
     signalQuietDay: v('smart_signal_quiet_day') !== '0',
     signalGap: v('smart_signal_gap') !== '0',
+    gapDays: Math.min(GAP_DAYS_LIMIT, Math.max(GAP_MAX_DAYS, num(v('smart_gap_days'), 7))),
     signalBehavior: v('smart_signal_behavior') !== '0',
     signalEarly: v('smart_signal_early') !== '0',
     earlyDays: Math.min(365, Math.max(7, num(v('smart_early_days'), 30))),
@@ -60,11 +65,26 @@ async function settings(): Promise<Settings> {
     busyHours: v('smart_busy_hours') !== '0',
     source: v('smart_source') || 'all',
     direction: v('smart_direction') || 'all',
+    dwellSeconds: Math.min(120, Math.max(15, num(v('smart_dwell_seconds'), DWELL_DEFAULT))),
+    target: v('smart_target_enabled') === '1' ? {
+      low: num(v('smart_target_low'), 10), high: num(v('smart_target_high'), 15),
+      lowPercent: num(v('smart_target_low_pct'), 5), highPercent: num(v('smart_target_high_pct'), 3),
+    } : null,
   };
   settingsCache = { at: Date.now(), s };
   return s;
 }
 export function invalidateAutopilotSettings(): void { settingsCache = null; }
+
+/** Admin-Zähler „Günlük hedef“: Fahrten und Rabattstufe der nächsten Tage. */
+export async function targetDays(n: number): Promise<Array<{ date: string; rides: number; percent: number | null }>> {
+  const { target } = await settings();
+  return Promise.all(Array.from({ length: n }, async (_, i) => {
+    const date = berlinDateSql(i);
+    const rides = await ridesOnDay(date);
+    return { date, rides, percent: target ? targetPercent(target, rides) : null };
+  }));
+}
 
 /** Strecke wiedererkennen: Adresse normalisiert (Karten, /buchen und Buchung senden dieselbe). */
 export function routeKey(ctx: Pick<AutopilotContext, 'pickup' | 'dropoff' | 'tripDate'>): string {
@@ -133,6 +153,12 @@ const clamp = (x: number, max = 1) => Math.max(0, Math.min(max, x));
 // Stufen-Obergrenze: je weiter über der Schwelle, desto höher darf der Rabatt sein.
 export function levelCap(margin: number): number { return margin < 0.1 ? 3 : margin < 0.25 ? 5 : 7; }
 
+/** Obergrenze für diese Bewertung; was erst die freie Stunde ab Tag 4 bringt, endet bei GAP_FAR_CAP. */
+export function needCap(need: Pick<NeedResult, 'score' | 'baseScore'>, minScore: number): number {
+  const base = need.baseScore >= minScore ? levelCap(need.baseScore - minScore) : 0;
+  return need.score >= minScore ? Math.max(base, need.score > need.baseScore ? Math.min(GAP_FAR_CAP, levelCap(need.score - minScore)) : 0) : 0;
+}
+
 // Signale und ihr Gewicht. Gemessen am 03.11.2026 (30 Tage, 1.848 Sitzungen mit Preisansicht):
 // - Formfehler sagen nichts über den Preis aus und zählen deshalb nicht.
 // - Zurück vom Formular zum Preis: 43 % buchen trotzdem, daher schwächer als ein Abbruch.
@@ -140,8 +166,13 @@ export function levelCap(margin: number): number { return margin < 0.1 ? 3 : mar
 const BEHAVIOR_WEIGHTS: Record<string, number> = {
   draft: 0.25, back_from_form: 0.15, exit: 0.2, returning: 0.15, search_changes: 0.15, dwell: 0.15, tab_away: 0.1,
 };
-export const DWELL_SECONDS = 45;
+const DWELL_DEFAULT = 30; // Admin „Bekleme“; bis 22.12.2026 fest 45 s
 const GAP_MAX_DAYS = 3;
+// Freie Stunde ab Tag 4 bis zur Admin-Einstellung „Boş saat: kaç gün“ (3 = aus): schwächer, weil sich
+// der Tag noch füllen kann, und für sich allein höchstens 5 %.
+export const GAP_DAYS_LIMIT = 14;
+const GAP_FAR_WEIGHT = 0.25;
+const GAP_FAR_CAP = 5;
 const EARLY_WEIGHT = 0.25;
 const USUAL_QUIET_WEIGHT = 0.25;
 const USUAL_WEEKS = 8;
@@ -175,7 +206,8 @@ const GAP_TO_MIN = 22 * 60;
 // Zeilen mit anderer Bewertung sind nicht vergleichbar: neue Fassung = neue Nummer, Auswertung beginnt neu
 export const SMART_ENGINE = 3;
 
-export interface NeedResult { score: number; signals: string[]; reasons: string[]; block: boolean }
+/** baseScore = Wert ohne die freie Stunde ab Tag 4 (deren Rabatt ist gedeckelt). */
+export interface NeedResult { score: number; baseScore: number; signals: string[]; reasons: string[]; block: boolean }
 
 /**
  * Bedarfswert 0..1. offerAgeSec = Alter der bestehenden Entscheidung für diese Strecke
@@ -187,6 +219,7 @@ export async function needScore(ctx: AutopilotContext, s: Settings, offerAgeSec:
 
   // Kalender (höchstens 0,40)
   let demand = 0;
+  let baseDemand = 0;
   if (ctx.tripDate) {
     const { horizonDays } = await demandSettings();
     if (s.signalQuietDay && ctx.tripDate >= berlinDateSql(0) && ctx.tripDate <= berlinDateSql(horizonDays)) {
@@ -210,6 +243,13 @@ export async function needScore(ctx: AutopilotContext, s: Settings, offerAgeSec:
       far += USUAL_QUIET_WEIGHT; signals.push('usual_quiet'); reasons.push('Stunde sonst ruhig');
     }
     demand = Math.min(0.4, Math.max(demand, far));
+    baseDemand = demand;
+    // Nur wenn kein anderes Kalendersignal schon genauso viel zählt
+    if (s.signalGap && demand < GAP_FAR_WEIGHT && lead > GAP_MAX_DAYS && lead <= s.gapDays
+        && ctx.tripMinutes != null && ctx.tripMinutes >= GAP_FROM_MIN && ctx.tripMinutes <= GAP_TO_MIN
+        && await ridesNear(ctx.tripDate, ctx.tripMinutes, 120).catch(() => 99) === 0) {
+      demand = GAP_FAR_WEIGHT; signals.push('gap_far'); reasons.push(`freie Stunde in ${lead} Tagen`);
+    }
   }
 
   // Verhalten (höchstens 0,45)
@@ -248,7 +288,7 @@ export async function needScore(ctx: AutopilotContext, s: Settings, offerAgeSec:
       // Telefon/WhatsApp geklickt: der Kunde ist schon im Gespräch (Buchungsquote dort 33 %)
       if (has('call_click')) block = true;
     }
-    if (offerAgeSec != null && offerAgeSec >= DWELL_SECONDS) hit.push('dwell');
+    if (offerAgeSec != null && offerAgeSec >= s.dwellSeconds) hit.push('dwell');
     for (const k of hit) { behavior += BEHAVIOR_WEIGHTS[k] || 0; signals.push(k); }
     behavior = clamp(behavior, 0.45);
   }
@@ -259,8 +299,8 @@ export async function needScore(ctx: AutopilotContext, s: Settings, offerAgeSec:
   if (ctx.km >= 40) reasons.push(`${Math.round(ctx.km)} km`);
 
   if (block) reasons.push('Telefon/WhatsApp');
-  const score = clamp(demand + behavior + value);
-  return { score: Math.round(score * 1000) / 1000, signals, reasons, block };
+  const total = (d: number) => Math.round(clamp(d + behavior + value) * 1000) / 1000;
+  return { score: total(demand), baseScore: total(baseDemand), signals, reasons, block };
 }
 
 const isAirportAddress = (a: string | null) => /flughafen|airport|terminal|\bMUC\b/i.test(a || '');
@@ -324,9 +364,22 @@ export async function autopilotOffer(ctx: AutopilotContext, ruleId: number): Pro
 
     let percent = had;
     let cap = hadCap;
+    let goalReached = false;
     const reasons = [...need.reasons];
-    if (!need.block && need.score >= s.minScore) {
-      cap = Math.max(hadCap, Math.min(levelCap(need.score - s.minScore), ctx.maxPercent));
+    if (!need.block && need.score >= s.minScore && s.target && ctx.tripDate) {
+      // Tagesziel: der Wert entscheidet, wer Rabatt sieht — die Zahl der Fahrten am Fahrttag, wie viel.
+      // Zählung nicht möglich → vorsichtig die kleinere Stufe.
+      const rides = await ridesOnDay(ctx.tripDate).catch((e) => { console.error('day target count failed:', e?.message || e); return null; });
+      const pct = Math.min(rides == null ? s.target.highPercent : targetPercent(s.target, rides), ctx.maxPercent);
+      if (rides != null) reasons.push(`${rides} Fahrten am Tag`);
+      goalReached = pct <= 0 && had === 0;
+      cap = Math.max(hadCap, pct);
+      if (!holdout && pct > had) {
+        if (s.weeklyBudget != null && await weekSpent(ruleId) >= s.weeklyBudget) { reasons.push('Wochenbudget erreicht'); cap = hadCap; }
+        else percent = pct;
+      }
+    } else if (!need.block && need.score >= s.minScore) {
+      cap = Math.max(hadCap, Math.min(needCap(need, s.minScore), ctx.maxPercent));
       // Nur neu auslosen, wenn eine höhere Stufe erreichbar wurde — sonst stiege der Rabatt mit jedem Neuladen
       if (!holdout && cap > hadCap) {
         if (s.weeklyBudget != null && await weekSpent(ruleId) >= s.weeklyBudget) { reasons.push('Wochenbudget erreicht'); cap = hadCap; }
@@ -334,23 +387,24 @@ export async function autopilotOffer(ctx: AutopilotContext, ruleId: number): Pro
       }
     }
     if (holdout) reasons.unshift('Kontrollgruppe');
+    const blocked = goalReached ? 'target' : null;
 
     if (!row) {
       const r = await run(
-        `INSERT INTO autopilot_offers (visitor_id, session_id, route_key, trip_date, km, percent, holdout, score, p_model, reasons, signals, level_cap, engine, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW() + INTERVAL 24 HOUR)`,
+        `INSERT INTO autopilot_offers (visitor_id, session_id, route_key, trip_date, km, percent, holdout, score, p_model, reasons, signals, level_cap, engine, blocked, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW() + INTERVAL 24 HOUR)`,
         [ctx.visitorId, ctx.sessionId, key, ctx.tripDate, ctx.km, percent, holdout ? 1 : 0, need.score, await modelP(ctx.sessionId),
-          reasons.join(', ').slice(0, 255), need.signals.join(',').slice(0, 255), cap, SMART_ENGINE]);
+          reasons.join(', ').slice(0, 255), need.signals.join(',').slice(0, 255), cap, SMART_ENGINE, blocked]);
       return { percent, holdout, offerId: r.insertId };
     }
     // Bestehende Entscheidung nur aktualisieren, wenn sich etwas geändert hat. Signale werden
     // gesammelt: eines, das einmal da war, bleibt für die Auswertung sichtbar.
     const merged = [...new Set([...String(row.signals || '').split(',').filter(Boolean), ...need.signals])].join(',');
     const bestScore = Math.max(Number(row.score) || 0, need.score);
-    if (percent !== had || cap !== hadCap || merged !== (row.signals || '') || bestScore !== Number(row.score) || row.blocked) {
+    if (percent !== had || cap !== hadCap || merged !== (row.signals || '') || bestScore !== Number(row.score) || (row.blocked || null) !== blocked) {
       await run(
-        `UPDATE autopilot_offers SET percent = ?, score = ?, reasons = ?, signals = ?, level_cap = ?, engine = ?, blocked = NULL WHERE id = ?`,
-        [percent, bestScore, reasons.join(', ').slice(0, 255), merged.slice(0, 255), cap, SMART_ENGINE, row.id]);
+        `UPDATE autopilot_offers SET percent = ?, score = ?, reasons = ?, signals = ?, level_cap = ?, engine = ?, blocked = ? WHERE id = ?`,
+        [percent, bestScore, reasons.join(', ').slice(0, 255), merged.slice(0, 255), cap, SMART_ENGINE, blocked, row.id]);
     }
     return { percent, holdout, offerId: row.id };
   })();

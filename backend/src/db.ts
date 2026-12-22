@@ -1730,6 +1730,13 @@ export async function initializeDatabase(): Promise<void> {
       // Smart Rabatt: welche Signale zählen; Hinweis „automatisiert personalisierter Preis“ (EGBGB Art. 246a).
       ['smart_signal_quiet_day', '1'],
       ['smart_signal_gap', '1'],
+      ['smart_gap_days', '7'],
+      ['smart_dwell_seconds', '30'],
+      ['smart_target_enabled', '1'],
+      ['smart_target_low', '10'],
+      ['smart_target_high', '15'],
+      ['smart_target_low_pct', '5'],
+      ['smart_target_high_pct', '3'],
       ['smart_signal_behavior', '1'],
       // Weit voraus: Frühbucher (ab N Tagen) und „Stunde sonst ruhig“ (Vergangenheit statt leerem Plan)
       ['smart_signal_early', '1'],

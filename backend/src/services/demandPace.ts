@@ -14,6 +14,7 @@ import crypto from 'crypto';
 import { query } from '../db';
 import { berlinDateSql, berlinNowSql } from '../utils/berlinTime';
 import { AIRPORT_RE } from './calendarInvoice';
+import { RE_CAL_CANCELLED } from './calendarRides';
 import { DriveTimes, driveTimes } from './driveTimes';
 import { PARTNER } from './dispoPlan';
 import { assignCars, carsBusyDuring, Job } from './fleetPlan';
@@ -71,6 +72,7 @@ export function invalidateDemandCache(): void {
   settingsCache = null;
   paceCache.clear();
   gapCache.clear();
+  countCache.clear();
   historyCache = null;
 }
 
@@ -125,6 +127,34 @@ async function legsOn(dates: string[]): Promise<Leg[]> {
       info: { key: `c${crypto.createHash('sha1').update(c.uid).digest('hex').slice(0, 24)}:${rideTime.slice(0, 10)}`, from: c.pickup_address || c.location, to: c.dropoff_address, ref: null } });
   }
   return legs;
+}
+
+// ---- Tagesziel -------------------------------------------------------------------------------
+const COUNT_CACHE_MS = 60_000;
+const countCache = new Map<string, { n: number; at: number }>();
+
+/**
+ * Fahrten eines Tages, wie sie im Google Kalender stehen: Hin- und Rückfahrt einzeln, abgegebene
+ * inklusive. Neue Web-Buchungen zählen sofort, auch wenn sie noch nicht eingetragen sind; im Kalender
+ * mit ❌ markierte zählen nicht, auch wenn die Buchung im Admin noch offen ist.
+ */
+export async function ridesOnDay(date: string): Promise<number> {
+  const hit = countCache.get(date);
+  if (hit && Date.now() - hit.at < COUNT_CACHE_MS) return hit.n;
+  const [legs, copies] = await Promise.all([legsOn([date]),
+    query<{ booking_id: number; summary: string | null; location: string | null }>(
+      `SELECT booking_id, summary, location FROM calendar_rides WHERE booking_id IS NOT NULL AND LEFT(ride_time, 10) = ?`, [date])]);
+  const perBooking = new Map<string, number>();
+  for (const l of legs) { const b = /^b(\d+):/.exec(l.info.key)?.[1]; if (b) perBooking.set(b, (perBooking.get(b) || 0) + 1); }
+  let n = legs.length;
+  for (const [id, count] of perBooking) {
+    const own = copies.filter(c => String(c.booking_id) === id);
+    const cancelled = own.filter(c => RE_CAL_CANCELLED.test(`${c.summary || ''}\n${c.location || ''}`)).length;
+    // Verschobene Fahrt (alter Eintrag ❌, neuer daneben) bleibt gezählt
+    n -= Math.min(cancelled, Math.max(0, count - (own.length - cancelled)));
+  }
+  countCache.set(date, { n, at: Date.now() });
+  return n;
 }
 
 function median(xs: number[]): number {

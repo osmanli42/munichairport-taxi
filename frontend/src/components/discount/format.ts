@@ -29,14 +29,15 @@ export function personalizedPriceNotice(locale: string): string {
 export interface SmartDecision { percent: number; holdout: boolean; blocked: string | null; signals: string[]; score: number | null }
 
 export const SMART_SIGNAL_LABELS: Record<string, string> = {
-  quiet_day: 'sakin gün', gap: 'boş saat', early: 'erken rezervasyon', usual_quiet: 'genelde sakin saat', long_trip: 'uzun yol', draft: 'yarım form', back_from_form: 'formdan döndü', exit: 'çıkış hareketi',
-  returning: 'tekrar geldi', search_changes: 'tarih/saat değiştirdi', dwell: '45+ sn bekledi', tab_away: 'sekmeden döndü',
+  quiet_day: 'sakin gün', gap: 'boş saat', gap_far: 'boş saat (4+ gün sonra)', early: 'erken rezervasyon', usual_quiet: 'genelde sakin saat', long_trip: 'uzun yol', draft: 'yarım form', back_from_form: 'formdan döndü', exit: 'çıkış hareketi',
+  returning: 'tekrar geldi', search_changes: 'tarih/saat değiştirdi', dwell: 'uzun bekledi', tab_away: 'sekmeden döndü',
 };
 
 export function smartLine(d: SmartDecision): string {
   const why = d.signals.map(k => SMART_SIGNAL_LABELS[k] || k).join(', ');
   if (d.blocked === 'capacity') return 'Smart: indirim yok — araçlar dolu';
   if (d.blocked === 'busy') return 'Smart: indirim yok — araçlar muhtemelen dolacak';
+  if (d.blocked === 'target') return 'Smart: indirim yok — günün hedefi doldu';
   if (d.holdout) return 'Smart: kontrol grubu — indirim gösterilmez';
   if (d.percent > 0) return `Smart: %${d.percent}${why ? ` — ${why}` : ''}`;
   return `Smart: indirim yok${why ? ` — sinyal yetmedi (${why})` : ' — sinyal yok'}`;

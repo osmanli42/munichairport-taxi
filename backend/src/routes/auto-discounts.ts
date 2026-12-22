@@ -7,7 +7,7 @@ import { demandSettings, getDayPace, invalidateDemandCache, rideMinutesOn, rides
 import { loadCostSettings } from '../services/netEarnings';
 import { vacanciesAround, DEFAULT_LEER_END_KM, parsePlzList } from '../services/leerfahrt';
 import { searchStats } from '../services/searchDemand';
-import { invalidateAutopilotSettings, simulateDay, SMART_ENGINE } from '../services/rabattAutopilot';
+import { GAP_DAYS_LIMIT, invalidateAutopilotSettings, simulateDay, SMART_ENGINE, targetDays } from '../services/rabattAutopilot';
 import { berlinDateSql, berlinNowSql } from '../utils/berlinTime';
 
 const router = Router();
@@ -461,6 +461,13 @@ router.get('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
         minScore,
         signalQuietDay: (await apSetting('smart_signal_quiet_day', '1')) !== '0',
         signalGap: (await apSetting('smart_signal_gap', '1')) !== '0',
+        gapDays: Number(await apSetting('smart_gap_days', '7')) || 7,
+        dwellSeconds: Number(await apSetting('smart_dwell_seconds', '30')) || 30,
+        targetEnabled: (await apSetting('smart_target_enabled', '0')) === '1',
+        targetLow: Number(await apSetting('smart_target_low', '10')),
+        targetHigh: Number(await apSetting('smart_target_high', '15')),
+        targetLowPercent: Number(await apSetting('smart_target_low_pct', '5')),
+        targetHighPercent: Number(await apSetting('smart_target_high_pct', '3')),
         signalBehavior: (await apSetting('smart_signal_behavior', '1')) !== '0',
         signalEarly: (await apSetting('smart_signal_early', '1')) !== '0',
         earlyDays: Number(await apSetting('smart_early_days', '30')) || 30,
@@ -495,9 +502,11 @@ router.get('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
         offers: decided.length,
         capacityBlocked: offers.filter(o => o.blocked === 'capacity' && Number(o.booked) !== 1).length,
         busyBlocked: offers.filter(o => o.blocked === 'busy' && Number(o.booked) !== 1).length,
+        targetBlocked: offers.filter(o => o.blocked === 'target' && Number(o.booked) !== 1).length,
+        targetDays: await targetDays(8).catch(() => []),
         noDiscountHours: await Promise.all([0, 1, 2].map(n => occupancyRanges(berlinDateSql(n)))).catch(() => []),
         holdout, offered, noOffer,
-        levels: [3, 5, 7].map(l => ({ percent: l, ...grp(o => Number(o.holdout) === 0 && Number(o.percent) === l) })),
+        levels: [...new Set([3, 5, 7, ...offers.map(o => Number(o.percent)).filter(p => p > 0)])].sort((a, b) => a - b).map(l => ({ percent: l, ...grp(o => Number(o.holdout) === 0 && Number(o.percent) === l) })),
         bookings: Number(money?.n) || 0, discount: Number(money?.discount) || 0, revenue: Number(money?.revenue) || 0,
         weekSpent: Number(week?.s) || 0,
         scoreHist,
@@ -564,6 +573,12 @@ router.put('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
     // 'nah' und 'alle' halten den Pflichttarif-Boden nicht ein, 'fern' und NULL schon (siehe ruleIgnoresPgFloor)
     const bypass = scope !== 'alle' ? scope : b.ignorePgFloor === false ? null : 'alle';
     const stammFrom = Math.round(num(b.stammFrom, 1, 50, 2));
+    const target = b.targetEnabled == null ? null : [b.targetLow, b.targetHigh, b.targetLowPercent, b.targetHighPercent].map(v => (v === '' || v == null ? NaN : Math.round(Number(v))));
+    if (target) {
+      const [low, high, lowPct, highPct] = target;
+      if (!(low >= 1 && high >= low && high <= 100)) { res.status(400).json({ error: 'Günlük hedef: ikinci sayı birinciden küçük olamaz (1–100)' }); return; }
+      if (!(lowPct >= 0 && highPct >= 0 && lowPct <= maxPercent && highPct <= maxPercent)) { res.status(400).json({ error: `Günlük hedef: yüzdeler 0 ile ${maxPercent} arasında olmalı („En fazla indirim %")` }); return; }
+    }
     await run(
       `UPDATE auto_discounts SET active = ?, discount_value = ?, min_km = ?, max_km = ?, booking_index_max = ?, exclude_business = ?, ip_bypass_mode = ?, roundtrip_value = ?,
               zone_scope = ?, vehicle_types = ?, weekday_mask = ?, trip_time_from = ?, trip_time_to = ?, max_days_ahead = ?, trip_date_max_uses = ?, allow_fixed_routes = ? WHERE id = ?`,
@@ -581,6 +596,13 @@ router.put('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
     if (b.minScore != null) await upsert('autopilot_min_score', String(num(b.minScore, 0.2, 0.8, 0.45)));
     await flag('smart_signal_quiet_day', b.signalQuietDay);
     await flag('smart_signal_gap', b.signalGap);
+    if (target) {
+      await flag('smart_target_enabled', b.targetEnabled);
+      const keys = ['smart_target_low', 'smart_target_high', 'smart_target_low_pct', 'smart_target_high_pct'];
+      for (let i = 0; i < keys.length; i++) await upsert(keys[i], String(target[i]));
+    }
+    if (b.dwellSeconds != null) await upsert('smart_dwell_seconds', String(Math.round(num(b.dwellSeconds, 15, 120, 30))));
+    if (b.gapDays != null) await upsert('smart_gap_days', String(Math.round(num(b.gapDays, 3, GAP_DAYS_LIMIT, 7))));
     await flag('smart_signal_behavior', b.signalBehavior);
     await flag('smart_signal_early', b.signalEarly);
     await flag('smart_signal_usual_quiet', b.signalUsualQuiet);
