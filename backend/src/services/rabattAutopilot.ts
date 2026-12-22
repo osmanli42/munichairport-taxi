@@ -436,7 +436,7 @@ type SimState = 'free' | 'likely' | 'full';
 
 /** Admin-Simulation: ein Tag im 15-Minuten-Raster, neue und alte Zählung nebeneinander. Speichert nichts. */
 export async function simulateDay(date: string, km: number | null, sim: OccupancySim) {
-  const [s, d, rides] = await Promise.all([settings(), demandSettings(), simulatedRides(date, sim)]);
+  const [s, d, rides, onDay] = await Promise.all([settings(), demandSettings(), simulatedRides(date, sim), ridesOnDay(date)]);
   const early = isEarlyBooking(s, date);
   const vehicles = sim.override.capacityVehicles ?? d.capacityVehicles;
   const minutes = Array.from({ length: 96 }, (_, i) => i * 15);
@@ -447,7 +447,10 @@ export async function simulateDay(date: string, km: number | null, sim: Occupanc
     const window: SimState = d.capacityEnabled && near >= vehicles ? 'full' : 'free';
     return { minute, busy: occ[i].busy, risk: Math.round(occ[i].risk * 100), near, cars, window };
   }));
-  return { date, vehicles, windowMin: d.capacityWindow, byCars: d.capacityByCars, early, rides, slots };
+  // Tagesziel wie im echten Betrieb, gedachte Fahrten zählen mit
+  const count = onDay + sim.extra.length;
+  const target = s.target ? { rides: count, percent: targetPercent(s.target, count), high: s.target.high } : null;
+  return { date, vehicles, windowMin: d.capacityWindow, byCars: d.capacityByCars, early, target, rides, slots };
 }
 
 /** Alle Fahrzeuge belegt oder voraussichtlich bald belegt: für Live/Replay festhalten, warum kein Rabatt kam. Bestehender Rabatt bleibt im Datensatz. */

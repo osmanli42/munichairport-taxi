@@ -106,6 +106,8 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
   const clock = (m: number) => { const r = Math.round(m); return r < 0 ? `dün ${minutesToHHMM(r + DAY)}` : r >= DAY ? `ertesi gün ${minutesToHHMM(r - DAY)}` : minutesToHHMM(r); };
   const slot = sim?.slots[customer / STEP];
   const state = slot ? slot[byCars ? 'cars' : 'window'] : null;
+  const target = sim?.target ?? null;
+  const goalDone = !!target && target.percent <= 0;
   // Zusammenhängende Zeiten mit gleichem Ergebnis, Ende = erste Uhrzeit, ab der es wieder anders ist
   const rangesOf = (key: 'cars' | 'window') => {
     const out: { state: SimState; from: number; to: number }[] = [];
@@ -120,7 +122,8 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
   const verdict = !slot || !sim || !state ? null
     : state === 'full' ? { cls: 'bg-red-50 border-red-200 text-red-800', title: `Müşteri ${minutesToHHMM(customer)} isterse: indirim yok, araçlar dolu`, why: byCars ? `Bu fahrt sürerken ${slot.busy} fahrt aynı anda yolda, boş araç yok.` : `±${sim.windowMin} dakika içinde ${slot.near} fahrt var.` }
     : state === 'likely' ? { cls: 'bg-amber-50 border-amber-200 text-amber-900', title: `Müşteri ${minutesToHHMM(customer)} isterse: Smart Rabatt yok, araçlar muhtemelen dolacak`, why: `Şu an ${slot.busy}/${sim.vehicles} araç dolu, kalanların dolma ihtimali %${slot.risk}.` }
-    : { cls: 'bg-emerald-50 border-emerald-200 text-emerald-900', title: `Müşteri ${minutesToHHMM(customer)} isterse: indirim çıkabilir`, why: byCars ? `${slot.busy}/${sim.vehicles} araç dolu, kalanların dolma ihtimali %${slot.risk}.${sim.early ? ' Erken rezervasyon olduğu için ihtimale bakılmaz.' : ''}` : `±${sim.windowMin} dakika içinde ${slot.near} fahrt var.` };
+    : goalDone ? { cls: 'bg-gray-50 border-gray-300 text-gray-800', title: `Müşteri ${minutesToHHMM(customer)} isterse: Smart Rabatt yok, günün hedefi doldu`, why: `Bu günde ${target!.rides} fahrt var. Araç boş ama ${target!.high} fahrttan sonra indirim verilmez.` }
+    : { cls: 'bg-emerald-50 border-emerald-200 text-emerald-900', title: `Müşteri ${minutesToHHMM(customer)} isterse: ${target ? `%${target.percent} indirim çıkabilir` : 'indirim çıkabilir'}`, why: byCars ? `${slot.busy}/${sim.vehicles} araç dolu, kalanların dolma ihtimali %${slot.risk}.${sim.early ? ' Erken rezervasyon olduğu için ihtimale bakılmaz.' : ''}` : `±${sim.windowMin} dakika içinde ${slot.near} fahrt var.` };
 
   const input = 'mt-1 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white';
   const label = 'text-xs text-gray-500';
@@ -128,9 +131,9 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
     <div>
       <p className="text-xs text-gray-500 mb-1">{name}{(key === 'cars') === byCars && <span className="ml-1 font-semibold text-gray-700">(şu an açık olan)</span>}</p>
       <div className="flex h-4 rounded overflow-hidden bg-gray-100">
-        {sim?.slots.map(x => <div key={x.minute} title={minutesToHHMM(x.minute)} onClick={() => setCustomer(x.minute)} className={cn('flex-1 cursor-pointer', COLOR[x[key]])} />)}
+        {sim?.slots.map(x => <div key={x.minute} title={minutesToHHMM(x.minute)} onClick={() => setCustomer(x.minute)} className={cn('flex-1 cursor-pointer', goalDone && x[key] === 'free' ? 'bg-gray-300' : COLOR[x[key]])} />)}
       </div>
-      <p className="text-xs text-gray-600 mt-1">İndirim yok: {rangesOf(key).filter(r => r.state !== 'free').map(r => `${span(r)}${r.state === 'likely' ? ' (muhtemelen dolacak)' : ''}`).join(', ') || 'hiçbir saatte'}</p>
+      <p className="text-xs text-gray-600 mt-1">İndirim yok: {goalDone ? 'bütün gün, günün hedefi doldu' : rangesOf(key).filter(r => r.state !== 'free').map(r => `${span(r)}${r.state === 'likely' ? ' (muhtemelen dolacak)' : ''}`).join(', ') || 'hiçbir saatte'}</p>
     </div>
   );
 
@@ -154,6 +157,10 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
         <div>
           <p className="text-xs text-gray-500 mb-1">Kutu, şoför Münih’ten çıkınca başlar, Münih’e dönünce biter; havaalanında yeni müşterisi varsa doğrudan ona geçer. Boş yere dokun: hayali fahrt eklenir. Mavi fahrtı sürükle: saati değişir. Maviye dokun: silinir. Griye dokun: listede işaretlenir.</p>
           {dayRides > 0 && <p className="text-sm font-semibold text-gray-900 mb-1">{dayRides} fahrt{given.length > 0 && <span className="font-normal text-gray-500">, {given.length} tanesi başkasında: araç tutmadığı için indirim hesabına girmez</span>}</p>}
+          {target && (
+            <p className="text-sm text-gray-900 mb-1">Günlük hedef: <b>{target.rides}/{target.high}</b> → <b className={goalDone ? 'text-gray-600' : 'text-emerald-700'}>{goalDone ? 'indirim yok' : `%${target.percent} indirim`}</b>
+              {target.rides < dayRides && <span className="text-xs text-gray-500"> (takvimde ❌ olanlar sayılmadı)</span>}</p>
+          )}
           <div ref={chart} className="relative select-none space-y-1">
             {lanes.map((lane, li) => {
               const none = li >= fleet;
@@ -233,7 +240,7 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
             <p className="font-bold">{verdict.title}</p>
             <p className="text-sm">{verdict.why}</p>
             {state !== 'free' && current && <p className="text-sm mt-1">Alış saati <strong>{span(current)}</strong> arasında olan herkes için geçerli.</p>}
-            {state === 'free' && <p className="text-xs mt-1 opacity-80">Müşterinin puanı ve diğer koşullar da tutmalı.</p>}
+            {state === 'free' && !goalDone && <p className="text-xs mt-1 opacity-80">Müşterinin puanı ve diğer koşullar da tutmalı.</p>}
           </div>
         )}
 
@@ -245,8 +252,8 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
         {strip('cars', 'Yeni hesap: araç süresi')}
         {strip('window', `Eski hesap: ±${sim?.windowMin ?? ''} dakika`)}
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
-          {([['free', 'indirim çıkabilir'], ['likely', 'muhtemelen dolacak, Smart Rabatt yok'], ['full', 'araçlar dolu, hiç indirim yok']] as [SimState, string][]).map(([k, t]) => (
-            <span key={k} className="inline-flex items-center gap-1.5"><span className={cn('w-2.5 h-2.5 rounded-sm', COLOR[k])} />{t}</span>
+          {([['free', goalDone ? 'araç boş ama günün hedefi doldu' : target ? `%${target.percent} indirim çıkabilir` : 'indirim çıkabilir'], ['likely', 'muhtemelen dolacak, Smart Rabatt yok'], ['full', 'araçlar dolu, hiç indirim yok']] as [SimState, string][]).map(([k, t]) => (
+            <span key={k} className="inline-flex items-center gap-1.5"><span className={cn('w-2.5 h-2.5 rounded-sm', goalDone && k === 'free' ? 'bg-gray-300' : COLOR[k])} />{t}</span>
           ))}
         </div>
       </div>

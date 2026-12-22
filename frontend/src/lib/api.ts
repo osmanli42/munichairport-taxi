@@ -569,6 +569,7 @@ export interface SimulatedRide {
 }
 export interface SmartSimulationDay {
   date: string; vehicles: number; windowMin: number; byCars: boolean; early: boolean;
+  target: { rides: number; percent: number; high: number } | null; // Günlük hedef; null = kapalı
   rides: SimulatedRide[];
   slots: Array<{ minute: number; busy: number; risk: number; near: number; cars: SimState; window: SimState }>;
 }
