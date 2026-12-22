@@ -150,7 +150,7 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
       <div className={cn('space-y-3 transition-opacity', loading && 'opacity-60')}>
         {/* Zeitleiste: eine Zeile je Fahrzeug */}
         <div>
-          <p className="text-xs text-gray-500 mb-1">Kutu, şoför Münih’ten çıkınca başlar, Münih’e dönünce biter; havaalanında yeni müşterisi varsa doğrudan ona geçer. Boş yere dokun: hayali fahrt eklenir. Mavi fahrtı sürükle: saati değişir. Maviye dokun: silinir. Griye dokun: listede işaretlenir.</p>
+          <p className="text-xs text-gray-500 mb-1">Kutu, şoför Münih’ten çıkınca başlar, Münih’e dönünce biter; havaalanında yeni müşterisi varsa doğrudan ona geçer. Boş yere dokun: hayali fahrt eklenir. Mavi fahrtı sürükle: saati değişir. Maviye dokun: silinir. Griye dokun: listede işaretlenir. Dispo’da partnere verilen fahrtlar burada sayılmaz.</p>
           <div ref={chart} className="relative select-none space-y-1">
             {lanes.map((lane, li) => {
               const none = li >= fleet;

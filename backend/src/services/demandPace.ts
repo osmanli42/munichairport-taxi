@@ -10,10 +10,12 @@
 // Stornos) plus reine Kalenderfahrten (calendar_rides.kind = 'ride' — Kopien von Buchungen
 // und Nicht-Fahrten sind dort anders markiert, also nichts doppelt).
 
+import crypto from 'crypto';
 import { query } from '../db';
 import { berlinDateSql, berlinNowSql } from '../utils/berlinTime';
 import { AIRPORT_RE } from './calendarInvoice';
 import { DriveTimes, driveTimes } from './driveTimes';
+import { PARTNER } from './dispoPlan';
 import { assignCars, carsBusyDuring, Job } from './fleetPlan';
 
 export interface DayPace {
@@ -74,8 +76,8 @@ export function invalidateDemandCache(): void {
 
 // bookedAt = Berlin-Wanduhr; minute = Abholzeit als Minute des Tages (0–1439)
 type Leg = { date: string; bookedAt: string; minute: number; km: number | null; driveMin: number | null; info: RideInfo };
-/** Nur für die Anzeige in der Admin-Simulation; ref = Buchungsnummer, null = reine Kalenderfahrt. */
-export interface RideInfo { from: string | null; to: string | null; ref: string | null }
+/** Für Admin-Simulation und Dispo; key = feste Kennung der Fahrt, ref = Buchungsnummer, null = reine Kalenderfahrt. */
+export interface RideInfo { key: string; from: string | null; to: string | null; ref: string | null }
 const minuteOf = (w: string) => Number(w.slice(11, 13)) * 60 + Number(w.slice(14, 16));
 
 // Alle Fahrten an den gegebenen Tagen, jeweils mit dem Zeitpunkt, ab dem sie feststanden.
@@ -85,10 +87,10 @@ async function legsOn(dates: string[]): Promise<Leg[]> {
   const ph = dates.map(() => '?').join(',');
   const legs: Leg[] = [];
 
-  const bookings = await query<{ pickup_datetime: string; return_datetime: string | null; trip_type: string; distance_km: string | null; return_distance_km: string | null; duration_minutes: number | null; return_duration_minutes: number | null; created_utc: string;
+  const bookings = await query<{ pickup_datetime: string; return_datetime: string | null; trip_type: string; distance_km: string | null; return_distance_km: string | null; duration_minutes: number | null; return_duration_minutes: number | null; created_utc: string; id: number;
     booking_number: string; pickup_address: string | null; dropoff_address: string | null; return_pickup_address: string | null; return_dropoff_address: string | null }>(
     `SELECT pickup_datetime, return_datetime, trip_type, distance_km, return_distance_km, duration_minutes, return_duration_minutes,
-            booking_number, pickup_address, dropoff_address, return_pickup_address, return_dropoff_address,
+            id, booking_number, pickup_address, dropoff_address, return_pickup_address, return_dropoff_address,
             DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_utc
        FROM bookings
       WHERE status != 'cancelled'
@@ -101,17 +103,17 @@ async function legsOn(dates: string[]): Promise<Leg[]> {
     const bookedAt = wall(berlinNowSql(new Date(b.created_utc)));
     const out = wall(b.pickup_datetime);
     if (set.has(out.slice(0, 10))) legs.push({ date: out.slice(0, 10), bookedAt, minute: minuteOf(out), km: Number(b.distance_km) || null, driveMin: Number(b.duration_minutes) || null,
-      info: { from: b.pickup_address, to: b.dropoff_address, ref: b.booking_number } });
+      info: { key: `b${b.id}:out`, from: b.pickup_address, to: b.dropoff_address, ref: b.booking_number } });
     if (b.trip_type === 'roundtrip' && b.return_datetime) {
       const back = wall(b.return_datetime);
       if (set.has(back.slice(0, 10))) legs.push({ date: back.slice(0, 10), bookedAt, minute: minuteOf(back), km: Number(b.return_distance_km ?? b.distance_km) || null,
         driveMin: Number(b.return_duration_minutes ?? b.duration_minutes) || null,
-        info: { from: b.return_pickup_address || b.dropoff_address, to: b.return_dropoff_address || b.pickup_address, ref: b.booking_number } });
+        info: { key: `b${b.id}:back`, from: b.return_pickup_address || b.dropoff_address, to: b.return_dropoff_address || b.pickup_address, ref: b.booking_number } });
     }
   }
 
-  const cal = await query<{ ride_time: string; entered_at: string | null; pickup_address: string | null; dropoff_address: string | null; location: string | null }>(
-    `SELECT ride_time, entered_at, pickup_address, dropoff_address, location FROM calendar_rides
+  const cal = await query<{ uid: string; ride_time: string; entered_at: string | null; pickup_address: string | null; dropoff_address: string | null; location: string | null }>(
+    `SELECT uid, ride_time, entered_at, pickup_address, dropoff_address, location FROM calendar_rides
       WHERE kind = 'ride' AND LEFT(ride_time, 10) IN (${ph})`,
     dates
   );
@@ -120,7 +122,7 @@ async function legsOn(dates: string[]): Promise<Leg[]> {
     // Ältere Spiegelzeilen ohne Google-"created": typischer Vorlauf von einem Tag angenommen
     const bookedAt = c.entered_at ? wall(c.entered_at) : msWall(wallMs(rideTime) - 86_400_000);
     legs.push({ date: rideTime.slice(0, 10), bookedAt, minute: minuteOf(rideTime), km: null, driveMin: null,
-      info: { from: c.pickup_address || c.location, to: c.dropoff_address, ref: null } });
+      info: { key: `c${crypto.createHash('sha1').update(c.uid).digest('hex').slice(0, 24)}:${rideTime.slice(0, 10)}`, from: c.pickup_address || c.location, to: c.dropoff_address, ref: null } });
   }
   return legs;
 }
@@ -205,7 +207,7 @@ export async function ruleUsesOnTripDate(ruleId: number, date: string): Promise<
 
 const GAP_CACHE_MS = 2 * 60_000; // kurz, damit eine neue Buchung die Lücke schnell schließt
 const gapCache = new Map<string, { rides: Ride[]; at: number }>();
-type Ride = Pick<Leg, 'minute' | 'km' | 'driveMin' | 'info'> & { drive: DriveTimes | null };
+type Ride = Pick<Leg, 'minute' | 'km' | 'driveMin' | 'info'> & { drive: DriveTimes | null; partner: boolean };
 
 /** Abholzeiten (Minute des Tages) aller Fahrten an einem Datum. */
 export async function rideMinutesOn(date: string): Promise<number[]> {
@@ -215,11 +217,33 @@ export async function rideMinutesOn(date: string): Promise<number[]> {
 async function ridesOn(date: string): Promise<Ride[]> {
   const hit = gapCache.get(date);
   if (hit && Date.now() - hit.at < GAP_CACHE_MS) return hit.rides;
-  const { rides, missing } = await withDrive(await legsOn([date]), 0);
-  rides.sort((a, b) => a.minute - b.minute);
-  gapCache.set(date, { rides, at: Date.now() });
+  const { rides, missing } = await readDay(date, 0);
   if (missing) void loadDriveTimes(date);
   return rides;
+}
+
+async function readDay(date: string, maxNew: number): Promise<{ rides: Ride[]; missing: number }> {
+  const [legs, given] = await Promise.all([legsOn([date]),
+    // Darf nie eine Preisanfrage stören (z. B. direkt nach dem Start, bevor die Tabelle angelegt ist)
+    query<{ ride_key: string }>(`SELECT ride_key FROM dispo_plan WHERE ride_date = ? AND lane = ?`, [date, PARTNER])
+      .catch(e => { console.error('[demandPace] dispo_plan:', e?.message || e); return []; })]);
+  const partner = new Set(given.map(g => g.ride_key));
+  const { rides: driven, missing } = await withDrive(legs, maxNew);
+  const rides = driven.map(r => ({ ...r, partner: partner.has(r.info.key) })).sort((a, b) => a.minute - b.minute);
+  gapCache.set(date, { rides, at: Date.now() });
+  return { rides, missing };
+}
+
+/** Nach einer Änderung im Dispo-Tab. */
+export function forgetDay(date: string): void { gapCache.delete(date); }
+
+/** Dispo-Tab: Fahrten eines Tages mit echten Fahrzeiten, nach Abholzeit. */
+export async function plannedRides(date: string): Promise<{ job: Job; info: RideInfo; km: number | null; real: boolean }[]> {
+  forgetDay(date); // immer der aktuelle Stand
+  await ridesOn(date);
+  await loading.get(date);
+  const s = await demandSettings();
+  return (await ridesOn(date)).map(r => ({ job: jobOf(s, date, r, directionOf(r.info.from, r.info.to)), info: r.info, km: r.km ?? r.drive?.km ?? null, real: !!r.drive }));
 }
 
 async function withDrive<T extends Leg>(legs: T[], maxNew: number): Promise<{ rides: (T & { drive: DriveTimes | null })[]; missing: number }> {
@@ -233,10 +257,7 @@ const loading = new Map<string, Promise<void>>();
 function loadDriveTimes(date: string): Promise<void> {
   const running = loading.get(date);
   if (running) return running;
-  const p = (async () => {
-    const { rides } = await withDrive(await legsOn([date]), MAX_NEW_ROUTES);
-    gapCache.set(date, { rides: rides.sort((a, b) => a.minute - b.minute), at: Date.now() });
-  })().catch(e => console.error('[demandPace] Fahrzeiten:', e?.message || e)).finally(() => loading.delete(date));
+  const p = readDay(date, MAX_NEW_ROUTES).then(() => {}).catch(e => console.error('[demandPace] Fahrzeiten:', e?.message || e)).finally(() => loading.delete(date));
   loading.set(date, p);
   return p;
 }
@@ -284,11 +305,11 @@ function jobOf(s: DemandSettings, date: string, r: { minute: number; km: number 
 }
 const shift = (j: Job, by: number): Job => ({ ...j, pickup: j.pickup + by, latest: j.latest + by, arrive: j.arrive + by });
 
-/** Fahrten rund um ein Datum; Vor- und Folgetag zählen mit (Fahrten über Mitternacht). */
+/** Eigene Fahrten rund um ein Datum (ohne die beim Partner); Vor- und Folgetag zählen mit (Fahrten über Mitternacht). */
 async function planAround(s: DemandSettings, date: string): Promise<{ job: Job; ride: Ride }[]> {
   const days = await Promise.all([-1, 0, 1].map(async o => {
     const d = addDays(date, o);
-    return (await ridesOn(d)).map(ride => ({ ride, job: shift(jobOf(s, d, ride, directionOf(ride.info.from, ride.info.to)), o * 1440) }));
+    return (await ridesOn(d)).filter(r => !r.partner).map(ride => ({ ride, job: shift(jobOf(s, d, ride, directionOf(ride.info.from, ride.info.to)), o * 1440) }));
   }));
   return days.flat();
 }
@@ -310,7 +331,7 @@ export interface OccupancySim { extra: number[]; override: Partial<Pick<DemandSe
 const extraJobs = (s: DemandSettings, date: string, sim?: OccupancySim) => (sim?.extra || []).map(minute => jobOf(s, date, { minute, km: null }, TO_AIRPORT));
 
 /** start/end = Fahrzeug belegt; extra = Index in sim.extra; direct = vom letzten Ziel direkt zu dieser Fahrt; real = Zeiten von Google. */
-export interface SimulatedRide extends RideInfo {
+export interface SimulatedRide extends Omit<RideInfo, 'key'> {
   start: number; end: number; pickup: number; arrive: number; lane: number; direct: boolean; real: boolean; km: number | null; extra: number | null;
 }
 

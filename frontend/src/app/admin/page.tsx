@@ -34,13 +34,14 @@ import AdminAddressField from '@/components/AdminAddressField';
 import { returnLeg } from '@/lib/returnLeg';
 import { STOP_LEG_LABEL } from '@/lib/stopLeg';
 import RabatteTab from '@/components/RabatteTab';
+import DispoTab from '@/components/DispoTab';
 import DriversTab from '@/components/DriversTab';
 import DashboardTab from '@/components/DashboardTab';
 import CalendarRevenuePanel from '@/components/CalendarRevenuePanel';
 import BookingTrackingPanel from '@/components/tracking/BookingTrackingPanel';
 import TrackingAlerts from '@/components/tracking/TrackingAlerts';
 
-type Tab = 'dashboard' | 'bookings' | 'prices' | 'pflichtgebiet' | 'statistics' | 'rechnung' | 'marketing' | 'promotions' | 'rabatte' | 'live' | 'heatmap' | 'replay' | 'system' | 'seo' | 'ads' | 'b2b' | 'kalender' | 'fahrer';
+type Tab = 'dashboard' | 'bookings' | 'prices' | 'pflichtgebiet' | 'statistics' | 'rechnung' | 'marketing' | 'promotions' | 'rabatte' | 'live' | 'heatmap' | 'replay' | 'system' | 'seo' | 'ads' | 'b2b' | 'kalender' | 'fahrer' | 'dispo';
 
 const STATUS_COLORS: Record<string, string> = {
   new: 'bg-blue-100 text-blue-700',
@@ -998,6 +999,7 @@ export default function AdminPage() {
           { id: 'prices', icon: Tag, label: 'Preise' },
           { id: 'pflichtgebiet', icon: MapPin, label: 'Pflichtfahrgebiet' },
           { id: 'fahrer', icon: Car, label: 'Fahrer' },
+          { id: 'dispo', icon: Route, label: 'Dispo' },
           { id: 'marketing', icon: Mail, label: 'Marketing', badge: marketingDueCount, badgeTitle: `${marketingDueCount ?? 0} Marketing-Anlass: E-Mail senden` },
           { id: 'promotions', icon: BadgePercent, label: 'Aktionen' },
           { id: 'rabatte', icon: Percent, label: 'Rabatte' },
@@ -1045,6 +1047,9 @@ export default function AdminPage() {
 
         {/* Fahrer & Live-Tracking */}
         {activeTab === 'fahrer' && <DriversTab />}
+
+        {/* Dispo: Tagesplan je Fahrzeug */}
+        {activeTab === 'dispo' && <DispoTab />}
 
         {/* Dashboard */}
         {activeTab === 'dashboard' && (

@@ -15,7 +15,7 @@ export interface Job {
 }
 
 /** Leerfahrt vom Ziel der einen zum Abholort der anderen; über München, wenn die direkte Strecke nicht bekannt ist. */
-function transfer(a: Job, b: Job): number {
+export function transfer(a: Job, b: Job): number {
   if (a.toAir && b.fromAir) return 0;
   const viaBase = a.back + b.approach;
   if (a.toAir && b.toAir) return Math.min(b.ride, viaBase); // Flughafen → Abholort = Strecke von b rückwärts

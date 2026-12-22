@@ -1031,6 +1031,17 @@ export async function initializeDatabase(): Promise<void> {
     `);
     // Fahrzeit dazu (Fahrzeugbelegung, services/driveTimes.ts); NULL = noch nicht abgefragt
     try { await conn.execute(`ALTER TABLE distance_cache ADD COLUMN minutes INT DEFAULT NULL`); } catch { /* exists */ }
+    // Dispo-Tab: vom Admin festgelegte Fahrten; lane 0… = Wagen, −2 = Partner. Ohne Zeile plant das System.
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS dispo_plan (
+        ride_key VARCHAR(60) NOT NULL,
+        ride_date CHAR(10) NOT NULL,
+        lane INT NOT NULL,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (ride_key),
+        KEY idx_dispo_date (ride_date)
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
     // Dashboard „Handlungsbedarf“: vom Admin ausgeblendete Einträge (nur die Liste, die Buchung bleibt unverändert)
     await conn.execute(`
       CREATE TABLE IF NOT EXISTS attention_dismissed (
