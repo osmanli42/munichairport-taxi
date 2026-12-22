@@ -305,11 +305,11 @@ function jobOf(s: DemandSettings, date: string, r: { minute: number; km: number 
 }
 const shift = (j: Job, by: number): Job => ({ ...j, pickup: j.pickup + by, latest: j.latest + by, arrive: j.arrive + by });
 
-/** Eigene Fahrten rund um ein Datum (ohne die beim Partner); Vor- und Folgetag zählen mit (Fahrten über Mitternacht). */
-async function planAround(s: DemandSettings, date: string): Promise<{ job: Job; ride: Ride }[]> {
+/** Eigene Fahrten rund um ein Datum (ohne die beim Partner; mit partner = true nur diese); Vor- und Folgetag zählen mit (Fahrten über Mitternacht). */
+async function planAround(s: DemandSettings, date: string, partner = false): Promise<{ job: Job; ride: Ride }[]> {
   const days = await Promise.all([-1, 0, 1].map(async o => {
     const d = addDays(date, o);
-    return (await ridesOn(d)).filter(r => !r.partner).map(ride => ({ ride, job: shift(jobOf(s, d, ride, directionOf(ride.info.from, ride.info.to)), o * 1440) }));
+    return (await ridesOn(d)).filter(r => r.partner === partner).map(ride => ({ ride, job: shift(jobOf(s, d, ride, directionOf(ride.info.from, ride.info.to)), o * 1440) }));
   }));
   return days.flat();
 }
@@ -330,9 +330,10 @@ async function history() {
 export interface OccupancySim { extra: number[]; override: Partial<Pick<DemandSettings, 'capacityVehicles' | 'rideMin' | 'rideMinWork'>>; direction?: Direction }
 const extraJobs = (s: DemandSettings, date: string, sim?: OccupancySim) => (sim?.extra || []).map(minute => jobOf(s, date, { minute, km: null }, TO_AIRPORT));
 
-/** start/end = Fahrzeug belegt; extra = Index in sim.extra; direct = vom letzten Ziel direkt zu dieser Fahrt; real = Zeiten von Google. */
+/** start/end = Fahrzeug belegt; extra = Index in sim.extra; direct = vom letzten Ziel direkt zu dieser Fahrt; real = Zeiten von Google;
+ *  given = im Dispo-Tab abgegeben: nur Anzeige (lane −1), belegt kein eigenes Fahrzeug. */
 export interface SimulatedRide extends Omit<RideInfo, 'key'> {
-  start: number; end: number; pickup: number; arrive: number; lane: number; direct: boolean; real: boolean; km: number | null; extra: number | null;
+  start: number; end: number; pickup: number; arrive: number; lane: number; direct: boolean; real: boolean; km: number | null; extra: number | null; given: boolean;
 }
 
 /** Zeitleiste der Simulation: alle Fahrten des Tages auf Fahrzeuge verteilt; lane ab Fahrzeugzahl = kein Fahrzeug frei. */
@@ -345,7 +346,11 @@ export async function simulatedRides(date: string, sim: OccupancySim): Promise<S
     ...(await planAround(s, date)).map(x => ({ ...x, extra: null })),
     ...extraJobs(s, date, sim).map((job, extra) => ({ job: { ...job, optional: true }, ride: null, extra })),
   ].filter(({ job }) => job.pickup - job.approach < 1440 && job.arrive + job.back > 0);
-  return assignCars(all.map(x => x.job), s.capacityVehicles).flatMap((row, lane) => row.map((i, k) => {
+  const given = (await planAround(s, date, true)).filter(({ job }) => job.pickup >= 0 && job.pickup < 1440).map(({ job, ride }): SimulatedRide => ({
+    start: job.pickup - job.approach, end: job.arrive + job.back, pickup: job.pickup, arrive: job.arrive, lane: -1, direct: false, real: !!ride.drive,
+    km: ride.km ?? ride.drive?.km ?? null, extra: null, given: true, from: ride.info.from, to: ride.info.to, ref: ride.info.ref,
+  }));
+  return given.concat(assignCars(all.map(x => x.job), s.capacityVehicles).flatMap((row, lane) => row.map((i, k) => {
     const { job, ride, extra } = all[i];
     const before = k > 0 ? all[row[k - 1]].job : null;
     const after = k < row.length - 1 ? all[row[k + 1]].job : null;
@@ -354,10 +359,10 @@ export async function simulatedRides(date: string, sim: OccupancySim): Promise<S
     return {
       start: chained ? before.arrive : job.pickup - job.approach,
       end: after && direct(job, after) ? job.arrive : job.arrive + job.back,
-      pickup: job.pickup, arrive: job.arrive, lane, direct: chained, real: !!ride?.drive, km: ride?.km ?? ride?.drive?.km ?? null, extra,
+      pickup: job.pickup, arrive: job.arrive, lane, direct: chained, real: !!ride?.drive, km: ride?.km ?? ride?.drive?.km ?? null, extra, given: false,
       from: ride?.info.from ?? null, to: ride?.info.to ?? null, ref: ride?.info.ref ?? null,
     };
-  }));
+  })));
 }
 
 export interface Occupancy { busy: number; vehicles: number; full: boolean; risk: number; likelyFull: boolean }

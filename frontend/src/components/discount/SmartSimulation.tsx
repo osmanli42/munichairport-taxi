@@ -89,13 +89,15 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
     ...extra.map((m, i): Block => {
       const pickup = drag?.index === i ? drag.minute : m;
       const known = planned.length === extra.length ? planned.find(r => r.extra === i) : planned.find(r => r.pickup === m);
-      if (!known) return { start: pickup, end: pickup + rideMin, pickup, arrive: pickup + rideMin / 2, lane: 0, direct: false, real: false, km: null, extra: i, from: null, to: null, ref: null, fresh: true };
+      if (!known) return { start: pickup, end: pickup + rideMin, pickup, arrive: pickup + rideMin / 2, lane: 0, direct: false, real: false, km: null, extra: i, from: null, to: null, ref: null, given: false, fresh: true };
       const by = pickup - known.pickup;
       return { ...known, extra: i, start: known.start + by, end: known.end + by, pickup, arrive: known.arrive + by };
     }),
   ] : [];
   const fleet = sim?.vehicles ?? vehicles;
   const lanes = Array.from({ length: Math.max(fleet, ...blocks.map(b => b.lane + 1)) }, (_, li) => blocks.filter(b => b.lane === li));
+  const given = blocks.filter(b => b.given);
+  const dayRides = blocks.filter(b => b.extra == null && b.pickup >= 0 && b.pickup < DAY).length;
   // Gleiche Nummer im Balken und in der Liste, nach Abholzeit
   const listed = [...blocks].sort((x, y) => x.pickup - y.pickup || x.lane - y.lane);
   const numberOf = new Map(listed.map((b, i) => [b, i + 1]));
@@ -150,7 +152,8 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
       <div className={cn('space-y-3 transition-opacity', loading && 'opacity-60')}>
         {/* Zeitleiste: eine Zeile je Fahrzeug */}
         <div>
-          <p className="text-xs text-gray-500 mb-1">Kutu, şoför Münih’ten çıkınca başlar, Münih’e dönünce biter; havaalanında yeni müşterisi varsa doğrudan ona geçer. Boş yere dokun: hayali fahrt eklenir. Mavi fahrtı sürükle: saati değişir. Maviye dokun: silinir. Griye dokun: listede işaretlenir. Dispo’da partnere verilen fahrtlar burada sayılmaz.</p>
+          <p className="text-xs text-gray-500 mb-1">Kutu, şoför Münih’ten çıkınca başlar, Münih’e dönünce biter; havaalanında yeni müşterisi varsa doğrudan ona geçer. Boş yere dokun: hayali fahrt eklenir. Mavi fahrtı sürükle: saati değişir. Maviye dokun: silinir. Griye dokun: listede işaretlenir.</p>
+          {dayRides > 0 && <p className="text-sm font-semibold text-gray-900 mb-1">{dayRides} fahrt{given.length > 0 && <span className="font-normal text-gray-500">, {given.length} tanesi başkasında: araç tutmadığı için indirim hesabına girmez</span>}</p>}
           <div ref={chart} className="relative select-none space-y-1">
             {lanes.map((lane, li) => {
               const none = li >= fleet;
@@ -170,6 +173,19 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
                 </div>
               );
             })}
+            {given.length > 0 && (
+              <div className="relative h-9 rounded-lg border border-dashed border-gray-300 overflow-hidden" aria-label="Başkasında">
+                <span className="absolute left-1.5 top-0.5 text-[10px] text-gray-400">Başkasında</span>
+                {given.map((b, i) => (
+                  <div key={keyOf(b)} title={`Alış ${clock(b.pickup)} · başkasında`} onClick={() => setPicked(picked === keyOf(b) ? null : keyOf(b))}
+                    style={{ left: pct(b.start), width: `calc(${pct(b.end)} - ${pct(b.start)})` }}
+                    className={cn('absolute rounded-md flex items-center justify-center overflow-hidden whitespace-nowrap text-[11px] font-bold text-slate-700 tabular-nums bg-white border border-slate-400 cursor-pointer',
+                      given.length > 1 ? (given.slice(0, i).filter(x => x.end > b.start).length % 2 ? 'top-1/2 bottom-0.5' : 'top-0.5 bottom-1/2') : 'top-1 bottom-1', picked === keyOf(b) && 'ring-2 ring-amber-400')}>
+                    {numberOf.get(b)}{b.end - b.start >= 85 && <span className="hidden lg:inline font-normal text-[10px]">&nbsp;{minutesToHHMM(b.pickup)}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="absolute inset-y-0 w-0.5 bg-gray-900 pointer-events-none" style={{ left: pct(customer) }} />
           </div>
           <div className="flex justify-between text-[10px] text-gray-400 mt-1">{[0, 6, 12, 18, 24].map(h => <span key={h}>{String(h).padStart(2, '0')}:00</span>)}</div>
@@ -183,10 +199,10 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
               return (
                 <li key={keyOf(b)} className={cn('flex items-start gap-3 px-3 py-2', none && 'bg-red-50', picked === keyOf(b) && 'bg-amber-50')}
                   onClick={() => setPicked(picked === keyOf(b) ? null : keyOf(b))}>
-                  <span className={cn('flex-shrink-0 w-6 h-6 rounded-md text-white text-xs font-bold flex items-center justify-center tabular-nums', none ? 'bg-red-500' : b.extra != null ? 'bg-blue-500' : 'bg-slate-600')}>{numberOf.get(b)}</span>
+                  <span className={cn('flex-shrink-0 w-6 h-6 rounded-md text-white text-xs font-bold flex items-center justify-center tabular-nums', b.given ? 'bg-white border border-slate-400 text-slate-700' : none ? 'bg-red-500' : b.extra != null ? 'bg-blue-500' : 'bg-slate-600')}>{numberOf.get(b)}</span>
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold text-gray-900">{clock(b.pickup)} <span className="font-normal text-gray-500">→ varış ~{clock(b.arrive)}</span>
-                      <span className={cn('ml-2 text-xs whitespace-nowrap', none ? 'font-semibold text-red-700' : 'font-normal text-gray-400')}>{none ? 'boş araç yok' : `Araç ${b.lane + 1}`}</span></p>
+                      <span className={cn('ml-2 text-xs whitespace-nowrap', none ? 'font-semibold text-red-700' : 'font-normal text-gray-400')}>{b.given ? 'başkasında, araç tutmaz' : none ? 'boş araç yok' : `Araç ${b.lane + 1}`}</span></p>
                     <p className="text-xs text-gray-600 break-words">{b.extra == null ? <>{b.from || 'Alış adresi yok'} → {b.to || 'varış adresi yok'}{b.km ? ` · ${Math.round(b.km)} km` : ''} · {b.ref || 'Takvim'}</> : 'Hayali fahrt, Münih → Flughafen'}</p>
                     <p className="text-xs text-gray-400">
                       {prev ? <span className="font-semibold text-emerald-700">{numberOf.get(prev)} numaradan sonra doğrudan geçer</span> : <>Çıkış ~{clock(b.start)}</>}

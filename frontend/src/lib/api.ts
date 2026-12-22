@@ -563,6 +563,7 @@ export type SimState = 'free' | 'likely' | 'full';
 export interface SimulatedRide {
   start: number; end: number; pickup: number; arrive: number; lane: number; direct: boolean; real: boolean;
   km: number | null; extra: number | null; from: string | null; to: string | null; ref: string | null;
+  given: boolean; // im Dispo-Tab abgegeben: belegt kein eigenes Fahrzeug
 }
 export interface SmartSimulationDay {
   date: string; vehicles: number; windowMin: number; byCars: boolean; early: boolean;
