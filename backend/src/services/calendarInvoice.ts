@@ -88,7 +88,7 @@ export function serviceAccountEmail(): string | null {
   try { return serviceAccount().client_email || null; } catch { return null; }
 }
 
-async function calendarApi(write = false) {
+export async function calendarApi(write = false) {
   const sa = serviceAccount();
   const { google } = await import('googleapis');
   const auth = new google.auth.JWT({

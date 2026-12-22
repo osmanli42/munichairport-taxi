@@ -689,6 +689,12 @@ export interface StornoInfo {
 }
 
 // Admin API
+// "KK bende" → "KK ödendi" in the calendar after a charge (backend services/calendarCardPaid.ts)
+export interface CardPaidCalendar {
+  status: 'marked' | 'already' | 'partial' | 'not_found' | 'off' | 'disabled' | 'no_permission' | 'error';
+  changed: number; found: number; expected: number; name?: string;
+}
+
 export const adminApi = {
   /** Returns { token } or, when 2FA is on, { mfa_required, mfa_token }. */
   login: async (username: string, password: string) => {
@@ -900,6 +906,11 @@ export const adminApi = {
   chargeSavedCard: async (bookingId: number): Promise<{ success: boolean; error?: string }> => {
     const response = await api.post(`/admin/bookings/${bookingId}/charge-card`);
     return response.data;
+  },
+
+  getCardPaidCalendar: async (bookingId: number): Promise<CardPaidCalendar | null> => {
+    const response = await api.get(`/admin/bookings/${bookingId}/calendar-card-paid`);
+    return response.data.calendar;
   },
 
   updateSteuersatz: async (id: number, steuersatz: number | null) => {

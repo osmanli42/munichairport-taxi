@@ -76,7 +76,7 @@ const eventText = (ev: CalEvent) => `${ev.summary}\n${ev.location}\n${ev.descrip
 
 // The same person's entry without the number: the surname, the phone's last digits
 // or the flight number. Only ever checked close to the leg's time on the same day.
-function softMatch(b: MissingBooking, text: string): boolean {
+export function softMatch(b: MissingBooking, text: string): boolean {
   const folded = fold(text);
   // Without the first name: "Anna" alone says little, the surname does.
   const parts = fold(b.name || '').split(/[^\p{L}]+/u).filter(Boolean);

@@ -12,6 +12,7 @@ import { decrypt } from './bookings';
 import { BANK_SETTINGS_KEYS, fetchBankSettings, generateRechnungPdf, buildRechnungEmail, fmtPrice, roundGrossPrice, fmtDate } from '../services/rechnung';
 import { nextRechnungsnummer, sendRechnungForBooking, resendRechnungForBooking, RechnungResendBlocked, defaultsFromBooking, nextProformaNummer, sendProformaForBooking, proformaDueDate } from '../services/rechnungSender';
 import { chargeSavedCard, getCompanyForCharge, ChargeableCard } from '../services/stripeCards';
+import { startCardPaidMark, cardPaidMarkResult } from '../services/calendarCardPaid';
 import { berlinMidnightUtcSql, berlinDayOfMonth, berlinNowSql, berlinDateSql } from '../utils/berlinTime';
 import { getClientIp } from '../utils/ipGeo';
 import { ensureInvoiceCustomersTable } from './invoiceCustomers';
@@ -396,8 +397,10 @@ router.get('/bookings/:id', authenticateAdmin, async (req: AuthRequest, res: Res
 // frozen onto the booking row at creation time.
 router.post('/bookings/:id/charge-card', authenticateAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const [booking] = await query('SELECT id, company_id, price, stripe_customer_id, stripe_payment_method_id FROM bookings WHERE id = ?', [req.params.id]);
+    const [booking] = await query('SELECT id, company_id, price, stripe_customer_id, stripe_payment_method_id, charge_status FROM bookings WHERE id = ?', [req.params.id]);
     if (!booking) { res.status(404).json({ error: 'Booking not found' }); return; }
+    // A second click on a stale button must not take the money twice
+    if (booking.charge_status === 'succeeded') { res.status(409).json({ success: false, error: 'Bereits abgebucht' }); return; }
 
     let card: ChargeableCard;
     if (booking.company_id) {
@@ -410,10 +413,18 @@ router.post('/bookings/:id/charge-card', authenticateAdmin, async (req: AuthRequ
     }
 
     const result = await chargeSavedCard(booking.id, card, Number(booking.price));
+    // Charged — "KK bende" → "KK ödendi" in the calendar runs on its own; the answer doesn't wait for it
+    if (result.success) startCardPaidMark(booking.id);
     res.status(result.success ? 200 : 402).json(result);
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to charge saved card' });
   }
+});
+
+// GET /api/admin/bookings/:id/calendar-card-paid - What became of the calendar note after a charge.
+// Waits for the write started by charge-card; null when there was none lately.
+router.get('/bookings/:id/calendar-card-paid', authenticateAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  res.json({ calendar: await cardPaidMarkResult(Number(req.params.id)) });
 });
 
 // Has the ride actually taken place? Guards the invoice-on-"abschließen" hook below.

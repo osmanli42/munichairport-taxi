@@ -183,6 +183,8 @@ export function classifyEvents(events: CalEvent[], bookings: BookingRef[]): Clas
 
 const WINDOW_CACHE_MS = 5 * 60_000;
 const windowCache = new Map<string, { at: number; events: CalEvent[] }>();
+/** After writing to the calendar, so the dashboard shows the change at once. */
+export const clearCalendarWindowCache = () => windowCache.clear();
 
 export async function calendarEventsCached(from: string, to: string): Promise<CalEvent[] | null> {
   const id = await calendarId();

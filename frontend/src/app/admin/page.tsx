@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { adminApi, pricesApi, settingsApi, plzSurchargesApi, fixedRoutesApi, Booking, Price, PlzSurcharge, FixedRoute, CalendarStats, CalendarListLeg } from '@/lib/api';
+import { adminApi, pricesApi, settingsApi, plzSurchargesApi, fixedRoutesApi, Booking, Price, PlzSurcharge, FixedRoute, CalendarStats, CalendarListLeg, CardPaidCalendar } from '@/lib/api';
 import { formatPrice, formatDateTime, cn } from '@/lib/utils';
 import { waNumber, parsePhone } from '@/lib/phone';
 import {
@@ -37,6 +37,7 @@ import RabatteTab from '@/components/RabatteTab';
 import DispoTab from '@/components/DispoTab';
 import DriversTab from '@/components/DriversTab';
 import DashboardTab from '@/components/DashboardTab';
+import CardPaidNotice from '@/components/CardPaidNotice';
 import CalendarRevenuePanel from '@/components/CalendarRevenuePanel';
 import BookingTrackingPanel from '@/components/tracking/BookingTrackingPanel';
 import TrackingAlerts from '@/components/tracking/TrackingAlerts';
@@ -231,6 +232,7 @@ export default function AdminPage() {
   const [vormerkenError, setVormerkenError] = useState('');
   const [ueberweisungSaving, setUeberweisungSaving] = useState(false);
   const [chargingId, setChargingId] = useState<number | null>(null);
+  const [cardPaidCal, setCardPaidCal] = useState<CardPaidCalendar | null>(null); // „KK ödendi“ im Kalender nach Abbuchen
   // Bumped whenever something the dashboard shows changed elsewhere (e.g. a card charge).
   const [dashboardTick, setDashboardTick] = useState(0);
   // Closing the detail modal may have changed a booking (status, payment…) — refresh.
@@ -540,6 +542,9 @@ export default function AdminPage() {
     setChargingId(bookingId);
     try {
       await adminApi.chargeSavedCard(bookingId);
+      // The open detail window shows its own copy — otherwise its button keeps saying „Abbuchen“
+      setSelectedBooking((b) => (b && b.id === bookingId ? { ...b, charge_status: 'succeeded' } : b));
+      adminApi.getCardPaidCalendar(bookingId).then((c) => { if (c) setCardPaidCal(c); }).catch(() => {});
     } catch { /* result reflected via charge_status on reload regardless of outcome */ }
     setDashboardTick((t) => t + 1);
     setChargingId(null);
@@ -984,6 +989,7 @@ export default function AdminPage() {
     <div className="min-h-screen bg-gray-100">
       {/* Live-tracking alerts (sound + toast); clicking one opens the booking */}
       <TrackingAlerts onOpenBooking={(id) => { adminApi.getBooking(id).then((b) => setSelectedBooking(b)).catch(() => {}); }} />
+      <CardPaidNotice result={cardPaidCal} onClose={() => setCardPaidCal(null)} />
       <AdminShell<Tab>
         active={activeTab}
         onSelect={setActiveTab}
