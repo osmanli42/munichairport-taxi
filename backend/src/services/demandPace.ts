@@ -286,7 +286,7 @@ const ROUND_TRIP_KM = 45;  // bis zu dieser Strecke gilt die eingestellte Dauer
 const STOP_MIN = 15;       // Ein-/Aussteigen, Gepäck
 const FLIGHT_EXIT_MIN = 30; // so lange nach der Abholzeit (= Landung) darf der Wagen am Flughafen eintreffen
 const WORK_TRAFFIC = 1.15; // Google-Zeiten sind ohne Verkehr; in der Arbeitszeit länger
-const FULL_RISK = 0.3;     // ab dieser Wahrscheinlichkeit füllen sich die Fahrzeuge auch ohne Rabatt
+const FULL_RISK = 0.5;     // ab dieser Wahrscheinlichkeit füllen sich die Fahrzeuge auch ohne Rabatt
 const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
 
 export interface Direction { fromAir: boolean; toAir: boolean }

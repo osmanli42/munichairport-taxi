@@ -331,7 +331,7 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
         <div className="flex flex-col gap-2 text-sm">
           <label className="flex items-center gap-2"><input type="checkbox" checked={form.capacityEnabled} onChange={e => setForm({ ...form, capacityEnabled: e.target.checked })} /> Araçlar doluysa hiçbir otomatik indirim gösterme (Leerfahrt dahil)</label>
           {form.capacityByCars && (<>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={form.busyHours} onChange={e => setForm({ ...form, busyHours: e.target.checked })} /> Araçlar muhtemelen dolacaksa Smart Rabatt verme (ihtimal %30 ve üstü)</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={form.busyHours} onChange={e => setForm({ ...form, busyHours: e.target.checked })} /> Araçlar muhtemelen dolacaksa Smart Rabatt verme (ihtimal %50 ve üstü)</label>
           <div className="text-xs text-gray-500 ml-6 space-y-0.5">
             <p>Her fahrt bir aracı gidiş-dönüş süresi kadar dolu tutar, 45 km üstü yolda daha uzun. Dolma ihtimali son 8 haftadan hesaplanır, erken rezervasyonlarda bakılmaz.</p>
             {rep?.noDiscountHours.map((d, i) => (
