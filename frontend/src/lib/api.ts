@@ -559,9 +559,14 @@ export interface AutopilotSettings {
   source: 'all' | 'ads' | 'other'; direction: 'all' | 'from_airport' | 'to_airport';
 }
 export type SimState = 'free' | 'likely' | 'full';
+/** start/end = araç dolu; lane = araç sırası (vehicles ve sonrası: araç yok); direct = önceki fahrtın bittiği yerden doğrudan; real = Google süresi */
+export interface SimulatedRide {
+  start: number; end: number; pickup: number; arrive: number; lane: number; direct: boolean; real: boolean;
+  km: number | null; extra: number | null; from: string | null; to: string | null; ref: string | null;
+}
 export interface SmartSimulationDay {
   date: string; vehicles: number; windowMin: number; byCars: boolean; early: boolean;
-  rides: { real: Array<{ start: number; end: number; km: number | null; from: string | null; to: string | null; ref: string | null }>; extra: Array<[number, number]> };
+  rides: SimulatedRide[];
   slots: Array<{ minute: number; busy: number; risk: number; near: number; cars: SimState; window: SimState }>;
 }
 export interface AutopilotReport {
@@ -579,7 +584,7 @@ export interface AutopilotReport {
 export const autoDiscountsApi = {
   autopilot: async (days = 30): Promise<{ settings: AutopilotSettings; report: AutopilotReport }> =>
     (await api.get('/auto-discounts/admin/autopilot', { params: { days } })).data,
-  simulateAutopilot: async (p: { date: string; km: number; extra: string; vehicles: number; rideMin: number; rideMinWork: number }): Promise<SmartSimulationDay> =>
+  simulateAutopilot: async (p: { date: string; km: number; extra: string; vehicles: number; rideMin: number; rideMinWork: number; direction: 'to' | 'from' }): Promise<SmartSimulationDay> =>
     (await api.get('/auto-discounts/admin/autopilot/simulate', { params: p })).data,
   saveAutopilot: async (s: Partial<AutopilotSettings>) => (await api.put('/auto-discounts/admin/autopilot', s)).data,
   searchStats: async (from: string, to: string): Promise<SearchStats> => {

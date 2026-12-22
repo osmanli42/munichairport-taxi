@@ -167,7 +167,7 @@ export function summarize(items: Array<{ price: number | null; cost: RideCost }>
 // distanceAddress: Flughafen ohne PLZ bekommt die PLZ — dadurch auch neue Schlüssel, die alten
 // (falschen, ~8 km zur Stadtmitte) Einträge im distance_cache werden nicht mehr gelesen.
 const normAddr = (a: string) => distanceAddress(a).toLowerCase().replace(/,\s*(deutschland|germany)\s*$/i, '').replace(/\s+/g, ' ').trim();
-const pairKey = (from: string, to: string) => crypto.createHash('sha1').update(`${normAddr(from)}|${normAddr(to)}`).digest('hex');
+export const pairKey = (from: string, to: string) => crypto.createHash('sha1').update(`${normAddr(from)}|${normAddr(to)}`).digest('hex');
 const RETRY_NULL_DAYS = 7;
 
 /**

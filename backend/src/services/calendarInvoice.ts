@@ -764,18 +764,24 @@ export function parseInvoiceRide(ev: CalEvent, companies: CompanyRef[], aliases:
 
 // ─── MwSt nach Entfernung (§12 Abs. 2 Nr. 10 UStG: bis 50 km → 7 %) ─────────
 
-const distanceCache = new Map<string, number | null>();
+export interface Route { km: number; minutes: number }
+const distanceCache = new Map<string, Route | null>();
 
 // Google Distance Matrix löst „Flughafen München“ (ohne PLZ) zur Stadtmitte auf → 8 statt 45 km.
 // Flughafen-Angaben ohne PLZ bekommen deshalb die Flughafen-PLZ angehängt.
-const AIRPORT_RE = /flughafen\s*m(ü|ue|u)nchen|munich\s*airport|airport\s*munich|m(ü|ue|u)nchen[\s-]*flughafen|\bMUC\b|franz[\s-]*josef[\s-]*strau/i;
+export const AIRPORT_RE = /flughafen\s*m(ü|ue|u)nchen|munich\s*airport|airport\s*munich|m(ü|ue|u)nchen[\s-]*flughafen|\bMUC\b|franz[\s-]*josef[\s-]*strau/i;
 export function distanceAddress(a: string): string {
   return AIRPORT_RE.test(a) && !/\b\d{5}\b/.test(a) ? `${a.trim()}, 85356 München-Flughafen` : a;
 }
 
-export async function drivingDistanceKm(rawFrom: string, rawTo: string): Promise<number | null> {
+export async function drivingDistanceKm(from: string, to: string): Promise<number | null> {
+  return (await drivingRoute(from, to))?.km ?? null;
+}
+
+/** Strecke und Fahrzeit ohne Verkehr; null = Google kennt sie nicht, undefined = Abfrage fehlgeschlagen. */
+export async function drivingRoute(rawFrom: string, rawTo: string): Promise<Route | null | undefined> {
   const key = process.env.GOOGLE_MAPS_API_KEY;
-  if (!key || !rawFrom || !rawTo) return null;
+  if (!key || !rawFrom || !rawTo) return undefined;
   const from = distanceAddress(rawFrom);
   const to = distanceAddress(rawTo);
   const cacheKey = `${from.toLowerCase()}|${to.toLowerCase()}`;
@@ -789,13 +795,15 @@ export async function drivingDistanceKm(rawFrom: string, rawTo: string): Promise
     url.searchParams.set('region', 'de');
     url.searchParams.set('key', key);
     const res = await fetch(url.toString());
-    const data = (await res.json()) as { status: string; rows?: { elements: { status: string; distance?: { value: number } }[] }[] };
+    const data = (await res.json()) as { status: string; rows?: { elements: { status: string; distance?: { value: number }; duration?: { value: number } }[] }[] };
+    if (data.status !== 'OK') return undefined;
     const el = data.rows?.[0]?.elements?.[0];
-    const km = data.status === 'OK' && el?.status === 'OK' && el.distance ? Math.round(el.distance.value / 100) / 10 : null;
-    distanceCache.set(cacheKey, km);
-    return km;
+    const route = el?.status === 'OK' && el.distance && el.duration
+      ? { km: Math.round(el.distance.value / 100) / 10, minutes: Math.round(el.duration.value / 60) } : null;
+    distanceCache.set(cacheKey, route);
+    return route;
   } catch {
-    return null; // nicht cachen — Netzwerkfehler sollen beim nächsten Laden neu versucht werden
+    return undefined; // nicht cachen — Netzwerkfehler sollen beim nächsten Laden neu versucht werden
   }
 }
 

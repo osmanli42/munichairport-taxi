@@ -18,7 +18,7 @@
 import { query, run } from '../db';
 import { bucket } from '../utils/experiments';
 import { berlinDateSql } from '../utils/berlinTime';
-import { demandSettings, getDayPace, occupancyAt, occupancyFor, OccupancySim, ridesNear, simulatedRides } from './demandPace';
+import { demandSettings, directionOf, getDayPace, occupancyAt, occupancyFor, OccupancySim, ridesNear, simulatedRides } from './demandPace';
 import { scoreLiveSessions } from './conversionModel';
 
 export const AUTOPILOT_LEVELS = [3, 5, 7] as const;
@@ -360,7 +360,7 @@ export async function busyHourBlocks(ctx: Pick<AutopilotContext, 'visitorId' | '
   const s = await settings();
   if (!s.busyHours || !(await demandSettings()).capacityByCars) return false;
   if (isEarlyBooking(s, tripDate)) return false;
-  if (!(await occupancyAt(tripDate, minute, km)).likelyFull) return false;
+  if (!(await occupancyAt(tripDate, minute, km, directionOf(ctx.pickup, ctx.dropoff))).likelyFull) return false;
   const [seen] = await query<{ percent: number; holdout: number }>(
     `SELECT percent, holdout FROM autopilot_offers WHERE visitor_id = ? AND route_key = ? AND expires_at > NOW() ORDER BY id DESC LIMIT 1`,
     [ctx.visitorId, routeKey({ ...ctx, tripDate })]);

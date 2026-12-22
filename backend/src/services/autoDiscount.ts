@@ -2,7 +2,7 @@
 // Hem POST /api/bookings (kesin fiyat) hem POST /calculate-price (önizleme) kullanır.
 import { audienceAllows, autopilotOffer, busyHourBlocks, findOfferForBooking, noteCapacityBlock } from './rabattAutopilot';
 import { query } from '../db';
-import { paceForTrip, ruleUsesOnTripDate, ridesNear, demandSettings, occupancyAt } from './demandPace';
+import { paceForTrip, ruleUsesOnTripDate, ridesNear, demandSettings, directionOf, occupancyAt } from './demandPace';
 import { leerMatch, Coords, parsePlzList } from './leerfahrt';
 
 export interface AutoDiscountRule {
@@ -397,7 +397,7 @@ export async function resolveAutoDiscount(input: AutoDiscountInput): Promise<Aut
     const cap = await demandSettings();
     if (cap.capacityEnabled) {
       const full = await (cap.capacityByCars
-        ? occupancyAt(trip.dateStr, trip.minutes, input.km).then(o => o.full)
+        ? occupancyAt(trip.dateStr, trip.minutes, input.km, directionOf(input.autopilot.pickup, input.autopilot.dropoff)).then(o => o.full)
         : ridesNear(trip.dateStr, trip.minutes, cap.capacityWindow).then(n => n >= cap.capacityVehicles)).catch(() => false);
       if (full) {
         if (input.autopilot.mode === 'preview') {

@@ -1029,6 +1029,8 @@ export async function initializeDatabase(): Promise<void> {
         PRIMARY KEY (pair_key)
       ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
     `);
+    // Fahrzeit dazu (Fahrzeugbelegung, services/driveTimes.ts); NULL = noch nicht abgefragt
+    try { await conn.execute(`ALTER TABLE distance_cache ADD COLUMN minutes INT DEFAULT NULL`); } catch { /* exists */ }
     // Dashboard „Handlungsbedarf“: vom Admin ausgeblendete Einträge (nur die Liste, die Buchung bleibt unverändert)
     await conn.execute(`
       CREATE TABLE IF NOT EXISTS attention_dismissed (

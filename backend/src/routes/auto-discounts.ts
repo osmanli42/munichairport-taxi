@@ -531,7 +531,7 @@ router.get('/admin/autopilot/simulate', authenticateAdmin, async (req: Request, 
     capacityVehicles: within(req.query.vehicles, 1, 50), rideMin: within(req.query.rideMin, 30, 480), rideMinWork: within(req.query.rideMinWork, 30, 480),
   }).filter(([, v]) => v !== undefined));
   try {
-    res.json(await simulateDay(date, within(req.query.km, 1, 1000) ?? null, { extra, override }));
+    res.json(await simulateDay(date, within(req.query.km, 1, 1000) ?? null, { extra, override, direction: req.query.direction === 'from' ? { fromAir: true, toAir: false } : undefined }));
   } catch (e) {
     console.error('smart rabatt simulation failed:', e);
     res.status(500).json({ error: 'Simülasyon hesaplanamadı' });

@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Plus, RotateCcw } from 'lucide-react';
-import { autoDiscountsApi, SimState, SmartSimulationDay } from '@/lib/api';
+import { autoDiscountsApi, SimState, SimulatedRide, SmartSimulationDay } from '@/lib/api';
 import { minutesToHHMM } from '@/components/discount/format';
 import { cn } from '@/lib/utils';
 
@@ -14,18 +14,7 @@ const pct = (m: number) => `${(Math.min(DAY, Math.max(0, m)) / DAY) * 100}%`;
 const berlinDate = (plus: number) => new Date(Date.now() + plus * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
 const COLOR: Record<SimState, string> = { free: 'bg-emerald-400', likely: 'bg-amber-400', full: 'bg-red-500' };
 
-type RealRide = SmartSimulationDay['rides']['real'][number];
-type Block = { start: number; end: number; extra: number | null; ride: RealRide | null }; // extra = Index der gedachten Fahrt
-
-// Fahrten auf Fahrzeuge verteilen; jede Zeile ab `vehicles` ist ein fehlendes Fahrzeug (rot), nie überlappen Fahrten
-function assignLanes(blocks: Block[], vehicles: number): Block[][] {
-  const lanes: Block[][] = Array.from({ length: vehicles }, () => []);
-  for (const b of [...blocks].sort((x, y) => x.start - y.start)) {
-    const free = lanes.find(l => l.length === 0 || l[l.length - 1].end <= b.start);
-    if (free) free.push(b); else lanes.push([b]);
-  }
-  return lanes;
-}
+type Block = SimulatedRide & { fresh?: boolean }; // fresh = gedachte Fahrt, die der Server noch nicht verplant hat
 
 export default function SmartSimulation({ vehicles: savedVehicles, rideMin: savedMin, rideMinWork: savedWork, byCars }: { vehicles: number; rideMin: number; rideMinWork: number; byCars: boolean }) {
   const [date, setDate] = useState(berlinDate(1));
@@ -35,6 +24,7 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
   const [rideMinWork, setRideMinWork] = useState(savedWork);
   const [extra, setExtra] = useState<number[]>([]);
   const [customer, setCustomer] = useState(480);
+  const [direction, setDirection] = useState<'to' | 'from'>('to');
   const [sim, setSim] = useState<SmartSimulationDay | null>(null);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
@@ -50,13 +40,13 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
     setLoading(true);
     const t = setTimeout(async () => {
       try {
-        const d = await autoDiscountsApi.simulateAutopilot({ date, km, extra: extraKey, vehicles, rideMin, rideMinWork });
+        const d = await autoDiscountsApi.simulateAutopilot({ date, km, extra: extraKey, vehicles, rideMin, rideMinWork, direction });
         if (!stale) { setSim(d); setErr(''); }
       } catch (e: any) { if (!stale) setErr(e?.response?.data?.error || 'Simülasyon yüklenemedi'); }
       if (!stale) setLoading(false);
     }, 200);
     return () => { stale = true; clearTimeout(t); };
-  }, [date, km, extraKey, vehicles, rideMin, rideMinWork]);
+  }, [date, km, extraKey, vehicles, rideMin, rideMinWork, direction]);
 
   const rawMinute = (clientX: number) => {
     const r = chart.current!.getBoundingClientRect();
@@ -92,22 +82,26 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
   const changed = extra.length > 0 || vehicles !== savedVehicles || rideMin !== savedMin || rideMinWork !== savedWork;
   const reset = () => { setExtra([]); setVehicles(savedVehicles); setRideMin(savedMin); setRideMinWork(savedWork); };
 
+  // Gedachte Fahrten sofort aus dem eigenen Stand zeigen; Dauer und Fahrzeug kommen vom Server
+  const planned = (sim?.rides || []).filter(r => r.extra != null);
   const blocks: Block[] = sim ? [
-    ...sim.rides.real.map(r => ({ start: r.start, end: r.end, extra: null, ride: r })),
-    // Position sofort aus dem eigenen Stand, nur die Dauer kommt vom Server
-    ...extra.map((m, i) => {
-      const start = drag?.index === i ? drag.minute : m;
-      const known = sim.rides.extra[i];
-      return { start, end: start + (known ? known[1] - known[0] : rideMin), extra: i, ride: null };
+    ...sim.rides.filter(r => r.extra == null),
+    ...extra.map((m, i): Block => {
+      const pickup = drag?.index === i ? drag.minute : m;
+      const known = planned.length === extra.length ? planned.find(r => r.extra === i) : planned.find(r => r.pickup === m);
+      if (!known) return { start: pickup, end: pickup + rideMin, pickup, arrive: pickup + rideMin / 2, lane: 0, direct: false, real: false, km: null, extra: i, from: null, to: null, ref: null, fresh: true };
+      const by = pickup - known.pickup;
+      return { ...known, extra: i, start: known.start + by, end: known.end + by, pickup, arrive: known.arrive + by };
     }),
   ] : [];
   const fleet = sim?.vehicles ?? vehicles;
-  const lanes = assignLanes(blocks, fleet);
+  const lanes = Array.from({ length: Math.max(fleet, ...blocks.map(b => b.lane + 1)) }, (_, li) => blocks.filter(b => b.lane === li));
   // Gleiche Nummer im Balken und in der Liste, nach Abholzeit
-  const listed = lanes.flatMap((lane, li) => lane.map(b => ({ b, lane: li }))).sort((x, y) => x.b.start - y.b.start || x.lane - y.lane);
-  const numberOf = new Map(listed.map((x, i) => [x.b, i + 1]));
+  const listed = [...blocks].sort((x, y) => x.pickup - y.pickup || x.lane - y.lane);
+  const numberOf = new Map(listed.map((b, i) => [b, i + 1]));
+  const before = (b: Block) => listed.filter(x => x.lane === b.lane && x.pickup < b.pickup).pop();
   const keyOf = (b: Block) => (b.extra != null ? `x${b.extra}` : `r${blocks.indexOf(b)}`);
-  const clock = (m: number) => (m < 0 ? `dün ${minutesToHHMM(Math.round(m) + DAY)}` : m >= DAY ? `ertesi gün ${minutesToHHMM(Math.round(m) - DAY)}` : minutesToHHMM(Math.round(m)));
+  const clock = (m: number) => { const r = Math.round(m); return r < 0 ? `dün ${minutesToHHMM(r + DAY)}` : r >= DAY ? `ertesi gün ${minutesToHHMM(r - DAY)}` : minutesToHHMM(r); };
   const slot = sim?.slots[customer / STEP];
   const state = slot ? slot[byCars ? 'cars' : 'window'] : null;
   // Zusammenhängende Zeiten mit gleichem Ergebnis, Ende = erste Uhrzeit, ab der es wieder anders ist
@@ -156,7 +150,7 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
       <div className={cn('space-y-3 transition-opacity', loading && 'opacity-60')}>
         {/* Zeitleiste: eine Zeile je Fahrzeug */}
         <div>
-          <p className="text-xs text-gray-500 mb-1">Araçlar. Boş yere dokun: hayali fahrt eklenir. Mavi fahrtı sürükle: saati değişir. Maviye dokun: silinir. Griye dokun: listede işaretlenir.</p>
+          <p className="text-xs text-gray-500 mb-1">Kutu, şoför Münih’ten çıkınca başlar, Münih’e dönünce biter; havaalanında yeni müşterisi varsa doğrudan ona geçer. Boş yere dokun: hayali fahrt eklenir. Mavi fahrtı sürükle: saati değişir. Maviye dokun: silinir. Griye dokun: listede işaretlenir.</p>
           <div ref={chart} className="relative select-none space-y-1">
             {lanes.map((lane, li) => {
               const none = li >= fleet;
@@ -165,12 +159,12 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
                   className={cn('relative h-9 rounded-lg cursor-copy overflow-hidden', none ? 'bg-red-50 ring-1 ring-inset ring-red-300' : 'bg-gray-100')}>
                   <span className={cn('absolute left-1.5 top-0.5 text-[10px]', none ? 'text-red-600 font-semibold' : 'text-gray-400')}>{none ? 'Araç yetmiyor' : `Araç ${li + 1}`}</span>
                   {lane.map(b => (
-                    <div key={keyOf(b)} title={`${clock(b.start)} – ${clock(b.end)}`}
+                    <div key={keyOf(b)} title={`Alış ${clock(b.pickup)} · araç ${clock(b.start)} – ${clock(b.end)} dolu`}
                       onClick={e => { e.stopPropagation(); if (b.extra == null) setPicked(picked === keyOf(b) ? null : keyOf(b)); }}
-                      onPointerDown={b.extra == null ? undefined : e => { e.preventDefault(); startDrag(b.extra!, b.start, e.clientX, e.pointerId); }}
+                      onPointerDown={b.extra == null ? undefined : e => { e.preventDefault(); startDrag(b.extra!, b.pickup, e.clientX, e.pointerId); }}
                       style={{ left: pct(b.start), width: `calc(${pct(b.end)} - ${pct(b.start)})` }}
-                      className={cn('absolute top-1 bottom-1 rounded-md flex items-center justify-center overflow-hidden whitespace-nowrap text-[11px] font-bold text-white tabular-nums', none ? 'bg-red-500' : b.extra != null ? 'bg-blue-500' : 'bg-slate-600', b.extra != null ? 'cursor-grab touch-none ring-1 ring-blue-700' : 'cursor-pointer', picked === keyOf(b) && 'ring-2 ring-amber-400')}>
-                      {numberOf.get(b)}{Math.min(DAY, b.end) - Math.max(0, b.start) >= 85 && <span className="hidden lg:inline font-medium">&nbsp;· {minutesToHHMM(((b.start % DAY) + DAY) % DAY)}</span>}
+                      className={cn('absolute top-1 bottom-1 rounded-md flex items-center justify-center overflow-hidden whitespace-nowrap text-[11px] font-bold text-white tabular-nums', none ? 'bg-red-500' : b.extra != null ? 'bg-blue-500' : 'bg-slate-600', b.extra != null ? 'cursor-grab touch-none ring-1 ring-blue-700' : 'cursor-pointer', b.fresh && 'opacity-50', picked === keyOf(b) && 'ring-2 ring-amber-400')}>
+                      {numberOf.get(b)}{Math.min(DAY, b.end) - Math.max(0, b.start) >= 85 && <span className="hidden lg:inline font-normal text-[10px]">&nbsp;{minutesToHHMM(((b.pickup % DAY) + DAY) % DAY)}</span>}
                     </div>
                   ))}
                 </div>
@@ -183,16 +177,22 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
 
         {listed.length > 0 && (
           <ul className="rounded-xl border border-gray-200 divide-y divide-gray-100 text-sm">
-            {listed.map(({ b, lane }) => {
-              const none = lane >= fleet;
+            {listed.map(b => {
+              const none = b.lane >= fleet;
+              const prev = b.direct ? before(b) : undefined;
               return (
                 <li key={keyOf(b)} className={cn('flex items-start gap-3 px-3 py-2', none && 'bg-red-50', picked === keyOf(b) && 'bg-amber-50')}
                   onClick={() => setPicked(picked === keyOf(b) ? null : keyOf(b))}>
                   <span className={cn('flex-shrink-0 w-6 h-6 rounded-md text-white text-xs font-bold flex items-center justify-center tabular-nums', none ? 'bg-red-500' : b.extra != null ? 'bg-blue-500' : 'bg-slate-600')}>{numberOf.get(b)}</span>
                   <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-gray-900">{clock(b.start)} <span className="font-normal text-gray-500">→ dönüş ~{clock(b.end)}</span>
-                      <span className={cn('ml-2 text-xs whitespace-nowrap', none ? 'font-semibold text-red-700' : 'font-normal text-gray-400')}>{none ? 'boş araç yok' : `Araç ${lane + 1}`}</span></p>
-                    <p className="text-xs text-gray-600 break-words">{b.ride ? <>{b.ride.from || 'Alış adresi yok'} → {b.ride.to || 'varış adresi yok'}{b.ride.km ? ` · ${Math.round(b.ride.km)} km` : ''} · {b.ride.ref || 'Takvim'}</> : 'Hayali fahrt'}</p>
+                    <p className="font-semibold text-gray-900">{clock(b.pickup)} <span className="font-normal text-gray-500">→ varış ~{clock(b.arrive)}</span>
+                      <span className={cn('ml-2 text-xs whitespace-nowrap', none ? 'font-semibold text-red-700' : 'font-normal text-gray-400')}>{none ? 'boş araç yok' : `Araç ${b.lane + 1}`}</span></p>
+                    <p className="text-xs text-gray-600 break-words">{b.extra == null ? <>{b.from || 'Alış adresi yok'} → {b.to || 'varış adresi yok'}{b.km ? ` · ${Math.round(b.km)} km` : ''} · {b.ref || 'Takvim'}</> : 'Hayali fahrt, Münih → Flughafen'}</p>
+                    <p className="text-xs text-gray-400">
+                      {prev ? <span className="font-semibold text-emerald-700">{numberOf.get(prev)} numaradan sonra doğrudan geçer</span> : <>Çıkış ~{clock(b.start)}</>}
+                      {b.end > b.arrive + 1 && <> · Münih’te ~{clock(b.end)}</>}
+                      {!b.real && ' · varsayılan süre'}
+                    </p>
                   </div>
                   {b.extra != null && <button type="button" onClick={e => { e.stopPropagation(); setExtra(x => x.filter((_, k) => k !== b.extra)); }} className="text-xs font-semibold text-gray-500 hover:text-red-600 px-2 py-1">Sil</button>}
                 </li>
@@ -205,6 +205,12 @@ export default function SmartSimulation({ vehicles: savedVehicles, rideMin: save
         <div>
           <label className="text-sm font-semibold text-gray-900 flex items-center justify-between">Müşterinin istediği saat <span className="text-lg font-bold tabular-nums">{minutesToHHMM(customer)}</span></label>
           <input type="range" min={0} max={DAY - STEP} step={STEP} value={customer} onChange={e => setCustomer(Number(e.target.value))} aria-label="Müşterinin istediği saat" className="w-full accent-gray-900" />
+          <div className="flex flex-wrap gap-2 mt-1">
+            {([['to', 'Havaalanına'], ['from', 'Havaalanından']] as const).map(([d, t]) => (
+              <button key={d} type="button" aria-pressed={direction === d} onClick={() => setDirection(d)}
+                className={cn('text-xs font-semibold px-3 py-1.5 rounded-lg border', direction === d ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-500 border-gray-200')}>{t}</button>
+            ))}
+          </div>
         </div>
         {verdict && (
           <div className={cn('rounded-xl border px-4 py-3', verdict.cls)} aria-live="polite">
