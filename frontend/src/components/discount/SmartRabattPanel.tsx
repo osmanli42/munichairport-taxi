@@ -101,12 +101,13 @@ export default function SmartRabattPanel({ onChanged, masterEnabled }: { onChang
   const netBad = !!net && net.gain != null && net.gain < 0 && (rep?.offered.n ?? 0) >= 50 && (rep?.holdout.n ?? 0) >= 20;
   const confText = net?.confidence === 'reliable' ? 'güvenilir' : net?.confidence === 'uncertain' ? 'henüz kesin değil' : 'veri az';
 
-  const signalToggles: Array<{ key: 'signalBehavior' | 'signalQuietDay' | 'signalGap' | 'signalEarly' | 'signalUsualQuiet' | 'leerEnabled'; title: string; desc: string }> = [
+  const signalToggles: Array<{ key: 'signalBehavior' | 'signalQuietDay' | 'signalGap' | 'signalEarly' | 'signalUsualQuiet' | 'signalLong' | 'leerEnabled'; title: string; desc: string }> = [
     { key: 'signalBehavior', title: 'Müşteri hareketi', desc: 'Geri dönme, bekleme, çıkış, tekrar gelme' },
     { key: 'signalQuietDay', title: 'Sakin gün', desc: 'Gün normalden az doluysa' },
     { key: 'signalGap', title: 'Boş saat', desc: 'En fazla 3 gün sonrası, 10–22, ±2 saatte fahrt yok' },
     { key: 'signalEarly', title: 'Erken rezervasyon', desc: `Fahrt ${form.earlyDays}+ gün sonra (uçak bileti gibi)` },
     { key: 'signalUsualQuiet', title: 'Genelde sakin saat', desc: '3 günden uzak tarihlerde: o gün ve saat son 8 haftada çoğunlukla boştu' },
+    { key: 'signalLong', title: 'Uzun yol', desc: '100 km ve üstü (ör. Avusturya): puanı 0,35, eşik 0,35 ya da altındaysa tek başına yeter' },
     { key: 'leerEnabled', title: 'Leerfahrt', desc: 'Boş dönen araca yakın: sabit %10, sürgüden bağımsız' },
   ];
 

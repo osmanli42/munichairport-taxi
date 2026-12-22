@@ -465,6 +465,7 @@ router.get('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
         signalEarly: (await apSetting('smart_signal_early', '1')) !== '0',
         earlyDays: Number(await apSetting('smart_early_days', '30')) || 30,
         signalUsualQuiet: (await apSetting('smart_signal_usual_quiet', '1')) !== '0',
+        signalLong: (await apSetting('smart_signal_long', '1')) !== '0',
         busyHours: (await apSetting('smart_busy_hours', '1')) !== '0',
         leerEnabled: dem.leerEnabled,
         capacityEnabled: dem.capacityEnabled,
@@ -583,6 +584,7 @@ router.put('/admin/autopilot', authenticateAdmin, async (req: Request, res: Resp
     await flag('smart_signal_behavior', b.signalBehavior);
     await flag('smart_signal_early', b.signalEarly);
     await flag('smart_signal_usual_quiet', b.signalUsualQuiet);
+    await flag('smart_signal_long', b.signalLong);
     await flag('smart_busy_hours', b.busyHours);
     if (b.earlyDays != null) await upsert('smart_early_days', String(Math.round(num(b.earlyDays, 7, 365, 30))));
     await flag('leer_discount_enabled', b.leerEnabled);

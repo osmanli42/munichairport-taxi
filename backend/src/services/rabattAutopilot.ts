@@ -36,13 +36,13 @@ export interface AutopilotContext {
 
 export interface AutopilotOffer { percent: number; holdout: boolean; offerId: number | null }
 
-interface Settings { holdoutPct: number; weeklyBudget: number | null; minScore: number; signalQuietDay: boolean; signalGap: boolean; signalBehavior: boolean; signalEarly: boolean; earlyDays: number; signalUsualQuiet: boolean; busyHours: boolean; source: string; direction: string }
+interface Settings { holdoutPct: number; weeklyBudget: number | null; minScore: number; signalQuietDay: boolean; signalGap: boolean; signalBehavior: boolean; signalEarly: boolean; earlyDays: number; signalUsualQuiet: boolean; signalLong: boolean; busyHours: boolean; source: string; direction: string }
 
 let settingsCache: { at: number; s: Settings } | null = null;
 async function settings(): Promise<Settings> {
   if (settingsCache && Date.now() - settingsCache.at < 30_000) return settingsCache.s;
   const rows = await query<{ setting_key: string; setting_value: string }>(
-    `SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('autopilot_holdout_pct', 'autopilot_weekly_budget', 'autopilot_min_score', 'smart_signal_quiet_day', 'smart_signal_gap', 'smart_signal_behavior', 'smart_signal_early', 'smart_early_days', 'smart_signal_usual_quiet', 'smart_busy_hours', 'smart_source', 'smart_direction')`);
+    `SELECT setting_key, setting_value FROM settings WHERE setting_key IN ('autopilot_holdout_pct', 'autopilot_weekly_budget', 'autopilot_min_score', 'smart_signal_quiet_day', 'smart_signal_gap', 'smart_signal_behavior', 'smart_signal_early', 'smart_early_days', 'smart_signal_usual_quiet', 'smart_signal_long', 'smart_busy_hours', 'smart_source', 'smart_direction')`);
   const v = (k: string) => rows.find(r => r.setting_key === k)?.setting_value;
   const num = (x: string | undefined, d: number) => (x != null && x !== '' && Number.isFinite(Number(x)) ? Number(x) : d);
   const budget = v('autopilot_weekly_budget');
@@ -56,6 +56,7 @@ async function settings(): Promise<Settings> {
     signalEarly: v('smart_signal_early') !== '0',
     earlyDays: Math.min(365, Math.max(7, num(v('smart_early_days'), 30))),
     signalUsualQuiet: v('smart_signal_usual_quiet') !== '0',
+    signalLong: v('smart_signal_long') !== '0',
     busyHours: v('smart_busy_hours') !== '0',
     source: v('smart_source') || 'all',
     direction: v('smart_direction') || 'all',
@@ -144,6 +145,10 @@ const GAP_MAX_DAYS = 3;
 const EARLY_WEIGHT = 0.25;
 const USUAL_QUIET_WEIGHT = 0.25;
 const USUAL_WEEKS = 8;
+// Weite Fahrten (Österreich, Bodensee …) bringen je Auftrag am meisten: ab hier zusammen mit dem
+// Wert unten 0,35, also schon beim ersten Preis genug für einen lockeren Regler.
+export const LONG_TRIP_KM = 100;
+const LONG_TRIP_WEIGHT = 0.2;
 
 /**
  * Ist diese Stunde an diesem Wochentag üblicherweise leer? Blick auf dieselbe Uhrzeit (±2 h) an
@@ -248,12 +253,13 @@ export async function needScore(ctx: AutopilotContext, s: Settings, offerAgeSec:
     behavior = clamp(behavior, 0.45);
   }
 
-  // Wert (höchstens 0,15)
-  const value = ctx.km >= 60 ? 0.15 : ctx.km >= 40 ? 0.09 : 0.05;
+  // Wert (höchstens 0,15, weite Fahrt 0,35)
+  let value = ctx.km >= 60 ? 0.15 : ctx.km >= 40 ? 0.09 : 0.05;
+  if (s.signalLong && ctx.km >= LONG_TRIP_KM) { value += LONG_TRIP_WEIGHT; signals.push('long_trip'); }
   if (ctx.km >= 40) reasons.push(`${Math.round(ctx.km)} km`);
 
   if (block) reasons.push('Telefon/WhatsApp');
-  const score = demand + behavior + value;
+  const score = clamp(demand + behavior + value);
   return { score: Math.round(score * 1000) / 1000, signals, reasons, block };
 }
 

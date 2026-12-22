@@ -551,7 +551,7 @@ export interface AutopilotSettings {
   enabled: boolean; maxPercent: number; minKm: number; excludeStamm: boolean; excludeBusiness: boolean;
   ignorePgFloor: boolean; roundtripPercent: number; holdoutPct: number; weeklyBudget: number; minScore: number;
   signalQuietDay: boolean; signalGap: boolean; signalBehavior: boolean; leerEnabled: boolean;
-  signalEarly: boolean; earlyDays: number; signalUsualQuiet: boolean; busyHours: boolean;
+  signalEarly: boolean; earlyDays: number; signalUsualQuiet: boolean; signalLong: boolean; busyHours: boolean;
   capacityEnabled: boolean; capacityVehicles: number; capacityByCars: boolean; capacityWindow: number; rideMin: number; rideMinWork: number; workFrom: number; workTo: number; priceNotice: boolean;
   zoneInside: boolean; zoneOutside: boolean; stammFrom: number; visitorScope: 'alle' | 'fern' | 'nah';
   vehicles: string[]; weekdays: number[]; tripFrom: number | null; tripTo: number | null;

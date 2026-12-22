@@ -1731,6 +1731,7 @@ export async function initializeDatabase(): Promise<void> {
       ['smart_signal_early', '1'],
       ['smart_early_days', '30'],
       ['smart_signal_usual_quiet', '1'],
+      ['smart_signal_long', '1'],
       ['smart_busy_hours', '1'],
       ['smart_price_notice_enabled', '1'],
       // Saisonale Hero-Bilder der Startseite: Zeitraum (Berliner Datum, beide Tage inklusive) → Bild.
