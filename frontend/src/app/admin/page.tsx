@@ -31,6 +31,7 @@ import MarketingTab from '@/components/marketing/MarketingTab';
 import FinalConfirmButton from '@/components/booking/FinalConfirmButton';
 import { GutscheinButton } from '@/components/discount/PersonalLinkPanel';
 import AdminAddressField from '@/components/AdminAddressField';
+import BookingsBoard from '@/components/bookings/BookingsBoard';
 import { returnLeg } from '@/lib/returnLeg';
 import { STOP_LEG_LABEL } from '@/lib/stopLeg';
 import RabatteTab from '@/components/RabatteTab';
@@ -144,6 +145,10 @@ export default function AdminPage() {
   const [pagination, setPagination] = useState<{ total: number; page: number; pages: number; total_price?: number }>({ total: 0, page: 1, pages: 1 });
   const [prices, setPrices] = useState<Price[]>([]);
   const [filters, setFilters] = useState({ status: '', vehicle_type: '', search: '', date_from: '', date_to: '', payment: '', customer: '', rechnung: '', paid: '', source: '', trip: '', repeat: '', same_as: '', same_as_label: '', sort: '' });
+  // Buchungen: neue Ansicht (components/bookings) oder die klassische Tabelle, je Browser gemerkt
+  const [bookingsView, setBookingsView] = useState<'new' | 'classic'>('new');
+  useEffect(() => { try { if (localStorage.getItem('bookings_view') === 'classic') setBookingsView('classic'); } catch { /* ignore */ } }, []);
+  const changeBookingsView = (v: 'new' | 'classic') => { setBookingsView(v); try { localStorage.setItem('bookings_view', v); } catch { /* ignore */ } window.scrollTo({ top: 0 }); };
   const [loading, setLoading] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
@@ -677,6 +682,23 @@ export default function AdminPage() {
     setEditRecalcArmed(true);
   }
 
+  // Neue Buchung mit den Daten einer alten; swap = Rückfahrt (Von und Nach getauscht). Datum, Preis und Karte werden nicht übernommen.
+  function copyBooking(b: Booking, swap: boolean) {
+    openCreateModal();
+    const from = swap ? b.dropoff_address : b.pickup_address, to = swap ? b.pickup_address : b.dropoff_address;
+    const seats = parseChildSeatCounts(b.child_seat_details);
+    setEditForm(prev => ({
+      ...prev, name: b.name, email: b.email, phone: b.phone, language: b.language || 'de', pickup_address: from, dropoff_address: to,
+      vehicle_type: b.vehicle_type, passengers: b.passengers, luggage_count: b.luggage_count || 0, child_seat: b.child_seat || 0, child_seat_details: b.child_seat_details,
+      payment_method: b.payment_method === 'ueberweisung' ? 'ueberweisung' : 'cash',
+    }));
+    setEditPickupValid(from || '');
+    setEditDropoffValid(to || '');
+    setEditChildSeatBabyschale(seats.babyschale);
+    setEditChildSeatKindersitz(seats.kindersitz);
+    setEditChildSeatSitzerhoehung(seats.sitzerhoehung);
+  }
+
   // Auto-calculate price when both addresses are confirmed in edit/create modal
   useEffect(() => {
     if (!editPickupValid || !editDropoffValid) return;
@@ -1071,7 +1093,18 @@ export default function AdminPage() {
         )}
 
         {/* Bookings */}
-        {activeTab === 'bookings' && (
+        {activeTab === 'bookings' && bookingsView === 'new' && (
+          <BookingsBoard
+            shell={filters} onShellSearchTaken={() => setFilters(p => ({ ...p, search: '' }))}
+            changed={bookings} tick={dashboardTick}
+            autoInvoice={(b) => !!autoRechnungViaZahlungsart(b, settings)}
+            onCharge={handleChargeSavedCard}
+            onFull={(b) => { setSelectedBooking(b); setShowCardPopup(false); }}
+            onEdit={openEditModal} onCancel={setCancelTarget} onDelete={deleteBooking}
+            onNew={openCreateModal} onCopy={copyBooking} onClassic={() => changeBookingsView('classic')}
+          />
+        )}
+        {activeTab === 'bookings' && bookingsView === 'classic' && (
           <div className="space-y-4">
             {/* Filters */}
             <div className="bg-white rounded-2xl p-4 shadow-sm">
@@ -1209,7 +1242,13 @@ export default function AdminPage() {
             </div>
 
             {/* New Booking Button */}
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => changeBookingsView('new')}
+                className="flex items-center gap-2 bg-white hover:bg-gray-50 border border-gray-300 text-gray-800 px-4 py-2 rounded-xl text-sm font-medium transition-colors"
+              >
+                Neue Ansicht
+              </button>
               <button
                 onClick={() => openCreateModal()}
                 className="flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-xl text-sm font-medium transition-colors"

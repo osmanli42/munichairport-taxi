@@ -785,12 +785,41 @@ export const adminApi = {
     repeat?: string;
     same_as?: string;
     sort?: string;
+    // Neue Buchungen-Ansicht (backend/src/services/bookingBoard.ts)
+    q?: string;
+    live?: string;
+    queue?: string;
+    booked_from?: string;
+    booked_to?: string;
+    ids?: string;
     page?: number;
     limit?: number;
   }) => {
     // Leere Filter nicht mitschicken
     const clean = Object.fromEntries(Object.entries(params || {}).filter(([, v]) => v !== '' && v != null));
     const response = await api.get('/admin/bookings', { params: clean });
+    return response.data;
+  },
+
+  /** Buchungen-Tab, neue Ansicht: Zahlen im Kopf, Monat, Fahrer und Kunden (nur Lesen). */
+  getBoardOverview: async (from?: string): Promise<import('@/components/bookings/model').Overview> => {
+    const response = await api.get('/admin/bookings-board/overview', { params: from ? { from } : {} });
+    return response.data;
+  },
+  getBoardMonth: async (month: string): Promise<{ month: string; today: string; legs: import('@/components/bookings/model').MonthLeg[] }> => {
+    const response = await api.get('/admin/bookings-board/month', { params: { month } });
+    return response.data;
+  },
+  getBoardDrivers: async (ids: number[]): Promise<Record<string, string[]>> => {
+    const response = await api.get('/admin/bookings-board/drivers', { params: { ids: ids.join(',') } });
+    return response.data;
+  },
+  getBoardCustomers: async (params: { sort: string; group: string; search: string; limit: number }): Promise<import('@/components/bookings/model').CustomerPage> => {
+    const response = await api.get('/admin/bookings-board/customers', { params });
+    return response.data;
+  },
+  getBoardCustomer: async (bookingId: number): Promise<import('@/components/bookings/model').CustomerOf> => {
+    const response = await api.get(`/admin/bookings-board/customer/${bookingId}`);
     return response.data;
   },
 

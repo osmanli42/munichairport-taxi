@@ -20,6 +20,7 @@ import { isOwnEmail, ownEmailSql, OWN_PHONE_E164 } from '../utils/recipient';
 import { mailOpenPixelUrl } from '../utils/bookingConfirmToken';
 import { todayBookedTotals } from './admin-dashboard';
 import { normalizeStopLeg } from '../utils/stopLeg';
+import { boardFilters } from '../services/bookingBoard';
 
 
 
@@ -294,6 +295,9 @@ router.get('/bookings', authenticateAdmin, async (req: AuthRequest, res: Respons
         params.push(mail, mail, phone, phone);
       }
     }
+
+    // Neue Buchungen-Ansicht: Arbeitslisten, Freitext, Buchungstag … (services/bookingBoard.ts)
+    for (const f of await boardFilters(req.query as Record<string, string>)) { sql += ` AND ${f.sql}`; params.push(...f.params); }
 
     const pageNum = Math.max(1, parseInt(page));
     const limitNum = Math.min(100, Math.max(1, parseInt(limit)));
