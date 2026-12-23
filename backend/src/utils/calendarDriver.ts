@@ -2,7 +2,7 @@
 // z. B. „✅ Kk ödendi Abdülkadir“, „✅ 2xBus16 M.ALi & Saban“ („Taxi gitti“ = Fremdtaxi).
 // Genutzt vom Fahrerplan-Widget und von der Statistik „Uns bleibt“.
 
-const DRIVER_NOISE = /^(kk|ödendi|odendi|ödedi|bende|bargeld|bar|taxi|bus\S*|\d*x\S*|sitz\S*|maxi\S*|get-?e|rechnung\S*|g[öo]n\S*|kombi|van|fs-nr|nr|stamm|kein|e-?mail|ile|ok|iptal\S*|yok|var|\d+\S*)$/i;
+const DRIVER_NOISE = /^(kk|ödendi|odendi|ödedi|bende|bargeld|bar|taxi|bus\S*|\d*x\S*|sitz\S*|maxi\S*|get-?e|rechnung\S*|g[öo]n\S*|kombi|van|fs-nr|nr|stamm|kein|e-?mail|ile|ok|iptal\S*|yok|var|al[ıi]nd[ıi]|kindersitz\S*|\d+\S*)$/i;
 
 export function driverTokens(location: string): string[] {
   // "Taxi Gitti" = handed over to another taxi.
