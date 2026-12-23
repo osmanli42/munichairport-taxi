@@ -603,11 +603,13 @@ export interface DispoRide {
   answer?: { from: number; to: number; local: boolean } | null; inCalendar?: number | null; // nur im jetzigen Plan; local = Buchung und Kalender stehen noch auf from; inCalendar = andere Zeit im Kalender
   driver: string | null; out: boolean; unknown: string | null; // Name im Google Kalender (out = fährt nicht für uns); unknown = Wort, das kein bekannter Fahrer ist
   shared: boolean; clash: boolean; away: boolean; // mehrere Wagen für eine Fahrt / von Hand anders geplant als im Kalender / der eigene Wagen des Fahrers ist belegt
+  entry?: boolean; write?: string | null; wrote?: string | null; // steht im Kalender / von Hand anders geplant als dort: vorgeschlagener Name / vom Dispo-Tab eingetragen, vorher stand dieser Name ('' = niemand)
   alone?: boolean; // nur im Vorschlag: hilft auch, wenn die anderen Gäste ablehnen
 }
 /** offer = Plan, wenn alle gefragten Gäste zusagen; note = Hinweis zur letzten Änderung */
 export interface DispoDay {
   date: string; cars: string[]; vans: boolean[]; now: number | null; traffic: { known: number; total: number; asks: number; limit: number } | null; shiftMax: number; byCalendar: boolean; connected: boolean; // connected = Zusagen ändern auch Buchung und Kalender
+  names: { cars: string[][]; out: string[] }; // wen man in den Kalender eintragen kann: je Wagen, für Partner-Fahrten
   rides: DispoRide[]; offer: DispoRide[] | null; note?: string;
 }
 export interface DispoMove { key: string; lane: number | null } // null = wieder automatisch planen
@@ -625,6 +627,8 @@ export const dispoApi = {
   shiftMax: async (date: string, minutes: number): Promise<DispoDay> => (await api.put('/admin/dispo/shift-max', { date, minutes })).data,
   /** Zusage, die nur im Dispo-Tab gilt, in Buchung und Kalender eintragen */
   writeAnswer: async (date: string, key: string): Promise<DispoDay> => (await api.put('/admin/dispo/shift/write', { date, key })).data,
+  /** Von Hand geplante Fahrer in den Kalender eintragen; name null = Eintrag zurücknehmen */
+  writeDrivers: async (date: string, writes: { key: string; name: string | null }[]): Promise<DispoDay> => (await api.put('/admin/dispo/driver', { date, writes }, { timeout: 120000 })).data,
   connect: async (date: string, on: boolean): Promise<DispoDay> => (await api.put('/admin/dispo/calendar', { date, on })).data,
   /** Antwort des Gasts: to = from heißt abgelehnt, null nimmt die Antwort zurück */
   answer: async (date: string, key: string, from: number, to: number | null): Promise<DispoDay> => (await api.put('/admin/dispo/shift', { date, key, from, to })).data,

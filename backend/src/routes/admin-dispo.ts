@@ -2,7 +2,7 @@
 import { Router, Request, Response } from 'express';
 import { authenticateAdmin } from '../middleware/auth';
 import { berlinDateSql } from '../utils/berlinTime';
-import { answerShift, dispoDay, lockDay, readDay, rereadCalendar, ridesPerDay, saveCalendarConnected, saveCalendarDrivers, saveCarNames, saveCarVans, saveShiftMax, saveTraffic, setLane, unlockDay, writeShift } from '../services/dispo';
+import { answerShift, dispoDay, lockDay, readDay, rereadCalendar, ridesPerDay, saveCalendarConnected, saveCalendarDrivers, saveCarNames, saveCarVans, saveShiftMax, saveTraffic, setLane, unlockDay, writeDrivers, writeShift } from '../services/dispo';
 import { PARTNER } from '../services/dispoPlan';
 import { SHIFT_CHOICES } from '../services/dispoShift';
 
@@ -44,6 +44,13 @@ router.put('/ride', handle(async (date, req) => {
   if (!moves.length || moves.some(m => !rides.some(r => r.info.key === m?.key))) return 'Fahrt bu günde bulunamadı, sayfayı yenile';
   if (moves.some(({ lane }) => lane !== null && lane !== PARTNER && !(Number.isInteger(lane) && Number(lane) >= 0 && Number(lane) < day.vanCar.length))) return 'Araç geçersiz';
   for (const { key, lane } of moves) await setLane(date, rides.find(r => r.info.key === key)!, lane as number | null);
+}));
+// Von Hand geplante Fahrer in den Kalender eintragen; name = null nimmt den Eintrag zurück
+router.put('/driver', handle(async (date, req) => {
+  const writes: { key?: unknown; name?: unknown }[] = Array.isArray(req.body?.writes) ? req.body.writes : [];
+  if (!writes.length || writes.length > 100 || writes.some(w => typeof w?.key !== 'string' || !(w.name === null || typeof w.name === 'string')) || new Set(writes.map(w => w.key)).size < writes.length) return 'Şoför geçersiz';
+  const done = await writeDrivers(date, writes as { key: string; name: string | null }[]);
+  return 'error' in done ? done.error : done;
 }));
 router.post('/lock', handle(date => lockDay(date)));
 router.post('/unlock', handle(date => unlockDay(date)));

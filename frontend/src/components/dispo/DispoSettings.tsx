@@ -43,6 +43,7 @@ export default function DispoSettings({ day, busy, onNames, onVans, onCalendar, 
         ))}</ul>
         <label className="mt-3 flex min-h-[40px] cursor-pointer items-center gap-2 text-sm font-semibold text-gray-900"><input type="checkbox" checked={day.byCalendar} disabled={busy} onChange={e => onCalendar(e.target.checked)} className="h-4 w-4 accent-primary-600" /> Takvimdeki şoförü kullan</label>
         <p className="mt-1 text-xs text-gray-600">Takvimde şoför yazıyorsa fahrt onun aracına konur. Araç adına şoförlerini yaz, araya / koy. İki araçta adı geçen şoför hangisi uygunsa onu alır. Burada adı olmayan ve bizim şoförümüz olmayanlar Partner satırına gider.</p>
+        <p className="mt-2 text-xs text-gray-600">Dispo’da şoför değiştirirsen takvim ancak sen „Takvime yaz“ deyince değişir.</p>
       </div>
       <div>
         <h3 id="dispo-shift" className="mb-2 text-sm font-bold text-gray-900">Müşteri saati en çok ne kadar kayabilir?</h3>

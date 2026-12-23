@@ -2,9 +2,9 @@
 
 // Dispo: Tagesplan je Fahrzeug. Das System plant alle Fahrten; was der Admin verschiebt, bleibt fest (Schloss) und der
 // Rest wird darum herum neu geplant. Nachrichten schickt der Admin selbst; Buchung und Kalender ändern sich nur mit „Kabul etti“,
-// wenn der Tab mit dem Kalender verbunden ist, oder mit „Takvime yaz“.
+// wenn der Tab mit dem Kalender verbunden ist, oder mit „Takvime yaz“. Andere Fahrer kommen nur mit „Takvime yaz“ in den Kalender.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Lock, RefreshCw, Settings2, Undo2, Wand2, X } from 'lucide-react';
+import { CalendarCheck2, ChevronLeft, ChevronRight, Lock, RefreshCw, Settings2, Undo2, Wand2, X } from 'lucide-react';
 import { dispoApi, DispoDay, DispoMove, DispoRide } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import AskCustomers, { Answer } from './dispo/AskCustomers';
@@ -12,10 +12,12 @@ import DispoBoard from './dispo/DispoBoard';
 import DispoLists from './dispo/DispoLists';
 import DispoSettings from './dispo/DispoSettings';
 import RideDrawer from './dispo/RideDrawer';
+import WriteDrivers, { unwritten, WriteDriver } from './dispo/WriteDrivers';
 import { BTN } from './dispo/parts';
-import { addDays, berlinDate, berlinMinute, dayName, euro, gapOf, OPEN, PARTNER, revenue } from './dispo/plan';
+import { addDays, berlinDate, berlinMinute, dayName, driverName, euro, gapOf, OPEN, PARTNER, revenue } from './dispo/plan';
 
 const REFRESH_MS = 2 * 60_000;
+type ToWrite = { name: string; run: () => void }; // Fahrer, den „Takvime … yaz“ einträgt
 const NOTICE = 90; // Minuten vor der Abholung, ab denen niemand mehr gefragt wird
 
 export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number) => void }) {
@@ -29,7 +31,7 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
   const [picked, setPicked] = useState<string | null>(null);
   const [hot, setHot] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
-  const [toast, setToast] = useState<{ text: string; undo?: () => void; stay?: boolean } | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void; write?: ToWrite; stay?: boolean } | null>(null);
   const [now, setNow] = useState(berlinMinute());
   const request = useRef(0), working = useRef(0);
 
@@ -72,20 +74,20 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
   const isToday = date === berlinDate(0), minute = isToday ? now : null;
 
   /** Fahrten umsetzen: sofort zeigen, der Server plant den Rest neu. */
-  const move = async (moves: DispoMove[], text: string, undoable = true, say = (_: DispoDay) => text) => {
+  const move = async (moves: DispoMove[], text: string, undoable = true, after = (_: DispoDay): { text: string; write?: ToWrite } => ({ text })) => {
     const old = day!, to = new Map(moves.map(m => [m.key, m.lane]));
     const before = moves.map(m => { const r = base.find(b => b.key === m.key)!; return { key: m.key, lane: r.fixed ? r.lane : null }; });
     const put = (r: DispoRide) => { const lane = to.get(r.key); return lane == null ? r : { ...r, lane, fixed: true }; };
     setDay({ ...old, rides: old.rides.map(put), offer: old.offer && old.offer.map(put) });
     const d = await load(() => dispoApi.move(date, moves));
-    if (d) setToast({ text: say(d), undo: undoable ? () => void move(before, 'Geri alındı.', false) : undefined });
+    if (d) setToast({ ...after(d), undo: undoable ? () => void move(before, 'Geri alındı.', false) : undefined });
     else if (d === null) { setDay(cur => (cur && cur.date === old.date ? old : cur)); void load(() => dispoApi.day(date), true); }
   };
   const label = (key: string) => `${numberOf.get(key)} numara`;
   const toLane = (key: string, lane: number | null) => {
     const by = day!.rides.find(r => r.key === key)?.driver;
     const said = lane === null ? (by ? `${label(key)} yine takvimdeki gibi: ${by}.` : `${label(key)} otomatik planlanıyor.`) : lane === PARTNER ? `${label(key)} partnere verildi.` : `${label(key)} ${day!.cars[lane]} için kilitlendi.`;
-    void move([{ key, lane }], said, true, d => { const r = d.rides.find(x => x.key === key); return r?.clash ? `${said} Takvimde hâlâ ${r.driver} yazıyor, orada da değiştir.` : said; });
+    void move([{ key, lane }], said, true, d => { const r = d.rides.find(x => x.key === key); return r?.write ? { text: `${said} Takvimde ${r.driver ? `hâlâ ${driverName(r.driver)} yazıyor` : 'şoför yazmıyor'}.`, write: { name: driverName(r.write), run: () => void writeDrivers([{ key, name: r.write! }]) } } : { text: said }; });
   };
   const suggest = async () => {
     const before = new Map(base.map(r => [r.key, r.lane])), locks = base.filter(r => r.fixed && r.lane >= 0).map(r => ({ key: r.key, lane: r.lane }));
@@ -107,6 +109,12 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
     const d = await load(() => dispoApi.writeAnswer(date, r.key));
     if (d?.note) setToast({ text: d.note, stay: true, undo: () => void answer(r, null) });
   };
+  const writeDrivers: WriteDriver = async writes => {
+    const d = await load(() => dispoApi.writeDrivers(date, writes));
+    const undo = d ? writes.filter(w => w.name && d.rides.some(r => r.key === w.key && r.wrote != null)).map(w => ({ key: w.key, name: null })) : [];
+    if (d?.note) setToast({ text: d.note, stay: true, undo: undo.length ? () => void writeDrivers(undo) : undefined });
+    else if (d === null) void load(() => dispoApi.day(date), true);
+  };
   const connect = async (on: boolean) => {
     const d = await load(() => dispoApi.connect(date, on));
     if (d) setToast({ text: on ? 'Takvime bağlandı. Önceden işaretlediğin saatler kendiliğinden yazılmaz, onlarda „Takvime yaz“ de.' : 'Bağlantı kesildi. Takvime yazılmış saatler yerinde kalır.' });
@@ -123,6 +131,9 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
     { label: 'En dar geçiş', value: late ? 'geç kalınır' : slacks.length ? `${Math.min(...slacks)} dk` : 'yok', hint: late ? `${late} müşteri bekler` : tight ? `${tight} sıkışık geçiş` : 'herkes zamanında alınır', bad: late > 0 },
   ];
 
+  const toWrite = unwritten(base).length;
+  const showWrites = () => { const box = document.getElementById('dispo-write'); box?.scrollIntoView({ block: 'start' }); box?.focus({ preventScroll: true }); };
+
   const ride = picked ? rides.find(r => r.key === picked) : undefined;
   const step = (by: number) => setPicked(rides[(rides.findIndex(r => r.key === picked) + by + rides.length) % rides.length].key);
   const canAsk = !!ride && !ride.shared && !ride.fromAir && !ride.answer && ride.lane !== PARTNER && (date > berlinDate(0) || (isToday && ride.pickup >= now + NOTICE));
@@ -138,6 +149,7 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
       ) : <h3 className="px-1 font-bold text-gray-900">Günün planı</h3>}
       <button type="button" disabled={busy} onClick={() => void suggest()} title="Araç kilitlerini açar ve baştan planlar. Partnerdekiler partnerde, takvimde şoförü yazanlar o şoförde kalır" className={BTN.main}><Wand2 size={15} aria-hidden /> En iyi planı öner</button>
       {!offered && <button type="button" disabled={busy} onClick={() => void lock()} className={BTN.plain}><Lock size={15} aria-hidden /> Bu planı kilitle</button>}
+      {toWrite > 0 && <button type="button" onClick={showWrites} title="Şoförü değişen fahrtları gösterir" className={BTN.warn}><CalendarCheck2 size={15} aria-hidden /> Takvime yaz ({toWrite})</button>}
     </>
   );
 
@@ -179,17 +191,21 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
         ))}</dl>
         <AskCustomers day={day} numberOf={numberOf} busy={busy} onAnswer={answer} onWrite={r => void write(r)} onPick={setPicked} />
         <DispoBoard day={day} rides={rides} numberOf={numberOf} now={minute} picked={picked} hot={hot} onPick={k => setPicked(p => (p === k ? null : k))} onHot={setHot} onMove={toLane} tools={tools} />
+        <WriteDrivers day={day} numberOf={numberOf} busy={busy} onWrite={writeDrivers} onDrop={key => toLane(key, null)} onPick={setPicked} />
         <DispoLists day={day} rides={rides} numberOf={numberOf} busy={busy} picked={picked} hot={hot} onPick={setPicked} onHot={setHot} onMove={(m, t) => void move(m, t)} />
       </>}
     </div>
-    {day && ride && <RideDrawer ride={ride} number={numberOf.get(ride.key)!} day={day} busy={busy} canAsk={canAsk} onClose={close} onStep={step} onLane={lane => toLane(ride.key, lane)} onAnswer={answer} onWrite={r => void write(r)} onOpenBooking={onOpenBooking} />}
+    {day && ride && <RideDrawer ride={ride} number={numberOf.get(ride.key)!} day={day} busy={busy} canAsk={canAsk} onClose={close} onStep={step} onLane={lane => toLane(ride.key, lane)} onAnswer={answer} onWrite={r => void write(r)} onDriver={writeDrivers} onOpenBooking={onOpenBooking} />}
     <div role="status" className={`pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4 ${picked ? 'top-3 sm:top-auto sm:bottom-4' : 'bottom-4'}`}>
       {err && day ? <div className="pointer-events-auto flex max-w-lg items-center gap-3 rounded-xl bg-red-700 py-2 pl-4 pr-2 text-sm font-semibold text-white shadow-xl">
         <span className="min-w-0">{err}</span>
         <button type="button" onClick={() => setErr('')} aria-label="Hatayı kapat" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg hover:bg-white/10"><X size={16} /></button>
-      </div> : toast && <div className="pointer-events-auto flex max-w-lg items-center gap-3 rounded-xl bg-primary-900 py-2 pl-4 pr-2 text-sm font-medium text-white shadow-xl">
-        <span className="min-w-0">{toast.text}</span>
-        {toast.undo && <button type="button" onClick={() => { const undo = toast.undo!; setToast(null); undo(); }} className="inline-flex min-h-[36px] flex-shrink-0 items-center gap-1 rounded-lg px-2 font-bold text-gold-400 hover:bg-white/10"><Undo2 size={14} aria-hidden /> Geri al</button>}
+      </div> : toast && <div className={cn('pointer-events-auto flex max-w-lg gap-3 rounded-xl bg-primary-900 py-2 pl-4 pr-2 text-sm font-medium text-white shadow-xl', toast.write ? 'items-start' : 'items-center')}>
+        <div className={cn('flex min-w-0 flex-1 items-center', toast.write ? 'flex-wrap gap-x-2 gap-y-1.5 py-1' : 'gap-3')}>
+          <span className={cn('min-w-0', toast.write ? 'basis-full' : 'flex-1')}>{toast.text}</span>
+          {toast.write && <button type="button" onClick={() => { const { run } = toast.write!; setToast(null); run(); }} className="inline-flex min-h-[36px] flex-shrink-0 items-center gap-1 rounded-lg bg-gold-400 px-3 font-bold text-primary-900 hover:bg-gold-300"><CalendarCheck2 size={14} aria-hidden /> Takvime {toast.write.name} yaz</button>}
+          {toast.undo && <button type="button" onClick={() => { const undo = toast.undo!; setToast(null); undo(); }} className="inline-flex min-h-[36px] flex-shrink-0 items-center gap-1 rounded-lg px-2 font-bold text-gold-400 hover:bg-white/10"><Undo2 size={14} aria-hidden /> Geri al</button>}
+        </div>
         <button type="button" onClick={() => setToast(null)} aria-label="Mesajı kapat" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-white/80 hover:bg-white/10"><X size={16} /></button>
       </div>}
     </div>

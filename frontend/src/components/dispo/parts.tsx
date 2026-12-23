@@ -12,6 +12,7 @@ const base = `inline-flex min-h-[40px] items-center justify-center gap-1.5 round
 export const BTN = {
   main: `${base} bg-primary-600 text-white hover:bg-primary-700`,
   plain: `${base} border border-gray-300 bg-white text-gray-800 hover:bg-gray-50`,
+  warn: `${base} border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100`,
   yes: `${base} bg-emerald-700 text-white hover:bg-emerald-800`,
   icon: `inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-50 ${focus}`,
 };

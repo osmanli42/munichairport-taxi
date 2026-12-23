@@ -1044,6 +1044,8 @@ export async function initializeDatabase(): Promise<void> {
     `);
     // Fahrer, der beim Festlegen im Kalender stand; steht dort inzwischen ein anderer, gilt wieder der Kalender
     try { await conn.execute(`ALTER TABLE dispo_plan ADD COLUMN driver VARCHAR(120) NOT NULL DEFAULT ''`); } catch { /* exists */ }
+    // Hat der Dispo-Tab den Fahrer in den Kalender geschrieben: wer vorher dort stand ('' = niemand), für „Geri al“
+    try { await conn.execute(`ALTER TABLE dispo_plan ADD COLUMN was VARCHAR(120) DEFAULT NULL`); } catch { /* exists */ }
     // Dispo-Tab: Antwort des Gasts auf eine andere Abholzeit (Minuten ab 00:00); to_min = from_min heißt abgelehnt
     await conn.execute(`
       CREATE TABLE IF NOT EXISTS dispo_shift (

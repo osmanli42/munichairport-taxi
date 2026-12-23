@@ -6,9 +6,10 @@ import { berlinDateSql } from '../utils/berlinTime';
 import { stopLegs } from '../utils/stopLeg';
 import { syncCalendarRides } from './calendarRides';
 import { calendarRideKey, demandSettings, forgetDay, plannedRides, rideMinutesOn, shift, trafficAt } from './demandPace';
-import { calendarOf, Crew, crewReader, Driver, NO_CREW } from './dispoDrivers';
+import { calendarOf, Crew, crewReader, Driver, keyOf, NO_CREW } from './dispoDrivers';
 import { Bound, Day, driveRow, fit, PARTNER, Plan, planDay, transferBounds } from './dispoPlan';
 import { answersOf, askFrom, minuteNow, movesOf, saveAnswer, SHIFT_DEFAULT, undoAnswer, validAnswer, writeAnswer } from './dispoShift';
+import { unwriteDriver, writeDriver, writeNames } from './dispoWrite';
 import { BASE, pairMinutes } from './driveTimes';
 import { Job } from './fleetPlan';
 import { loadCostSettings } from './netEarnings';
@@ -101,18 +102,18 @@ export async function readDay(date: string) {
     return { ...r, at, answer, job: answer?.local ? shift(r.job, answer.to - at) : r.job };
   }).sort((a, b) => a.job.pickup - b.job.pickup);
   const shiftMax = typeof limit === 'number' ? limit : SHIFT_DEFAULT, byCalendar = useCalendar !== false;
-  const crewOf = crewReader(Array.from({ length: cars }, (_, c) => String(names[c] || '')), cost);
+  const reader = crewReader(Array.from({ length: cars }, (_, c) => String(names[c] || '')), cost);
   // Fahren zwei Wagen dieselbe Fahrt („M.Ali & Saban“), steht sie je Wagen einmal im Plan
   const rides = planned.flatMap(r => {
-    const entry = calendar(r.info.key, r.at), crew: Crew = byCalendar ? crewOf(entry.locations) : NO_CREW;
+    const entry = calendar(r.info.key, r.at), crew: Crew = byCalendar ? reader.read(entry.entries.map(e => e.location)) : NO_CREW;
     return (crew.drivers.length ? crew.drivers : [null]).map((driver, n) => ({
-      ...r, info: n ? { ...r.info, key: `${r.info.key}+${n + 1}` } : r.info, base: r.info.key, driver, unknown: crew.unknown, shared: crew.drivers.length > 1, inCalendar: entry.at, answer: n ? null : r.answer,
+      ...r, info: n ? { ...r.info, key: `${r.info.key}+${n + 1}` } : r.info, base: r.info.key, driver, unknown: crew.unknown, shared: crew.drivers.length > 1, inCalendar: entry.at, entries: entry.entries, answer: n ? null : r.answer,
     }));
   });
   const count: Count | null = (await setting('dispo_traffic'))[0] === false ? null : { known: 0, total: 0 };
   const jobs = count ? await withTraffic(date, rides, count) : rides.map(r => r.job);
   const [saved, details, vans, go] = await Promise.all([
-    query<{ ride_key: string; lane: number; driver: string }>(`SELECT ride_key, lane, driver FROM dispo_plan WHERE ride_date = ?`, [date]),
+    query<{ ride_key: string; lane: number; driver: string; was: string | null }>(`SELECT ride_key, lane, driver, was FROM dispo_plan WHERE ride_date = ?`, [date]),
     detailsOf(date, planned.map(r => r.info.key)), setting('dispo_car_vans'), emptyLegs(date, rides, jobs, count, Math.max(NEAR_MISS, 2 * shiftMax)),
   ]);
   const who = rides.map(r => { const d = details.get(r.base) ?? NOBODY; return r.base === r.info.key ? d : { ...d, price: null, total: null }; });
@@ -131,8 +132,13 @@ export async function readDay(date: string) {
     driver: d.key, ...(chain.get(i) ?? { after: -1, lag: 0 }),
     price: vanCar.map((big, c) => (van[i] && !big && vanCar.includes(true) ? Infinity : d.cars.length && !d.cars.includes(c) ? OTHER_CAR : 0)),
   } : null);
-  return { rides, who, day, fixed, locked, count, shiftMax, names, byCalendar };
+  // Von Hand anders geplant als im Kalender: wartet auf „Takvime yaz“. wrote = schon geschrieben, vorher stand dort dieser Name
+  const open = rides.map(({ driver: d, entries }, i) => byCalendar && entries.length > 0 && locked.has(i) && !(d && usualLane(d, locked.get(i)!)));
+  const wrote = rides.map((r, i) => (byCalendar && locked.has(i) && !open[i] ? saved.find(s => s.ride_key === r.info.key)?.was ?? null : null));
+  return { rides, who, day, fixed, locked, count, shiftMax, names, byCalendar, reader, open, wrote };
 }
+/** Fährt er diesen Wagen? (fremde Fahrer: Partner-Zeile) */
+const usualLane = (d: Driver, lane: number) => (d.out ? lane < 0 : lane >= 0 && (!d.cars.length || d.cars.includes(lane)));
 const driverKey = (d?: Driver | null) => d?.key ?? '';
 /** Fahrten je eigenem Fahrer laut Kalender (Indizes nach Abholzeit). */
 function rowsByDriver(rides: { driver: Driver | null }[], own: (i: number) => boolean): number[][] {
@@ -161,7 +167,7 @@ function show({ rides, who, day: booked, locked }: Input, { lanes, by }: Plan) {
     const before = s?.direct && i > 0 ? lanes.lastIndexOf(lanes[i], i - 1) : -1;
     const next = s ? nextOf(i) : -1;
     const late = Math.max(s?.late ?? 0, own?.late ?? 0), slack = [s?.slack, own?.slack].filter((m): m is number => m != null);
-    const free = Math.max(s?.free ?? j.arrive, j.arrive + late), usual = !d || (d.out ? lanes[i] < 0 : lanes[i] >= 0 && (!d.cars.length || d.cars.includes(lanes[i])));
+    const free = Math.max(s?.free ?? j.arrive, j.arrive + late), usual = !d || usualLane(d, lanes[i]);
     return {
       key: r.info.key, ref: r.info.ref, from: r.info.from, to: r.info.to, km: r.km, real: r.real, ...who[i],
       driver: d?.name ?? null, out: !!d?.out, unknown: r.unknown, shared: r.shared, // Name im Kalender; clash = von Hand anders geplant, away = sein Wagen ist belegt
@@ -180,7 +186,23 @@ function show({ rides, who, day: booked, locked }: Input, { lanes, by }: Plan) {
 
 export async function dispoDay(date: string) {
   const [input, connected] = await Promise.all([readDay(date), calendarConnected()]);
-  const { rides, day, fixed, count, shiftMax, names, byCalendar } = input;
+  const { rides, day, fixed, count, shiftMax, names, byCalendar, reader, open, wrote } = input;
+  const plan = planDay(day, fixed), writable = await writeNames(reader, day.vanCar.length);
+  // Vorschlag für den Kalender: wer zu der Zeit frei ist, dann wer den Wagen zur nächstgelegenen Zeit fährt, dann wer nur zu ihm gehört
+  const by = rides.map((r, i) => (open[i] ? '' : r.driver?.key ?? '')); // Fahrer je Fahrt, mit den Vorschlägen davor
+  const suggest = (i: number): string => {
+    const lane = plan.lanes[i];
+    if (lane < 0) return writable.out[0];
+    const reaches = (a: number, b: number) => day.jobs[a].arrive + day.go[a][b] <= day.jobs[b].latest;
+    const rank = writable.cars[lane].map(name => {
+      const mine = by.flatMap((key, k) => (key === keyOf(name) && k !== i ? [k] : []));
+      const near = Math.min(...mine.filter(k => plan.lanes[k] === lane).map(k => Math.abs(day.jobs[k].pickup - day.jobs[i].pickup)), 1440);
+      return { name, score: (mine.every(k => (k < i ? reaches(k, i) : reaches(i, k))) ? 0 : 10_000) + near + (writable.cars.some((c, k) => k !== lane && c.includes(name)) ? 0.5 : 0) };
+    }).sort((x, y) => x.score - y.score);
+    if (rank.length) by[i] = keyOf(rank[0].name);
+    return rank[0]?.name ?? '';
+  };
+  const write = rides.map((_, i) => (open[i] ? suggest(i) : null));
   const from = askFrom(date);
   const moves = day.jobs.map((j, i) => (rides[i].answer || rides[i].shared ? [] : movesOf(j, shiftMax, from)));
   const better = moves.some(m => m.length) ? planDay(day, fixed, moves) : null;
@@ -188,8 +210,8 @@ export async function dispoDay(date: string) {
   const alone = (i: number) => planDay(day, fixed, moves.map((m, k) => (k === i ? m.filter(x => !x.by || x.by === better!.by[i]) : []))).by[i] !== 0;
   return {
     date, cars: Array.from({ length: day.vanCar.length }, (_, i) => String(names[i] || `Araç ${i + 1}`)), vans: day.vanCar, now: date === berlinDateSql(0) ? minuteNow() : null,
-    traffic: count && { ...count, asks: await asksThisMonth(), limit: MONTH_LIMIT }, shiftMax, byCalendar, connected,
-    rides: show(input, planDay(day, fixed)).map((r, i) => ({ ...r, answer: rides[i].answer, inCalendar: r.fromAir ? null : rides[i].inCalendar })),
+    traffic: count && { ...count, asks: await asksThisMonth(), limit: MONTH_LIMIT }, shiftMax, byCalendar, connected, names: writable,
+    rides: show(input, plan).map((r, i) => ({ ...r, answer: rides[i].answer, inCalendar: r.fromAir ? null : rides[i].inCalendar, entry: rides[i].entries.length > 0, write: write[i], wrote: wrote[i] })),
     offer: better?.by.some(b => b) ? show(input, better).map((r, i) => ({ ...r, alone: r.by !== 0 && alone(i) })) : null,
   };
 }
@@ -238,6 +260,33 @@ export async function answerShift(date: string, key: string, from: number, to: n
 /** Zusage, die bisher nur im Dispo-Tab gilt, in Buchung und Kalender eintragen. */
 export async function writeShift(date: string, key: string): Promise<{ error: string } | { note: string }> {
   try { return await writeAnswer(date, key); } finally { forget(date); }
+}
+
+/** Fahrer der von Hand geplanten Fahrten in den Kalender eintragen; name null = den Eintrag vom Dispo-Tab wieder zurücknehmen. */
+export async function writeDrivers(date: string, writes: { key: string; name: string | null }[]): Promise<{ error: string } | { note: string }> {
+  const input = await readDay(date), { rides, locked, open, wrote, reader } = input;
+  const names = await writeNames(reader, input.day.vanCar.length), failed: string[] = [];
+  const todo = writes.flatMap(({ key, name }) => {
+    const i = rides.findIndex(r => r.info.key === key), lane = locked.get(i);
+    const ok = lane !== undefined && (name === null ? wrote[i] !== null : open[i] && (lane < 0 ? names.out : names.cars[lane]).includes(name));
+    if (!ok) failed.push(`${i < 0 ? 'Bir' : i + 1} numara: bu arada değişmiş, sayfayı yenile`);
+    return ok ? [{ i, name, ride: { key, base: rides[i].base, driver: rides[i].driver, entries: rides[i].entries } }] : [];
+  });
+  try {
+    // Zwei Wagen einer Fahrt stehen im selben Termin: der zweite wartet, bis der erste eingetragen ist
+    const first = (t: typeof todo[number], k: number) => todo.findIndex(x => x.ride.base === t.ride.base) === k;
+    for (const second of [false, true]) {
+      const turn = todo.filter((t, k) => first(t, k) !== second);
+      for (let k = 0; k < turn.length; k += 4) await Promise.all(turn.slice(k, k + 4).map(async ({ i, name, ride }) => {
+        const fresh = second ? { ...ride, entries: (await calendarOf(date))(ride.base, rides[i].at).entries } : ride;
+        const error = await (name === null ? unwriteDriver(fresh, wrote[i]!, reader) : writeDriver(fresh, name, reader));
+        if (error) failed.push(`${i + 1} numara: ${error}`);
+      }));
+    }
+  } finally { forget(date); }
+  const done = writes.length - failed.length, back = writes.every(w => w.name === null);
+  if (!done) return { error: `Takvime yazılamadı. ${failed.join('. ')}.` };
+  return { note: [back ? (done > 1 ? `${done} fahrtta takvim eski haline döndü.` : 'Takvim eski haline döndü.') : `${done > 1 ? `${done} şoför` : 'Şoför'} takvime yazıldı.`, ...(failed.length ? [`Yazılamayan: ${failed.join('. ')}.`] : [])].join(' ') };
 }
 
 /** Aktuelle Einteilung festhalten; Fahrten ohne Wagen bleiben offen. */

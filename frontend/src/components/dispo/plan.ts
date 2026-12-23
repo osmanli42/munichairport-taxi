@@ -79,6 +79,8 @@ export function doing(row: DispoRide[], now: number): string {
   return row.length ? 'bugünkü fahrtlar bitti' : 'boşta';
 }
 
+/** Name, wie er im Kalender steht. */
+export const driverName = (name: string) => (name === 'Fremdtaxi' ? 'Taxi gitti' : name);
 /** Zweiter Wagen derselben Fahrt („M.Ali & Saban“). */
 export const isSecondCar = (r: DispoRide) => /\+\d+$/.test(r.key);
 

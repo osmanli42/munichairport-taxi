@@ -30,9 +30,9 @@ export default function DispoLists({ day, rides, numberOf, busy, picked, hot, on
             {r.by !== 0 && <span className="rounded bg-gold-400 px-1 text-xs font-bold text-primary-900">{Math.abs(r.by)} dk {r.by < 0 ? 'önce' : 'sonra'}</span>}
             {r.fixed && r.lane >= 0 && <Lock size={12} className="text-gray-500" aria-label="kilitli" />}</span>
           <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-gray-600">{[r.name, seats(r), r.childSeat, r.price && euro(r.price)].filter(Boolean).join(' · ')}{r.flight && <span className="inline-flex items-center gap-1"><Plane size={11} aria-hidden />{r.flight}</span>}</span>
-          {named && r.driver !== day.cars[r.lane] && <span className="block text-xs font-semibold text-gray-900">{r.driver ? `Takvimde ${r.driver}${isSecondCar(r) ? ', ikinci araç' : ''}` : r.unknown ? null : <span className="font-medium text-gray-500">Takvimde şoför yok</span>}</span>}
+          {named && !r.clash && r.driver !== day.cars[r.lane] && <span className="block text-xs font-semibold text-gray-900">{r.driver ? `Takvimde ${r.driver}${isSecondCar(r) ? ', ikinci araç' : ''}` : r.unknown ? null : <span className="font-medium text-gray-500">Takvimde şoför yok</span>}</span>}
           {r.away && <span className="block text-xs font-semibold text-amber-800">{r.driver} kendi aracını alamaz, o saatte dolu. {day.cars[r.lane]} aracı boş.</span>}
-          {r.clash && <span className="block text-xs font-semibold text-red-700">Takvimde hâlâ {r.driver} yazıyor. Takvimi de değiştir.</span>}
+          {r.clash && <span className="block text-xs font-semibold text-red-700">Takvimde hâlâ {r.driver} yazıyor.</span>}
           {r.unknown && <span className="block text-xs font-semibold text-amber-800">Takvimde „{r.unknown}“ yazıyor, bu ismi tanımıyorum. Dışarıdaki bir şoförse fahrtı partnere ver.</span>}
           {r.wrongCar && <span className="block text-xs font-semibold text-amber-800">Bu fahrt Van istiyor, {day.cars[r.lane]} Kombi.</span>}
           {r.inCalendar != null && !r.answer?.local && <span className="block text-xs font-semibold text-red-700">Takvimde {clock(r.inCalendar)}, siparişte {clock(bookedAt(r))} yazıyor.</span>}
