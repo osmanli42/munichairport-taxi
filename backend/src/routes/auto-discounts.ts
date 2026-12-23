@@ -5,7 +5,7 @@ import { invalidateAutoDiscountCache, resolveBannerDiscount, ruleLabels, windowM
 import { visitorDistanceToBase } from '../services/visitorDistance';
 import { demandSettings, getDayPace, invalidateDemandCache, rideMinutesOn, ridesNear, occupancyRanges } from '../services/demandPace';
 import { loadCostSettings } from '../services/netEarnings';
-import { vacanciesAround, DEFAULT_LEER_END_KM, parsePlzList } from '../services/leerfahrt';
+import { carOf, vacanciesAround, DEFAULT_LEER_END_KM, parsePlzList } from '../services/leerfahrt';
 import { searchStats } from '../services/searchDemand';
 import { GAP_DAYS_LIMIT, invalidateAutopilotSettings, simulateDay, SMART_ENGINE, targetDays } from '../services/rabattAutopilot';
 import { berlinDateSql, berlinNowSql } from '../utils/berlinTime';
@@ -316,6 +316,7 @@ router.get('/admin/leer', authenticateAdmin, async (_req: Request, res: Response
         items.push({
           start: v.leg.start, from: v.leg.from, to: v.leg.to, label: v.leg.label,
           freeAt: v.freeAt, windowFrom, windowTo,
+          car: settings.leerOwnCar ? await carOf(v.leg, 15_000) : 'own' as const,
           usedBy: v.usedBy ? { start: v.usedBy.start, from: v.usedBy.from, label: v.usedBy.label } : null,
         });
       }
@@ -332,7 +333,7 @@ router.get('/admin/leer', authenticateAdmin, async (_req: Request, res: Response
       stats = { bookings: Number(row?.n) || 0, discount: Number(row?.disc) || 0, revenue: Number(row?.rev) || 0 };
     }
     res.json({
-      enabled: settings.leerEnabled,
+      enabled: settings.leerEnabled, ownCarOnly: settings.leerOwnCar, toAirportOnly: settings.leerToAirport,
       rule: lead ? { id: lead.id, name: lead.name, type: lead.discount_type, value: Number(lead.discount_value) } : null,
       radiusKm, afterMin, beforeMin, area, endKm, excludePlz, items, stats,
     });

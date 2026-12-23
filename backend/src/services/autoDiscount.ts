@@ -147,6 +147,7 @@ export interface AutoDiscountInput {
    */
   pickupCoords?: () => Promise<Coords | null>;
   pickupAddress?: string | null;
+  dropoffAddress?: string | null;
   /** Firmen-/Rechnungskunde? null = unbekannt (Vorschau ohne Kundendaten) → Regel greift. */
   isBusinessCustomer: boolean | null;
   /**
@@ -187,6 +188,14 @@ export function invalidateAutoDiscountCache(): void {
 }
 
 const TZ = 'Europe/Berlin';
+
+// Wer den Leerfahrt-Rabatt schon gesehen hat, behält ihn, auch wenn der Dispo-Plan sich danach ändert.
+const LEER_SEEN_MS = 24 * 3_600_000;
+const leerSeen = new Map<string, number>();
+function rememberLeer(key: string): void {
+  if (leerSeen.size > 2000) for (const [k, at] of leerSeen) if (Date.now() - at > LEER_SEEN_MS) leerSeen.delete(k);
+  if (!leerSeen.has(key)) leerSeen.set(key, Date.now());
+}
 
 interface LocalParts {
   dateStr: string; // YYYY-MM-DD
@@ -449,12 +458,17 @@ export async function resolveAutoDiscount(input: AutoDiscountInput): Promise<Aut
     }
     if (r.leer_radius_km != null) {
       // Eigener Hauptschalter "Leerfahrt"; ohne Abholzeit/-ort kein Abgleich möglich
-      if (!trip || !input.pickupCoords || !(await demandSettings()).leerEnabled) continue;
+      const leer = await demandSettings();
+      if (!trip || !input.pickupCoords || !leer.leerEnabled) continue;
       const pickup = await input.pickupCoords();
       if (!pickup) continue;
       const hh = String(Math.floor(trip.minutes / 60)).padStart(2, '0');
       const mm = String(trip.minutes % 60).padStart(2, '0');
+      const visitor = input.autopilot?.visitorId;
+      const seenKey = visitor ? [visitor, input.pickupAddress, input.dropoffAddress, trip.dateStr, trip.minutes].join('|') : null;
+      const seen = !!seenKey && Date.now() - (leerSeen.get(seenKey) ?? 0) < LEER_SEEN_MS;
       const match = await leerMatch({
+        dropoffAddress: input.dropoffAddress ?? null, toAirportOnly: leer.leerToAirport, ownCarOnly: leer.leerOwnCar && !seen,
         pickup, pickupAddress: input.pickupAddress ?? null, area: r.leer_area === 'muenchen' ? 'muenchen' : null,
         endKm: r.leer_end_km != null ? Number(r.leer_end_km) : undefined,
         excludePlz: parsePlzList(r.leer_exclude_plz),
@@ -462,6 +476,7 @@ export async function resolveAutoDiscount(input: AutoDiscountInput): Promise<Aut
         afterMin: Number(r.leer_after_min ?? 45), beforeMin: Number(r.leer_before_min ?? 120),
       });
       if (!match) continue;
+      if (seenKey && input.autopilot?.mode === 'preview') rememberLeer(seenKey);
     }
     if (r.trip_date_max_uses != null && !(r.dynamic_mode === 'autopilot' && input.discountShown)) {
       if (!tripDateStr) continue;

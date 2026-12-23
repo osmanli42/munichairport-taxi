@@ -12,11 +12,17 @@ import { formatDiscountValue } from '@/components/discount/format';
 
 const WD = ['Pz', 'Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct'];
 const dm = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
-const weekday = (d: string) => WD[new Date(`${d}T12:00:00Z`).getUTCDay()];
+const weekday = (d: string) => WD[new Date(`${d.slice(0, 10)}T12:00:00Z`).getUTCDay()];
 const time = (w: string) => w.slice(11, 16);
 const eur = (v: number) => `${v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 // Adresse kurz: Straße + Ort ohne Land
 const short = (a: string) => (a || '—').replace(/,\s*(Deutschland|Germany)$/i, '').slice(0, 48);
+
+const NOT_OURS: Record<string, string> = {
+  partner: "Dispo'da partnere verildi",
+  none: "Dispo'da bu fahrt için araç yok",
+  unknown: 'Dispo planı hesaplanıyor',
+};
 
 export default function LeerPanel({
   onTemplate, refreshKey, disabled, smartOn,
@@ -42,11 +48,10 @@ export default function LeerPanel({
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
-  const toggle = async () => {
-    if (!data) return;
+  const save = async (key: string, on: boolean) => {
     setSaving(true);
     try {
-      await adminApi.updateSettings({ leer_discount_enabled: data.enabled ? '0' : '1' });
+      await adminApi.updateSettings({ [key]: on ? '1' : '0' });
       await load();
     } catch (e: any) {
       setErr(e?.response?.data?.error || 'Kaydedilemedi');
@@ -55,7 +60,8 @@ export default function LeerPanel({
   };
 
   const enabled = !!data?.enabled;
-  const open = data?.items.filter(i => !i.usedBy).length ?? 0;
+  const open = data?.items.filter(i => !i.usedBy && i.car === 'own').length ?? 0;
+  const notOurs = data?.items.filter(i => !i.usedBy && i.car !== 'own').length ?? 0;
 
   return (
     <div className={cn('border rounded-2xl overflow-hidden bg-white', enabled ? 'border-violet-200' : 'border-gray-200')}>
@@ -74,7 +80,7 @@ export default function LeerPanel({
           </div>
         </div>
         {!smartOn && <button
-          onClick={toggle}
+          onClick={() => data && save('leer_discount_enabled', !data.enabled)}
           disabled={saving || disabled || !data}
           className={cn('relative w-14 h-7 rounded-full transition-colors flex-shrink-0', enabled ? 'bg-green-500' : 'bg-gray-300', (saving || disabled) && 'opacity-50 cursor-not-allowed')}
         >
@@ -89,13 +95,29 @@ export default function LeerPanel({
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <p className="text-sm font-bold text-gray-900">
               Boşa dönecek araçlar — önümüzdeki 3 gün
-              <span className="ml-2 font-normal text-gray-500">{open} açık · {data.items.length - open} dolu</span>
+              <span className="ml-2 font-normal text-gray-500">{open} açık · {data.items.length - open - notOurs} dolu{notOurs > 0 && ` · ${notOurs} bizim araç değil`}</span>
             </p>
             <p className="text-xs text-gray-500">
               {data.area === 'muenchen' ? `Havalimanı → München (+${data.endKm} km çevresi${data.excludePlz.length ? `, hariç ${data.excludePlz.join(', ')}` : ''}), yeni alış München'den` : 'Her yer'}
               {' · '}{data.radiusKm} km · varıştan {data.afterMin}–{data.beforeMin} dk sonra
               {data.rule ? <> · <span className="font-semibold text-violet-700">{formatDiscountValue(data.rule.type, data.rule.value, 'de')} {data.rule.name}</span></> : ' · aktif kural yok'}
             </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 rounded-xl bg-gray-50 border border-gray-100 px-3 py-3">
+            {([
+              ['leer_own_car_only', data.ownCarOnly, 'Sadece bizim araçlarımız', "Dispo'da partnere verilen veya araç bulunamayan fahrt'tan sonra indirim yok"],
+              ['leer_to_airport_only', data.toAirportOnly, 'Sadece havalimanına gidiş', 'Başka yere giden (ör. Dorfen) boş dönüşü doldurmaz, indirim almaz'],
+            ] as const).map(([key, on, title, text]) => (
+              <label key={key} className="flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" checked={on} disabled={saving || disabled} onChange={() => save(key, !on)}
+                  className="mt-0.5 w-4 h-4 accent-violet-600 flex-shrink-0" />
+                <span className="text-sm">
+                  <span className="block font-semibold text-gray-900">{title}</span>
+                  <span className="block text-xs text-gray-500">{text}</span>
+                </span>
+              </label>
+            ))}
           </div>
 
           {data.items.length === 0 ? (
@@ -113,12 +135,13 @@ export default function LeerPanel({
                     </p>
                     <p className="text-xs text-gray-500">
                       {it.label} · araç ~{time(it.freeAt)} boş
+                      {!it.usedBy && NOT_OURS[it.car] && <> · <span className="text-gray-700">{NOT_OURS[it.car]}</span></>}
                       {it.usedBy && <> · <span className="text-gray-700">dolu: {time(it.usedBy.start)} {short(it.usedBy.from)} ({it.usedBy.label})</span></>}
                     </p>
                   </div>
                   <span className={cn('flex-shrink-0 text-xs font-bold px-2 py-1 rounded-full tabular-nums',
-                    it.usedBy ? 'bg-gray-100 text-gray-500' : enabled && data.rule ? 'bg-violet-100 text-violet-700' : 'bg-amber-50 text-amber-700')}>
-                    {it.usedBy ? 'dolu' : `${time(it.windowFrom)}–${time(it.windowTo)}`}
+                    it.usedBy || it.car !== 'own' ? 'bg-gray-100 text-gray-500' : enabled && data.rule ? 'bg-violet-100 text-violet-700' : 'bg-amber-50 text-amber-700')}>
+                    {it.usedBy ? 'dolu' : it.car !== 'own' ? 'indirim yok' : `${time(it.windowFrom)}–${time(it.windowTo)}`}
                   </span>
                 </div>
               ))}

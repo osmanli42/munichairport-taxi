@@ -1728,6 +1728,9 @@ export async function initializeDatabase(): Promise<void> {
       ['gap_discount_enabled', '0'],
       // Hauptschalter für alle Leerfahrt-Regeln. Start: aus.
       ['leer_discount_enabled', '0'],
+      // Leerfahrt nur, wenn laut Dispo ein eigenes Auto frei wird / nur für Fahrten zum Flughafen
+      ['leer_own_car_only', '1'],
+      ['leer_to_airport_only', '1'],
       ['demand_min_expected', '2'],
       ['demand_horizon_days', '14'],
       // Fahrzeuge um die Abholzeit belegt (±Fenster) → kein automatischer Rabatt.

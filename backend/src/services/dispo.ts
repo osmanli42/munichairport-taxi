@@ -121,11 +121,34 @@ export async function dispoDay(date: string) {
 }
 const minuteNow = () => { const n = berlinNowSql(); return Number(n.slice(11, 13)) * 60 + Number(n.slice(14, 16)); };
 
+// ---- Für den Leerfahrt-Rabatt: welche Fahrten fährt ein eigenes Auto? ----
+const OWN_CACHE_MS = 3 * 60_000;
+const ownRides = new Map<string, { lanes: Promise<Map<string, number>>; at: number }>();
+
+/**
+ * Zeile je Fahrt (ride_key) wie im Dispo-Tab: 0… = eigenes Auto, OPEN = kein Auto, PARTNER.
+ * null = Plan (noch) nicht da; er wird im Hintergrund fertig gerechnet und ist beim nächsten Mal bereit.
+ */
+export async function lanesOfDay(date: string, waitMs: number): Promise<Map<string, number> | null> {
+  let hit = ownRides.get(date);
+  if (!hit || Date.now() - hit.at >= OWN_CACHE_MS) {
+    const lanes = dispoDay(date).then(d => new Map(d.rides.map(r => [r.key, r.lane])));
+    hit = { lanes, at: Date.now() };
+    for (const [d, h] of ownRides) if (Date.now() - h.at >= OWN_CACHE_MS) ownRides.delete(d);
+    ownRides.set(date, hit);
+    lanes.catch(e => { console.error('[dispo] Plan für Leerfahrt:', e?.message || e); if (ownRides.get(date)?.lanes === lanes) ownRides.delete(date); });
+  }
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>(done => { timer = setTimeout(() => done(null), waitMs); });
+  return Promise.race([hit.lanes.catch(() => null), late]).finally(() => clearTimeout(timer));
+}
+
 /** lane: Wagen (0…), PARTNER oder null = wieder automatisch planen. */
 export async function setLane(date: string, key: string, lane: number | null): Promise<void> {
   if (lane === null) await run(`DELETE FROM dispo_plan WHERE ride_key = ?`, [key]);
   else await run(`INSERT INTO dispo_plan (ride_key, ride_date, lane) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE ride_date = VALUES(ride_date), lane = VALUES(lane)`, [key, date, lane]);
   forgetDay(date);
+  ownRides.delete(date);
 }
 
 /** Aktuelle Einteilung festhalten; Fahrten ohne Wagen bleiben offen. */
@@ -138,6 +161,7 @@ export async function lockDay(date: string): Promise<void> {
 export async function unlockDay(date: string): Promise<void> {
   await run(`DELETE FROM dispo_plan WHERE ride_date = ? AND lane <> ?`, [date, PARTNER]);
   forgetDay(date);
+  ownRides.delete(date);
 }
 
 export const saveCarNames = (names: string[]) => saveSetting('dispo_car_names', names);

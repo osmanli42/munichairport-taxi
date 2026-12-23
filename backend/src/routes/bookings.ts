@@ -527,6 +527,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
           ? { lat: parseFloat(pickup_lat), lng: parseFloat(pickup_lng) }
           : geocodeCached(pickup_address),
         pickupAddress: pickup_address || null,
+        dropoffAddress: dropoff_address || null,
         isBusinessCustomer: businessCustomer,
         // Besuchszahl serverseitig zählen — der Client könnte sie sonst hochsetzen und
         // sich so einen Wiederkehrer-Rabatt selbst freischalten.
@@ -1083,6 +1084,7 @@ export async function computeRoutePrice(
         ? { lat: parseFloat(String(pickup_lat)), lng: parseFloat(String(pickup_lng)) }
         : geocodeCached(pickup_address),
       pickupAddress: pickup_address || null,
+      dropoffAddress: dropoff_address || null,
       isBusinessCustomer: previewBusiness,
       // Besuchszahl serverseitig — siehe POST /api/bookings
       visitCount: await countVisitorSessions(options?.visitorId || null),

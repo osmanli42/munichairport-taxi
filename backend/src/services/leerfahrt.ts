@@ -13,6 +13,9 @@ import { berlinDateSql } from '../utils/berlinTime';
 import { haversineKm } from '../utils/geo';
 import { geocodeAddress } from '../routes/maps';
 import { returnLeg } from '../utils/returnLeg';
+import { calendarRideKey } from './demandPace';
+import { lanesOfDay } from './dispo';
+import { PARTNER } from './dispoPlan';
 
 export type Coords = { lat: number; lng: number };
 
@@ -110,6 +113,7 @@ export function parsePlzList(v: string | null | undefined): string[] {
 // ---- Fahrten der nächsten Tage -------------------------------------------------------------
 
 export interface PlannedLeg {
+  key: string; // Kennung wie im Dispo-Tab (ride_key)
   start: string; // Abholzeit, Berliner Wanduhr 'YYYY-MM-DDTHH:MM'
   from: string;
   to: string;
@@ -121,10 +125,10 @@ async function legsBetween(fromDate: string, toDate: string): Promise<PlannedLeg
   const legs: PlannedLeg[] = [];
   const lo = `${fromDate}T00:00`;
   const hi = `${toDate}T23:59`;
-  const bookings = await query<{ booking_number: string; pickup_address: string; dropoff_address: string;
+  const bookings = await query<{ id: number; booking_number: string; pickup_address: string; dropoff_address: string;
     pickup_datetime: string; return_datetime: string | null; trip_type: string; duration_minutes: number | null;
     return_pickup_address: string | null; return_dropoff_address: string | null }>(
-    `SELECT booking_number, pickup_address, dropoff_address, pickup_datetime, return_datetime, trip_type, duration_minutes,
+    `SELECT id, booking_number, pickup_address, dropoff_address, pickup_datetime, return_datetime, trip_type, duration_minutes,
             return_pickup_address, return_dropoff_address
        FROM bookings
       WHERE status != 'cancelled'
@@ -135,18 +139,18 @@ async function legsBetween(fromDate: string, toDate: string): Promise<PlannedLeg
   for (const b of bookings) {
     const dur = b.duration_minutes != null ? Number(b.duration_minutes) : null;
     const out = wall(b.pickup_datetime);
-    if (out >= lo && out <= hi) legs.push({ start: out, from: b.pickup_address, to: b.dropoff_address, durationMin: dur, label: b.booking_number });
+    if (out >= lo && out <= hi) legs.push({ key: `b${b.id}:out`, start: out, from: b.pickup_address, to: b.dropoff_address, durationMin: dur, label: b.booking_number });
     if (b.trip_type === 'roundtrip' && b.return_datetime) {
       const back = wall(b.return_datetime);
-      if (back >= lo && back <= hi) legs.push({ start: back, from: returnLeg(b).from, to: returnLeg(b).to, durationMin: dur, label: `${b.booking_number} (Rück)` });
+      if (back >= lo && back <= hi) legs.push({ key: `b${b.id}:back`, start: back, from: returnLeg(b).from, to: returnLeg(b).to, durationMin: dur, label: `${b.booking_number} (Rück)` });
     }
   }
-  const cal = await query<{ ride_time: string; pickup_address: string | null; dropoff_address: string | null; summary: string | null }>(
-    `SELECT ride_time, pickup_address, dropoff_address, summary FROM calendar_rides
+  const cal = await query<{ uid: string; ride_time: string; pickup_address: string | null; dropoff_address: string | null; summary: string | null }>(
+    `SELECT uid, ride_time, pickup_address, dropoff_address, summary FROM calendar_rides
       WHERE kind = 'ride' AND ride_time BETWEEN ? AND ?`, [lo, hi]
   );
   for (const c of cal) {
-    legs.push({ start: wall(c.ride_time), from: c.pickup_address || '', to: c.dropoff_address || '', durationMin: null,
+    legs.push({ key: calendarRideKey(c.uid, wall(c.ride_time).slice(0, 10)), start: wall(c.ride_time), from: c.pickup_address || '', to: c.dropoff_address || '', durationMin: null,
       label: (c.summary || 'Kalender').trim().slice(0, 40) });
   }
   return legs.sort((a, b) => a.start.localeCompare(b.start));
@@ -216,23 +220,41 @@ export async function vacanciesAround(
 /**
  * Passt eine neue Abholung (Ort + Zeit) zu einem freien, noch ungenutzten Auto?
  * Fenster: [Ankunft + afterMin, Ankunft + beforeMin], Abstand ≤ radiusKm.
+ * toAirportOnly: im München-Modus nur, wenn die neue Fahrt zum Flughafen geht (sonst spart sie keinen Rückweg).
+ * ownCarOnly: nur Autos, die laut Dispo-Plan uns gehören. Partnerfahrten und Fahrten ohne Auto machen
+ * in München kein Auto frei. Ist der Plan nicht rechtzeitig da, gibt es keinen Treffer.
  */
 export async function leerMatch(params: {
   pickup: Coords; pickupAddress?: string | null; pickupWall: string; radiusKm: number; afterMin: number; beforeMin: number;
   area?: LeerArea; endKm?: number; excludePlz?: string[];
+  dropoffAddress?: string | null; toAirportOnly?: boolean; ownCarOnly?: boolean;
 }): Promise<Vacancy | null> {
   // München-Modus: die neue Abholung muss selbst in der Stadt München liegen
   if (params.area === 'muenchen' && !isMunichCity(params.pickupAddress, params.pickup)) return null;
+  if (params.area === 'muenchen' && params.toAirportOnly && !isAirport(params.dropoffAddress)) return null;
   const date = params.pickupWall.slice(0, 10);
   const t = wallMs(params.pickupWall);
   const vac = await vacanciesAround(date, params.radiusKm, params.beforeMin, params.area ?? null, params.endKm ?? DEFAULT_LEER_END_KM,
     params.excludePlz ?? DEFAULT_LEER_EXCLUDE_PLZ);
-  return vac.find(v => {
+  const fits = vac.filter(v => {
     if (v.usedBy) return false;
     const free = wallMs(v.freeAt);
     if (t < free + params.afterMin * 60_000 || t > free + params.beforeMin * 60_000) return false;
     return haversineKm(v.at.lat, v.at.lng, params.pickup.lat, params.pickup.lng) <= params.radiusKm;
-  }) ?? null;
+  });
+  if (!params.ownCarOnly) return fits[0] ?? null;
+  for (const v of fits) if (await carOf(v.leg, PLAN_WAIT_MS) === 'own') return v;
+  return null;
+}
+
+const PLAN_WAIT_MS = 2500; // so lange darf eine Preisanfrage höchstens auf den Tagesplan warten
+
+export type LeerCar = 'own' | 'partner' | 'none' | 'unknown';
+/** Wer fährt diese Fahrt laut Dispo-Tab? */
+export async function carOf(leg: PlannedLeg, waitMs: number): Promise<LeerCar> {
+  const lane = (await lanesOfDay(leg.start.slice(0, 10), waitMs))?.get(leg.key);
+  if (lane === undefined) return 'unknown';
+  return lane >= 0 ? 'own' : lane === PARTNER ? 'partner' : 'none';
 }
 
 // ---- Cache im Voraus füllen ----------------------------------------------------------------

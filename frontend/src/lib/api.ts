@@ -385,9 +385,13 @@ export interface LeerItem {
   start: string; from: string; to: string; label: string;
   freeAt: string; windowFrom: string; windowTo: string;
   usedBy: { start: string; from: string; label: string } | null;
+  /** laut Dispo: eigenes Auto, Partner, kein Auto, Plan noch nicht fertig */
+  car: 'own' | 'partner' | 'none' | 'unknown';
 }
 export interface LeerOverview {
   enabled: boolean;
+  /** nur Autos, die laut Dispo uns gehören / nur Fahrten zum Flughafen */
+  ownCarOnly: boolean; toAirportOnly: boolean;
   rule: { id: number; name: string; type: 'percent' | 'fixed'; value: number } | null;
   radiusKm: number; afterMin: number; beforeMin: number; area: 'muenchen' | null; endKm: number; excludePlz: string[];
   items: LeerItem[];
