@@ -1056,6 +1056,8 @@ export async function initializeDatabase(): Promise<void> {
         KEY idx_dispo_shift_date (ride_date)
       ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
     `);
+    // 1 = Zusage gilt nur im Dispo-Plan, Buchung und Kalender stehen noch auf from_min
+    try { await conn.execute(`ALTER TABLE dispo_shift ADD COLUMN only_dispo TINYINT NOT NULL DEFAULT 0`); } catch { /* exists */ }
     // Dispo-Tab: Fahrzeit mit Verkehrsprognose je Strecke und Abfahrt (Unix-Sekunden, Viertelstunde), services/trafficTimes.ts
     await conn.execute(`
       CREATE TABLE IF NOT EXISTS traffic_cache (

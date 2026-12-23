@@ -23,6 +23,10 @@ export function place(r: DispoRide, end: 'from' | 'to'): string {
   const town = /\b\d{5}\s+([^,(]+)/.exec(address)?.[1].trim();
   return town && !/^(münchen|munich|münih)/i.test(town) ? town : address.split(',')[0].trim();
 }
+/** Zeit in der Buchung; der Plan kann sie im Vorschlag oder nach einer Zusage verschoben haben. */
+export const bookedAt = (r: DispoRide) => (r.answer?.local ? r.answer.from : r.pickup - r.by);
+/** Zusage nur im Dispo-Tab: was in Buchung und Kalender noch steht. */
+export const stillBooked = (r: DispoRide) => (r.inCalendar != null ? `Siparişte ${clock(bookedAt(r))}, takvimde ${clock(r.inCalendar)} yazıyor.` : `Siparişte ve takvimde hâlâ ${clock(bookedAt(r))} yazıyor.`);
 export const route = (r: DispoRide) => `${place(r, 'from')} → ${place(r, 'to')}`;
 /** Fahrzeug und Personen in einem Wort: „Van · 4 kişi“. */
 export const seats = (r: DispoRide) => [r.vehicle && (VEHICLE[r.vehicle] || r.vehicle), r.passengers && `${r.passengers} kişi`].filter(Boolean).join(' · ');

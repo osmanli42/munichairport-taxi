@@ -2,7 +2,7 @@
 import { Router, Request, Response } from 'express';
 import { authenticateAdmin } from '../middleware/auth';
 import { berlinDateSql } from '../utils/berlinTime';
-import { answerShift, dispoDay, lockDay, readDay, rereadCalendar, ridesPerDay, saveCalendarDrivers, saveCarNames, saveCarVans, saveShiftMax, saveTraffic, setLane, unlockDay } from '../services/dispo';
+import { answerShift, dispoDay, lockDay, readDay, rereadCalendar, ridesPerDay, saveCalendarConnected, saveCalendarDrivers, saveCarNames, saveCarVans, saveShiftMax, saveTraffic, setLane, unlockDay, writeShift } from '../services/dispo';
 import { PARTNER } from '../services/dispoPlan';
 import { SHIFT_CHOICES } from '../services/dispoShift';
 
@@ -62,12 +62,21 @@ router.put('/calendar-drivers', handle(async (_date, req) => {
   if (typeof req.body?.on !== 'boolean') return 'Ayar geçersiz';
   await saveCalendarDrivers(req.body.on);
 }));
-// Antwort des Gasts auf eine andere Abholzeit; Zusage ändert Buchung und Kalender, to = null nimmt sie zurück
+router.put('/calendar', handle(async (_date, req) => {
+  if (typeof req.body?.on !== 'boolean') return 'Ayar geçersiz';
+  await saveCalendarConnected(req.body.on);
+}));
+// Antwort des Gasts auf eine andere Abholzeit; mit Kalender verbunden ändert die Zusage auch Buchung und Kalender, to = null nimmt sie zurück
 router.put('/shift', handle(async (date, req) => {
   const { key, from, to } = req.body || {};
   const minute = (m: unknown): m is number => typeof m === 'number' && Number.isInteger(m) && m >= 0 && m < 1440;
   if (typeof key !== 'string' || date < berlinDateSql(0) || !(to === null || (minute(from) && minute(to) && Math.abs(to - from) <= 60))) return 'Saat geçersiz';
   const done = await answerShift(date, key, from, to);
+  return 'error' in done ? done.error : done;
+}));
+router.put('/shift/write', handle(async (date, req) => {
+  if (typeof req.body?.key !== 'string' || date < berlinDateSql(0)) return 'Saat geçersiz';
+  const done = await writeShift(date, req.body.key);
   return 'error' in done ? done.error : done;
 }));
 router.put('/shift-max', handle(async (_date, req) => {

@@ -1,7 +1,8 @@
 'use client';
 
 // Dispo: Tagesplan je Fahrzeug. Das System plant alle Fahrten; was der Admin verschiebt, bleibt fest (Schloss) und der
-// Rest wird darum herum neu geplant. Nachrichten schickt der Admin selbst; Buchung und Kalender ändern sich nur mit „Kabul etti“.
+// Rest wird darum herum neu geplant. Nachrichten schickt der Admin selbst; Buchung und Kalender ändern sich nur mit „Kabul etti“,
+// wenn der Tab mit dem Kalender verbunden ist, oder mit „Takvime yaz“.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Lock, RefreshCw, Settings2, Undo2, Wand2, X } from 'lucide-react';
 import { dispoApi, DispoDay, DispoMove, DispoRide } from '@/lib/api';
@@ -102,6 +103,15 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
     if (d?.note) setToast({ text: d.note, stay: true, undo: to === null ? undefined : () => void answer(r, null) });
   };
 
+  const write = async (r: DispoRide) => {
+    const d = await load(() => dispoApi.writeAnswer(date, r.key));
+    if (d?.note) setToast({ text: d.note, stay: true, undo: () => void answer(r, null) });
+  };
+  const connect = async (on: boolean) => {
+    const d = await load(() => dispoApi.connect(date, on));
+    if (d) setToast({ text: on ? 'Takvime bağlandı. Önceden işaretlediğin saatler kendiliğinden yazılmaz, onlarda „Takvime yaz“ de.' : 'Bağlantı kesildi. Takvime yazılmış saatler yerinde kalır.' });
+  };
+
   const own = rides.filter(r => r.lane >= 0), out = rides.filter(r => r.lane < 0), open = rides.filter(r => r.lane === OPEN).length;
   const late = own.filter(r => gapOf(r)?.tone === 'bad').length, tight = own.filter(r => gapOf(r)?.tone === 'tight').length;
   const slacks = own.flatMap(r => (r.slack === null ? [] : [r.slack]));
@@ -155,7 +165,7 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
       </nav>
 
       {err && !day && <p role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{err}<button type="button" onClick={() => void load(() => dispoApi.day(date))} className={BTN.plain}>Tekrar dene</button></p>}
-      {settings && day && <DispoSettings day={day} busy={busy} onNames={names => void load(() => dispoApi.rename(date, names))} onVans={vans => void load(() => dispoApi.carTypes(date, vans))} onCalendar={on => void load(() => dispoApi.calendarDrivers(date, on))}
+      {settings && day && <DispoSettings day={day} busy={busy} onNames={names => void load(() => dispoApi.rename(date, names))} onVans={vans => void load(() => dispoApi.carTypes(date, vans))} onCalendar={on => void load(() => dispoApi.calendarDrivers(date, on))} onConnect={on => void connect(on)}
         onShiftMax={m => void load(() => dispoApi.shiftMax(date, m))} onTraffic={on => void load(() => dispoApi.traffic(date, on))} />}
       {!day && (!err || busy) && <div aria-busy className="space-y-4"><p className="text-sm text-gray-600">Plan hesaplanıyor…</p><div className="h-24 animate-pulse rounded-xl bg-gray-200 motion-reduce:animate-none" /><div className="h-72 animate-pulse rounded-xl bg-gray-200 motion-reduce:animate-none" /></div>}
       {day && !rides.length && <p className="rounded-xl border border-gray-200 bg-white px-4 py-10 text-center text-sm text-gray-600">Bu gün için fahrt yok.</p>}
@@ -167,12 +177,12 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
             <dd className="text-xs text-gray-600">{t.hint}</dd>
           </div>
         ))}</dl>
-        <AskCustomers day={day} numberOf={numberOf} busy={busy} onAnswer={answer} onPick={setPicked} />
+        <AskCustomers day={day} numberOf={numberOf} busy={busy} onAnswer={answer} onWrite={r => void write(r)} onPick={setPicked} />
         <DispoBoard day={day} rides={rides} numberOf={numberOf} now={minute} picked={picked} hot={hot} onPick={k => setPicked(p => (p === k ? null : k))} onHot={setHot} onMove={toLane} tools={tools} />
         <DispoLists day={day} rides={rides} numberOf={numberOf} busy={busy} picked={picked} hot={hot} onPick={setPicked} onHot={setHot} onMove={(m, t) => void move(m, t)} />
       </>}
     </div>
-    {day && ride && <RideDrawer ride={ride} number={numberOf.get(ride.key)!} day={day} busy={busy} canAsk={canAsk} onClose={close} onStep={step} onLane={lane => toLane(ride.key, lane)} onAnswer={answer} onOpenBooking={onOpenBooking} />}
+    {day && ride && <RideDrawer ride={ride} number={numberOf.get(ride.key)!} day={day} busy={busy} canAsk={canAsk} onClose={close} onStep={step} onLane={lane => toLane(ride.key, lane)} onAnswer={answer} onWrite={r => void write(r)} onOpenBooking={onOpenBooking} />}
     <div role="status" className={`pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4 ${picked ? 'top-3 sm:top-auto sm:bottom-4' : 'bottom-4'}`}>
       {err && day ? <div className="pointer-events-auto flex max-w-lg items-center gap-3 rounded-xl bg-red-700 py-2 pl-4 pr-2 text-sm font-semibold text-white shadow-xl">
         <span className="min-w-0">{err}</span>

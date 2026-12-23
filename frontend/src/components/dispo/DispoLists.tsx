@@ -6,7 +6,7 @@ import { AlertTriangle, Lock, Plane, Undo2 } from 'lucide-react';
 import type { DispoDay, DispoMove, DispoRide } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { driverText, partnerText } from './messages';
-import { clock, dur, euro, gapOf, isSecondCar, leastWait, LONG_DAY, OPEN, PARTNER, revenue, route, rush, seats, span, workTime } from './plan';
+import { bookedAt, clock, dur, euro, gapOf, isSecondCar, leastWait, LONG_DAY, OPEN, PARTNER, revenue, route, rush, seats, span, stillBooked, workTime } from './plan';
 import { BTN, CopyButton, Num, Pill, WhatsAppLink } from './parts';
 
 export default function DispoLists({ day, rides, numberOf, busy, picked, hot, onPick, onHot, onMove }: {
@@ -35,7 +35,8 @@ export default function DispoLists({ day, rides, numberOf, busy, picked, hot, on
           {r.clash && <span className="block text-xs font-semibold text-red-700">Takvimde hâlâ {r.driver} yazıyor. Takvimi de değiştir.</span>}
           {r.unknown && <span className="block text-xs font-semibold text-amber-800">Takvimde „{r.unknown}“ yazıyor, bu ismi tanımıyorum. Dışarıdaki bir şoförse fahrtı partnere ver.</span>}
           {r.wrongCar && <span className="block text-xs font-semibold text-amber-800">Bu fahrt Van istiyor, {day.cars[r.lane]} Kombi.</span>}
-          {r.inCalendar != null && <span className="block text-xs font-semibold text-red-700">Takvimde {clock(r.inCalendar)}, siparişte {clock(r.pickup - r.by)} yazıyor.</span>}
+          {r.inCalendar != null && !r.answer?.local && <span className="block text-xs font-semibold text-red-700">Takvimde {clock(r.inCalendar)}, siparişte {clock(bookedAt(r))} yazıyor.</span>}
+          {r.answer?.local && <span className="block text-xs font-semibold text-amber-800">{clock(r.pickup)} sadece Dispo’da. {stillBooked(r)}</span>}
           {extra}
         </span>
       </button>

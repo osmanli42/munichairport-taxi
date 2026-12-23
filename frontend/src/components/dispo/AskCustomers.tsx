@@ -1,16 +1,18 @@
 'use client';
 
 // Dispo-Tab: Gäste um eine andere Abholzeit bitten. Der Text geht erst raus, wenn der Admin ihn in WhatsApp abschickt;
-// Buchung und Kalender ändern sich erst mit „Kabul etti“.
+// „Kabul etti“ ändert den Plan und, wenn der Dispo-Tab mit dem Kalender verbunden ist, auch Buchung und Kalender.
 import { useEffect, useState } from 'react';
-import { ArrowRight, Check, Clock3, Phone, Undo2, X } from 'lucide-react';
+import { ArrowRight, CalendarCheck2, Check, Clock3, Phone, Undo2, X } from 'lucide-react';
 import type { DispoDay, DispoRide } from '@/lib/api';
 import { telLink } from '@/lib/tracking';
 import { cn } from '@/lib/utils';
 import { askText } from './messages';
-import { clock, OPEN, route, seats } from './plan';
+import { clock, OPEN, route, seats, stillBooked } from './plan';
 import { BTN, CopyButton, Num, WhatsAppLink } from './parts';
 
+/** Was „Kabul etti“ gerade auslöst. */
+export const acceptText = (connected: boolean) => (connected ? '„Kabul etti“ dersen siparişte ve takvimde de saat değişir.' : '„Kabul etti“ dersen saat sadece Dispo’da değişir. Sipariş ve takvim aynı kalır.');
 export type Answer = (ride: DispoRide, to: number | null) => void;
 
 /** Neue Zeit wählen, Gast fragen, Antwort eintragen. */
@@ -40,7 +42,7 @@ export function AskTime({ ride, date, busy, onAnswer }: { ride: DispoRide; date:
   );
 }
 
-export default function AskCustomers({ day, numberOf, busy, onAnswer, onPick }: { day: DispoDay; numberOf: Map<string, number>; busy: boolean; onAnswer: Answer; onPick: (key: string) => void }) {
+export default function AskCustomers({ day, numberOf, busy, onAnswer, onWrite, onPick }: { day: DispoDay; numberOf: Map<string, number>; busy: boolean; onAnswer: Answer; onWrite: (ride: DispoRide) => void; onPick: (key: string) => void }) {
   const ask = (day.offer || []).filter(r => r.by !== 0), answered = day.rides.filter(r => r.answer);
   if (!ask.length && !answered.length) return null;
   const outside = (rides: DispoRide[]) => rides.filter(r => r.lane === OPEN).length;
@@ -55,6 +57,7 @@ export default function AskCustomers({ day, numberOf, busy, onAnswer, onPick }: 
         <div className="min-w-0 flex-1">
           <h3 id="dispo-ask" className="font-bold text-gray-900">{ask.length ? `${ask.length} müşteriye saat sor` : 'Müşteri cevapları'}</h3>
           {ask.length > 0 && <p className="text-sm text-gray-700">{ask.length > 1 ? 'Hepsi kabul ederse' : 'Kabul ederse'} {gains || 'sıkışık geçiş azalır'}.{ask.length > 1 && pair.length > 0 && ` ${pair.length === ask.length ? 'Bu saatler' : `${pair.join(' ve ')} numara`} sadece birlikte işe yarar: ${pair.length === 2 ? 'ikisi de' : 'hepsi'} evet demeden kaydetme.`}</p>}
+          {ask.length > 0 && <p className="text-sm text-gray-700">{acceptText(day.connected)}</p>}
         </div>
       </header>
       <ul className="divide-y divide-gray-100">
@@ -75,8 +78,12 @@ export default function AskCustomers({ day, numberOf, busy, onAnswer, onPick }: 
               <Num n={numberOf.get(r.key)} lane={r.lane} />
               <span className="font-semibold text-gray-900">{r.name || 'İsim yok'}</span>
               <span className={cn('inline-flex items-center gap-1', yes ? 'text-emerald-800' : 'text-gray-600')}>{yes ? <Check size={14} aria-hidden /> : <X size={14} aria-hidden />}{yes ? `kabul etti: ${clock(r.answer!.from)} → ${clock(r.answer!.to)}` : `kabul etmedi, ${clock(r.pickup)} kalıyor`}</span>
-              {r.inCalendar != null && <span className="font-semibold text-red-700">Takvimde {clock(r.inCalendar)} yazıyor, elle düzelt.</span>}
-              <button type="button" disabled={busy} onClick={() => onAnswer(r, null)} className={cn(BTN.plain, 'ml-auto')}><Undo2 size={14} aria-hidden /> Geri al</button>
+              {r.answer!.local && <span className="font-semibold text-amber-800">Sadece Dispo’da. {stillBooked(r)}</span>}
+              {r.inCalendar != null && !r.answer!.local && <span className="font-semibold text-red-700">Takvimde {clock(r.inCalendar)} yazıyor, elle düzelt.</span>}
+              <span className="ml-auto flex flex-wrap gap-2">
+                {r.answer!.local && <button type="button" disabled={busy} onClick={() => onWrite(r)} title={`Siparişte ve Google takviminde saati ${clock(r.answer!.to)} yapar`} className={BTN.main}><CalendarCheck2 size={14} aria-hidden /> Takvime yaz</button>}
+                <button type="button" disabled={busy} onClick={() => onAnswer(r, null)} className={BTN.plain}><Undo2 size={14} aria-hidden /> Geri al</button>
+              </span>
             </li>
           );
         })}

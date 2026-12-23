@@ -1,9 +1,10 @@
 // Dispo-Tab: Gäste um ein paar Minuten früher oder später bitten, damit mehr Fahrten auf eigene Wagen passen.
-// Vorgeschlagen wird nur; gefragt wird von Hand. Erst die Zusage ändert Buchung und Kalender, Mails gehen keine raus.
+// Vorgeschlagen wird nur; gefragt wird von Hand. Eine Zusage ändert Buchung und Kalender nur, wenn der Dispo-Tab mit dem
+// Kalender verbunden ist, sonst gilt sie allein im Plan (local). Mails gehen keine raus.
 import { query, run } from '../db';
 import { berlinDateSql, berlinNowSql } from '../utils/berlinTime';
 import { hhmm, moveInCalendar } from './calendarMove';
-import { calendarRideKey } from './demandPace';
+import { calendarRideKey, plannedRides } from './demandPace';
 import { Move } from './dispoPlan';
 import { Job } from './fleetPlan';
 
@@ -30,12 +31,15 @@ export function movesOf(job: Job, max: number, from: number): Move[] {
   return out.length > 1 ? out : [];
 }
 
-/** Antwort eines Gasts: von `from` auf `to`; gleich = abgelehnt. Gilt nur, solange die Fahrt um `to` beginnt. */
-export interface Answer { from: number; to: number }
+/** Antwort eines Gasts: von `from` auf `to`; gleich = abgelehnt. local = nur im Plan verschoben, gebucht ist weiter `from`. */
+export interface Answer { from: number; to: number; local: boolean }
 export async function answersOf(date: string): Promise<Map<string, Answer>> {
-  const rows = await query<{ ride_key: string; from_min: number; to_min: number }>(`SELECT ride_key, from_min, to_min FROM dispo_shift WHERE ride_date = ?`, [date]);
-  return new Map(rows.map(r => [r.ride_key, { from: Number(r.from_min), to: Number(r.to_min) }]));
+  const rows = await query<{ ride_key: string; from_min: number; to_min: number; only_dispo: number }>(`SELECT ride_key, from_min, to_min, only_dispo FROM dispo_shift WHERE ride_date = ?`, [date]);
+  return new Map(rows.map(r => [r.ride_key, { from: Number(r.from_min), to: Number(r.to_min), local: Number(r.only_dispo) === 1 }]));
 }
+/** Was von einer Antwort noch gilt, wenn die Fahrt um `booked` gebucht ist; null = die Zeit wurde inzwischen anders geändert. */
+export const validAnswer = (a: Answer | undefined, booked: number): Answer | null =>
+  !a ? null : a.to === booked ? { ...a, local: false } : a.local && a.from === booked ? a : null;
 
 type Result = { error: string } | { note: string };
 const CHANGED: Result = { error: 'Bu fahrtın saati bu arada değişmiş. Sayfayı yenile.' };
@@ -67,19 +71,35 @@ async function moveRide(date: string, key: string, from: number, to: number): Pr
   return { note: `Siparişte saat ${hhmm(to)} oldu. Takvim değiştirilemedi: takvimde elle ${hhmm(to)} yap.` };
 }
 
-export async function saveAnswer(date: string, key: string, from: number, to: number): Promise<Result> {
-  const done = to === from ? { note: `Not edildi, saat ${hhmm(from)} kalıyor. Bu müşteri bir daha önerilmez.` } : await moveRide(date, key, from, to);
+/** Zusage nur im Plan: Buchung und Kalender bleiben, wie sie sind. */
+async function moveInPlan(date: string, key: string, from: number, to: number): Promise<Result> {
+  if (!(await plannedRides(date)).some(r => r.info.key === key && r.job.pickup === from)) return CHANGED;
+  return { note: `Sadece Dispo'da ${hhmm(to)} oldu. Sipariş ve takvim değişmedi.` };
+}
+
+export async function saveAnswer(date: string, key: string, from: number, to: number, connected: boolean): Promise<Result> {
+  const local = to !== from && !connected;
+  const done = to === from ? { note: `Not edildi, saat ${hhmm(from)} kalıyor. Bu müşteri bir daha önerilmez.` } : await (local ? moveInPlan : moveRide)(date, key, from, to);
   if ('error' in done) return done;
-  await run(`INSERT INTO dispo_shift (ride_key, ride_date, from_min, to_min) VALUES (?, ?, ?, ?)
-    ON DUPLICATE KEY UPDATE ride_date = VALUES(ride_date), from_min = VALUES(from_min), to_min = VALUES(to_min)`, [key, date, from, to]);
+  await run(`INSERT INTO dispo_shift (ride_key, ride_date, from_min, to_min, only_dispo) VALUES (?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE ride_date = VALUES(ride_date), from_min = VALUES(from_min), to_min = VALUES(to_min), only_dispo = VALUES(only_dispo)`, [key, date, from, to, local ? 1 : 0]);
   return done;
 }
 
-/** Antwort zurücknehmen; nach einer Zusage bekommen Buchung und Kalender wieder die alte Zeit. */
+/** Zusage, die bisher nur im Plan steht, in Buchung und Kalender eintragen. */
+export async function writeAnswer(date: string, key: string): Promise<Result> {
+  const a = (await answersOf(date)).get(key);
+  if (!a?.local) return { error: 'Yazılacak bir saat yok. Sayfayı yenile.' };
+  const done = await moveRide(date, key, a.from, a.to);
+  if (!('error' in done)) await run(`UPDATE dispo_shift SET only_dispo = 0 WHERE ride_key = ?`, [key]);
+  return done;
+}
+
+/** Antwort zurücknehmen; standen Buchung und Kalender auf der neuen Zeit, bekommen sie wieder die alte. */
 export async function undoAnswer(date: string, key: string): Promise<Result> {
   const a = (await answersOf(date)).get(key);
   if (!a) return { error: 'Bu cevap bulunamadı. Sayfayı yenile.' };
-  const done = a.to === a.from ? { note: 'Cevap silindi, müşteri yeniden önerilebilir.' } : await moveRide(date, key, a.to, a.from);
+  const done = a.to === a.from ? { note: 'Cevap silindi, müşteri yeniden önerilebilir.' } : a.local ? { note: 'Cevap silindi. Siparişe ve takvime dokunulmadı.' } : await moveRide(date, key, a.to, a.from);
   if ('error' in done) return done;
   await run(`DELETE FROM dispo_shift WHERE ride_key = ?`, [key]);
   return done;

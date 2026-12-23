@@ -1,8 +1,10 @@
 'use client';
 
 // Dispo-Tab: Einstellungen, die für alle Tage gelten.
+import { CalendarCheck2, CalendarOff } from 'lucide-react';
 import type { DispoDay } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { BTN } from './parts';
 
 const PLAIN = 'Google’ın trafiksiz süresi, iş saatlerinde %15 uzatılmış';
 function trafficText(t: DispoDay['traffic']): string {
@@ -12,14 +14,23 @@ function trafficText(t: DispoDay['traffic']): string {
   return `${t.total} yolun ${t.known} tanesi Google’ın kötü trafik tahmini, kalanı ${PLAIN}. ${used}${t.asks >= t.limit ? ' Bu ayın ücretsiz sorguları bitti, ayın 1’inde yeniden başlar.' : ''}`;
 }
 
-export default function DispoSettings({ day, busy, onNames, onVans, onCalendar, onShiftMax, onTraffic }: {
-  day: DispoDay; busy: boolean; onNames: (names: string[]) => void; onVans: (vans: boolean[]) => void; onCalendar: (on: boolean) => void; onShiftMax: (minutes: number) => void; onTraffic: (on: boolean) => void;
+export default function DispoSettings({ day, busy, onNames, onVans, onCalendar, onConnect, onShiftMax, onTraffic }: {
+  day: DispoDay; busy: boolean; onNames: (names: string[]) => void; onVans: (vans: boolean[]) => void; onCalendar: (on: boolean) => void; onConnect: (on: boolean) => void; onShiftMax: (minutes: number) => void; onTraffic: (on: boolean) => void;
 }) {
   const rename = (i: number, name: string) => {
     if (name.trim() !== day.cars[i]) onNames(day.cars.map((c, k) => (k === i ? name.trim() : c === `Araç ${k + 1}` ? '' : c)));
   };
   return (
-    <section id="dispo-settings" aria-label="Dispo ayarları" className="grid gap-6 rounded-xl border border-gray-200 bg-white p-4 lg:grid-cols-3">
+    <section id="dispo-settings" aria-label="Dispo ayarları" className="grid grid-cols-1 gap-6 rounded-xl border border-gray-200 bg-white p-4 lg:grid-cols-3">
+      <div className={cn('flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 lg:col-span-3', day.connected ? 'border-emerald-300 bg-emerald-50' : 'border-gray-200 bg-gray-50')}>
+        {day.connected ? <CalendarCheck2 size={20} className="flex-shrink-0 text-emerald-800" aria-hidden /> : <CalendarOff size={20} className="flex-shrink-0 text-gray-500" aria-hidden />}
+        <div className="min-w-0 flex-1 basis-52">
+          <h3 className="text-sm font-bold text-gray-900">{day.connected ? 'Google takvimine bağlı' : 'Google takvimine bağlı değil'}</h3>
+          <p className="text-xs text-gray-700">{day.connected ? 'Müşteri „Kabul etti“ dersen siparişte ve takvimde de saat değişir. „Geri al“ eski saati geri yazar.'
+            : 'Müşteri „Kabul etti“ dersen saat sadece Dispo’da değişir. Sipariş ve takvim aynı kalır, istersen o satırda „Takvime yaz“ dersin.'} Fahrtlar ve şoförler her iki durumda da takvimden okunur.</p>
+        </div>
+        <button type="button" disabled={busy} onClick={() => onConnect(!day.connected)} className={day.connected ? BTN.plain : BTN.main}>{day.connected ? 'Bağlantıyı kes' : 'Takvime bağla'}</button>
+      </div>
       <div>
         <h3 className="mb-2 text-sm font-bold text-gray-900">Araçlar</h3>
         <ul className="space-y-2">{day.cars.map((c, i) => (

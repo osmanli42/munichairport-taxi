@@ -600,14 +600,14 @@ export interface DispoRide {
   slack: number | null; late: number; direct: boolean;
   fits: { late: number; others: number; slack: number | null; van: boolean }[]; // je Wagen: wenn er diese Fahrt übernimmt und sonst alles bleibt
   by: number; // im Vorschlag um so viele Minuten verschoben
-  answer?: { from: number; to: number } | null; inCalendar?: number | null; // nur im jetzigen Plan; inCalendar = andere Zeit im Kalender
+  answer?: { from: number; to: number; local: boolean } | null; inCalendar?: number | null; // nur im jetzigen Plan; local = Buchung und Kalender stehen noch auf from; inCalendar = andere Zeit im Kalender
   driver: string | null; out: boolean; unknown: string | null; // Name im Google Kalender (out = fährt nicht für uns); unknown = Wort, das kein bekannter Fahrer ist
   shared: boolean; clash: boolean; away: boolean; // mehrere Wagen für eine Fahrt / von Hand anders geplant als im Kalender / der eigene Wagen des Fahrers ist belegt
   alone?: boolean; // nur im Vorschlag: hilft auch, wenn die anderen Gäste ablehnen
 }
 /** offer = Plan, wenn alle gefragten Gäste zusagen; note = Hinweis zur letzten Änderung */
 export interface DispoDay {
-  date: string; cars: string[]; vans: boolean[]; now: number | null; traffic: { known: number; total: number; asks: number; limit: number } | null; shiftMax: number; byCalendar: boolean;
+  date: string; cars: string[]; vans: boolean[]; now: number | null; traffic: { known: number; total: number; asks: number; limit: number } | null; shiftMax: number; byCalendar: boolean; connected: boolean; // connected = Zusagen ändern auch Buchung und Kalender
   rides: DispoRide[]; offer: DispoRide[] | null; note?: string;
 }
 export interface DispoMove { key: string; lane: number | null } // null = wieder automatisch planen
@@ -623,6 +623,9 @@ export const dispoApi = {
   traffic: async (date: string, on: boolean): Promise<DispoDay> => (await api.put('/admin/dispo/traffic', { date, on })).data,
   calendarDrivers: async (date: string, on: boolean): Promise<DispoDay> => (await api.put('/admin/dispo/calendar-drivers', { date, on })).data,
   shiftMax: async (date: string, minutes: number): Promise<DispoDay> => (await api.put('/admin/dispo/shift-max', { date, minutes })).data,
+  /** Zusage, die nur im Dispo-Tab gilt, in Buchung und Kalender eintragen */
+  writeAnswer: async (date: string, key: string): Promise<DispoDay> => (await api.put('/admin/dispo/shift/write', { date, key })).data,
+  connect: async (date: string, on: boolean): Promise<DispoDay> => (await api.put('/admin/dispo/calendar', { date, on })).data,
   /** Antwort des Gasts: to = from heißt abgelehnt, null nimmt die Antwort zurück */
   answer: async (date: string, key: string, from: number, to: number | null): Promise<DispoDay> => (await api.put('/admin/dispo/shift', { date, key, from, to })).data,
 };

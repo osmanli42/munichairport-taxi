@@ -8,7 +8,7 @@ import { syncCalendarRides } from './calendarRides';
 import { calendarRideKey, demandSettings, forgetDay, plannedRides, rideMinutesOn, shift, trafficAt } from './demandPace';
 import { calendarOf, Crew, crewReader, Driver, NO_CREW } from './dispoDrivers';
 import { Bound, Day, driveRow, fit, PARTNER, Plan, planDay, transferBounds } from './dispoPlan';
-import { answersOf, askFrom, minuteNow, movesOf, saveAnswer, SHIFT_DEFAULT, undoAnswer } from './dispoShift';
+import { answersOf, askFrom, minuteNow, movesOf, saveAnswer, SHIFT_DEFAULT, undoAnswer, validAnswer, writeAnswer } from './dispoShift';
 import { BASE, pairMinutes } from './driveTimes';
 import { Job } from './fleetPlan';
 import { loadCostSettings } from './netEarnings';
@@ -93,15 +93,20 @@ const OTHER_CAR = 1000; // € Aufpreis: einen fremden Wagen bekommt ein Fahrer 
 
 /** Alles, was der Planer über einen Tag wissen muss. */
 export async function readDay(date: string) {
-  const [{ capacityVehicles: cars }, planned, cost, [limit], names, [useCalendar], calendar] = await Promise.all([
-    demandSettings(), plannedRides(date), loadCostSettings(), setting('dispo_shift_max'), setting('dispo_car_names'), setting('dispo_calendar_drivers'), calendarOf(date)]);
+  const [{ capacityVehicles: cars }, booked, cost, [limit], names, [useCalendar], calendar, answers] = await Promise.all([
+    demandSettings(), plannedRides(date), loadCostSettings(), setting('dispo_shift_max'), setting('dispo_car_names'), setting('dispo_calendar_drivers'), calendarOf(date), answersOf(date)]);
+  // Zusagen, die nur im Dispo-Tab gelten, verschieben die Fahrt hier; at = gebuchte Zeit
+  const planned = booked.map(r => {
+    const at = r.job.pickup, answer = validAnswer(answers.get(r.info.key), at);
+    return { ...r, at, answer, job: answer?.local ? shift(r.job, answer.to - at) : r.job };
+  }).sort((a, b) => a.job.pickup - b.job.pickup);
   const shiftMax = typeof limit === 'number' ? limit : SHIFT_DEFAULT, byCalendar = useCalendar !== false;
   const crewOf = crewReader(Array.from({ length: cars }, (_, c) => String(names[c] || '')), cost);
   // Fahren zwei Wagen dieselbe Fahrt („M.Ali & Saban“), steht sie je Wagen einmal im Plan
   const rides = planned.flatMap(r => {
-    const entry = calendar(r.info.key, r.job.pickup), crew: Crew = byCalendar ? crewOf(entry.locations) : NO_CREW;
+    const entry = calendar(r.info.key, r.at), crew: Crew = byCalendar ? crewOf(entry.locations) : NO_CREW;
     return (crew.drivers.length ? crew.drivers : [null]).map((driver, n) => ({
-      ...r, info: n ? { ...r.info, key: `${r.info.key}+${n + 1}` } : r.info, base: r.info.key, driver, unknown: crew.unknown, shared: crew.drivers.length > 1, inCalendar: entry.at,
+      ...r, info: n ? { ...r.info, key: `${r.info.key}+${n + 1}` } : r.info, base: r.info.key, driver, unknown: crew.unknown, shared: crew.drivers.length > 1, inCalendar: entry.at, answer: n ? null : r.answer,
     }));
   });
   const count: Count | null = (await setting('dispo_traffic'))[0] === false ? null : { known: 0, total: 0 };
@@ -174,18 +179,17 @@ function show({ rides, who, day: booked, locked }: Input, { lanes, by }: Plan) {
 }
 
 export async function dispoDay(date: string) {
-  const [input, answers] = await Promise.all([readDay(date), answersOf(date)]);
+  const [input, connected] = await Promise.all([readDay(date), calendarConnected()]);
   const { rides, day, fixed, count, shiftMax, names, byCalendar } = input;
-  const answered = rides.map((r, i) => { const a = answers.get(r.info.key); return a?.to === day.jobs[i].pickup ? a : null; });
   const from = askFrom(date);
-  const moves = day.jobs.map((j, i) => (answered[i] || rides[i].shared ? [] : movesOf(j, shiftMax, from)));
+  const moves = day.jobs.map((j, i) => (rides[i].answer || rides[i].shared ? [] : movesOf(j, shiftMax, from)));
   const better = moves.some(m => m.length) ? planDay(day, fixed, moves) : null;
   // Hilft diese Zusage auch dann, wenn die anderen Gäste ablehnen?
   const alone = (i: number) => planDay(day, fixed, moves.map((m, k) => (k === i ? m.filter(x => !x.by || x.by === better!.by[i]) : []))).by[i] !== 0;
   return {
     date, cars: Array.from({ length: day.vanCar.length }, (_, i) => String(names[i] || `Araç ${i + 1}`)), vans: day.vanCar, now: date === berlinDateSql(0) ? minuteNow() : null,
-    traffic: count && { ...count, asks: await asksThisMonth(), limit: MONTH_LIMIT }, shiftMax, byCalendar,
-    rides: show(input, planDay(day, fixed)).map((r, i) => ({ ...r, answer: answered[i], inCalendar: r.fromAir ? null : rides[i].inCalendar })),
+    traffic: count && { ...count, asks: await asksThisMonth(), limit: MONTH_LIMIT }, shiftMax, byCalendar, connected,
+    rides: show(input, planDay(day, fixed)).map((r, i) => ({ ...r, answer: rides[i].answer, inCalendar: r.fromAir ? null : rides[i].inCalendar })),
     offer: better?.by.some(b => b) ? show(input, better).map((r, i) => ({ ...r, alone: r.by !== 0 && alone(i) })) : null,
   };
 }
@@ -229,7 +233,11 @@ function forget(date: string): void {
 
 /** Antwort des Gasts auf eine andere Abholzeit: von `from` auf `to` (gleich = abgelehnt), null = Antwort zurücknehmen. */
 export async function answerShift(date: string, key: string, from: number, to: number | null): Promise<{ error: string } | { note: string }> {
-  try { return await (to === null ? undoAnswer(date, key) : saveAnswer(date, key, from, to)); } finally { forget(date); }
+  try { return await (to === null ? undoAnswer(date, key) : saveAnswer(date, key, from, to, await calendarConnected())); } finally { forget(date); }
+}
+/** Zusage, die bisher nur im Dispo-Tab gilt, in Buchung und Kalender eintragen. */
+export async function writeShift(date: string, key: string): Promise<{ error: string } | { note: string }> {
+  try { return await writeAnswer(date, key); } finally { forget(date); }
 }
 
 /** Aktuelle Einteilung festhalten; Fahrten ohne Wagen bleiben offen. */
@@ -252,6 +260,9 @@ export const saveCarVans = (vans: boolean[]) => saveSetting('dispo_car_vans', va
 export const saveTraffic = (on: boolean) => saveSetting('dispo_traffic', [on]);
 /** Fahrer aus dem Kalender übernehmen oder alle Wagen frei planen. */
 export const saveCalendarDrivers = (on: boolean) => saveSetting('dispo_calendar_drivers', [on]);
+/** Verbunden = eine Zusage ändert auch Buchung und Kalender; sonst (Standard) nur den Plan. Gelesen wird der Kalender immer. */
+const calendarConnected = async () => (await setting('dispo_calendar_write'))[0] === true;
+export const saveCalendarConnected = (on: boolean) => saveSetting('dispo_calendar_write', [on]);
 /** Kalender dieses Tages sofort neu lesen (sonst alle 15 Minuten). */
 export async function rereadCalendar(date: string): Promise<void> {
   await syncCalendarRides(date, date);
