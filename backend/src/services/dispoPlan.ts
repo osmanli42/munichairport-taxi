@@ -1,6 +1,6 @@
 // Dispo-Tab: beste Tageseinteilung rund um die vom Admin festgelegten Fahrten. Reine Rechnung, keine Datenbank.
 // Ziele: niemand wartet > möglichst viel Verdienst auf eigenen Wagen (jede abgegebene Fahrt kostet zusätzlich HANDOVER)
-// > wenig Leerfahrt > Luft zwischen zwei Fahrten.
+// > wenig Leerfahrt, Luft zwischen zwei Fahrten und keine überlangen Fahrertage.
 import { Job, transfer } from './fleetPlan';
 
 export const OPEN = -1;
@@ -22,7 +22,10 @@ const EMPTY_MIN = 0.2;   // € Diesel je Minute Leerfahrt
 const BUFFER = 15, BUFFER_FLIGHT = 25; // gewünschte Luft; nach einer Abholung vom Flug mehr (Verspätung, Gepäck)
 const TIGHT = 10;         // darunter gilt der Anschluss als eng (gelb im Tab) und wird viel stärker gemieden
 const WAIT_MIN = 0.1;    // € je Minute Warten vor Ort (z. B. am Flughafen), statt leer nach München zu fahren
-const maxStates = (cars: number) => (cars <= 4 ? 4000 : 800);
+const SHIFT = 10 * 60;    // so lange darf ein Fahrertag dauern (von der ersten Anfahrt bis zurück in München)
+const SHIFT_MIN = 0.03;  // € je Minute darüber; auch 24 Stunden kosten weniger als eine abgegebene Fahrt
+const shiftCost = (span: number) => Math.max(0, span - SHIFT) * SHIFT_MIN;
+const maxStates = (cars: number) => (cars <= 4 ? 2000 : 800);
 const byPickup = (jobs: Job[]) => (a: number, b: number) => jobs[a].pickup - jobs[b].pickup || a - b;
 
 /**
@@ -62,14 +65,15 @@ export function planDay(day: Day, fixed: Map<number, number>): Plan {
   const { jobs, go, worth, van, vanCar } = day;
   const cars = vanCar.length;
   const order = jobs.map((_, i) => i).filter(i => fixed.get(i) !== PARTNER).sort(byPickup(jobs));
+  const calm = Math.max(0, ...jobs.map(j => j.arrive + j.back)) - SHIFT; // wer erst ab hier anfängt, bekommt keinen überlangen Tag mehr
   const alike = ![...fixed.values()].some(l => l >= 0); // ohne feste Fahrten sind Wagen desselben Typs gleich
-  type State = { last: number[]; free: number[]; cost: number; lane: number; from: State | null };
-  let states: State[] = [{ last: new Array(cars).fill(-1), free: new Array(cars).fill(0), cost: 0, lane: OPEN, from: null }];
+  type State = { last: number[]; free: number[]; start: number[]; cost: number; lane: number; from: State | null };
+  let states: State[] = [{ last: new Array(cars).fill(-1), free: new Array(cars).fill(0), start: new Array(cars).fill(0), cost: 0, lane: OPEN, from: null }];
   for (const i of order) {
     const j = jobs[i];
     const best = new Map<string, State>();
     const keep = (s: State) => {
-      const slots = s.last.map((l, c) => `${vanCar[c] ? 'v' : 'k'}${l}@${Math.round(s.free[c])}`);
+      const slots = s.last.map((l, c) => `${vanCar[c] ? 'v' : 'k'}${l}@${Math.round(s.free[c])}/${Math.round(Math.min(s.start[c], calm))}`);
       const key = (alike ? slots.sort() : slots).join();
       const old = best.get(key);
       if (!old || s.cost < old.cost) best.set(key, s);
@@ -85,10 +89,12 @@ export function planDay(day: Day, fixed: Map<number, number>): Plan {
         const empty = p < 0 ? j.approach * EMPTY_MIN
           : Math.min((jobs[p].back + j.approach) * EMPTY_MIN, go[p][i] * EMPTY_MIN + Math.max(0, slack) * WAIT_MIN);
         const tight = p < 0 ? 0 : tightness(Math.max(0, slack), jobs[p].fromAir);
-        const last = [...s.last], free = [...s.free];
+        const last = [...s.last], free = [...s.free], start = [...s.start];
+        if (p < 0) start[c] = j.pickup - j.approach;
         last[c] = i;
         free[c] = j.arrive + Math.max(0, -slack);
-        keep({ last, free, cost: s.cost + empty + tight + (slack < 0 ? LATE - slack * LATE_MIN : 0), lane: c, from: s });
+        const longer = shiftCost(free[c] + j.back - start[c]) - (p < 0 ? 0 : shiftCost(s.free[c] + jobs[p].back - start[c]));
+        keep({ last, free, start, cost: s.cost + empty + tight + longer + (slack < 0 ? LATE - slack * LATE_MIN : 0), lane: c, from: s });
       }
     }
     states = [...best.values()].sort((a, b) => a.cost - b.cost).slice(0, maxStates(cars));

@@ -170,11 +170,20 @@ export default function DispoTab() {
     </li>
   );
 
+  // Von der ersten Anfahrt bis zurück in München
+  const shift = (lane: number) => {
+    const row = inLane(lane);
+    if (lane < 0 || !row.length) return '';
+    const a = Math.min(...row.map(r => r.start)), b = Math.max(...row.map(r => r.end));
+    return ` · ${clock(a)}–${clock(b)}, ${Math.round((b - a) / 60)} saat`;
+  };
+  const empty = (lane: number) => (lane < 0 ? 'Fahrt yok' : open.length ? 'Fahrt yok: açıktaki fahrtlar Van istiyor' : 'Fahrt yok: diğer araçlar yetiyor');
+
   const group = (lane: number, title: React.ReactNode, cls: string, hint?: string) => (
     <section key={lane} className={cn('rounded-xl border bg-white p-3', cls)}>
-      <div className="flex items-center justify-between gap-2 mb-1">{title}<span className="text-xs text-gray-400">{inLane(lane).length} fahrt</span></div>
+      <div className="flex items-center justify-between gap-2 mb-1">{title}<span className="flex-shrink-0 text-right text-xs text-gray-500">{inLane(lane).length} fahrt{shift(lane)}</span></div>
       {hint && <p className="text-xs text-gray-600 mb-1">{hint}</p>}
-      {inLane(lane).length ? <ul className="space-y-1">{inLane(lane).map(rideCard)}</ul> : <p className="text-xs text-gray-400 py-2">Fahrt yok</p>}
+      {inLane(lane).length ? <ul className="space-y-1">{inLane(lane).map(rideCard)}</ul> : <p className="text-xs text-gray-400 py-2">{empty(lane)}</p>}
     </section>
   );
 
@@ -233,7 +242,7 @@ export default function DispoTab() {
             </label>
             <p className="text-xs text-gray-500 mt-1">{trafficText(day.traffic)}</p>
           </div>
-          <p className="text-xs text-gray-400">İki fahrt arasındaki yol doğrudan ölçülür, Münih’e dönüş sayılmaz. Uçakla gelen müşteri için alış saatinden sonra 30 dakika pay var. Gidiş dönüşte ücret iki yola bölünür.</p>
+          <p className="text-xs text-gray-400">İki fahrt arasındaki yol doğrudan ölçülür, Münih’e dönüş sayılmaz. Bir şoförün günü 10 saati geçmesin diye fahrtlar mümkünse araçlara bölünür. Uçakla gelen müşteri için alış saatinden sonra 30 dakika pay var. Gidiş dönüşte ücret iki yola bölünür.</p>
         </div>
       )}
     </div>
