@@ -22,6 +22,14 @@ function Gap({ ride }: { ride: DispoRide }) {
   return <p className="pl-9 text-xs"><span className={cn('inline-block rounded-full px-2 py-0.5 font-semibold', cls)}>↓ {text}{ride.direct ? ' · doğrudan geçer' : ''}</span></p>;
 }
 
+const PLAIN = 'Google’ın trafiksiz süresi, iş saatlerinde %15 uzatılmış';
+function trafficText(t: DispoDay['traffic']): string {
+  if (!t) return `Kapalı. Süreler: ${PLAIN}.`;
+  const used = `Bu ay ${t.asks.toLocaleString('de-DE')} / ${t.limit.toLocaleString('de-DE')} sorgu.`;
+  if (t.known >= t.total) return `Süreler Google’ın o gün ve saat için kötü trafik tahmini. Yol açıksa şoför daha erken varır. ${used}`;
+  return `${t.total} yolun ${t.known} tanesi Google’ın kötü trafik tahmini, kalanı ${PLAIN}. ${used}${t.asks >= t.limit ? ' Bu ayın ücretsiz sorguları bitti, ayın 1’inde yeniden başlar.' : ''}`;
+}
+
 export default function DispoTab() {
   const [date, setDate] = useState(berlinDate(0));
   const [day, setDay] = useState<DispoDay | null>(null);
@@ -219,7 +227,13 @@ export default function DispoTab() {
                 className="border border-gray-200 rounded-lg px-1.5 py-1 text-xs bg-white text-gray-700"><option value="van">Van: her fahrt</option><option value="kombi">Kombi: Van işi almaz</option></select></div>, 'border-gray-200'))}
             {group(PARTNER, <h3 className="font-bold text-violet-700">Partner</h3>, 'border-violet-200')}
           </div>
-          <p className="text-xs text-gray-400">Yollar Google’dan, trafiksiz; iş saatlerinde %15 uzatılır. İki fahrt arasındaki yol doğrudan ölçülür, Münih’e dönüş sayılmaz. Uçakla gelen müşteri için alış saatinden sonra 30 dakika pay var. Gidiş dönüşte ücret iki yola bölünür.</p>
+          <div className="rounded-xl border border-gray-200 bg-white px-4 py-3">
+            <label className="flex items-center gap-2 text-sm font-semibold text-gray-900 cursor-pointer">
+              <input type="checkbox" checked={!!day.traffic} disabled={busy} onChange={e => void load(() => dispoApi.traffic(date, e.target.checked))} className="w-4 h-4 accent-blue-600" /> Google trafik tahminini kullan
+            </label>
+            <p className="text-xs text-gray-500 mt-1">{trafficText(day.traffic)}</p>
+          </div>
+          <p className="text-xs text-gray-400">İki fahrt arasındaki yol doğrudan ölçülür, Münih’e dönüş sayılmaz. Uçakla gelen müşteri için alış saatinden sonra 30 dakika pay var. Gidiş dönüşte ücret iki yola bölünür.</p>
         </div>
       )}
     </div>

@@ -4,8 +4,10 @@ import { query, run } from '../db';
 import { berlinDateSql, berlinNowSql } from '../utils/berlinTime';
 import { calendarRideKey, demandSettings, forgetDay, plannedRides, trafficAt } from './demandPace';
 import { Day, driveRow, leastLate, OPEN, PARTNER, planDay, transferBounds } from './dispoPlan';
-import { pairMinutes } from './driveTimes';
+import { BASE, pairMinutes } from './driveTimes';
+import { Job } from './fleetPlan';
 import { loadCostSettings } from './netEarnings';
+import { asksThisMonth, Count, MONTH_LIMIT, trafficMinutes } from './trafficTimes';
 
 type Detail = { name: string | null; vehicle: string | null; passengers: number | null; flight: string | null; price: number | null };
 const NOBODY: Detail = { name: null, vehicle: null, passengers: null, flight: null, price: null };
@@ -40,17 +42,34 @@ const MAX_NEW_DIRECT = 40;  // neue Google-Abfragen je Aufruf; jedes Paar wird n
 const LOOK_AHEAD = 240;     // liegt mehr dazwischen, fährt der Wagen ohnehin zurück
 const NEAR_MISS = 30;       // auch knapp unmögliche Anschlüsse messen, damit „x dk bekler“ stimmt
 
+/** Fahrzeiten der Fahrten mit Googles Prognose für die jeweilige Abfahrt; was fehlt, bleibt bei der Zeit ohne Verkehr plus Zuschlag. */
+async function withTraffic(date: string, rides: Planned, count: Count): Promise<Job[]> {
+  const stop = (j: Job) => j.arrive - j.latest - j.ride;
+  const there = await trafficMinutes(date, rides.flatMap(({ job: j, info }) => [
+    { from: BASE, to: info.from, minute: j.pickup - j.approach },
+    { from: info.from, to: info.to, minute: j.latest + stop(j) },
+  ]), count);
+  const jobs = rides.map(({ job: j }, i): Job => {
+    const ride = there[2 * i + 1] ?? j.ride;
+    return { ...j, approach: there[2 * i] ?? j.approach, ride, arrive: j.latest + stop(j) + ride };
+  });
+  const back = await trafficMinutes(date, rides.map(({ info }, i) => ({ from: info.to, to: BASE, minute: jobs[i].arrive })), count);
+  return jobs.map((j, i) => ({ ...j, back: back[i] ?? j.back }));
+}
+
 /** Leerfahrten zwischen allen Fahrten: direkt gemessen, wo die schon bekannten Zeiten die Frage nicht entscheiden. */
-async function emptyLegs(date: string, rides: Planned): Promise<number[][]> {
-  const bounds = rides.map(a => rides.map(b => transferBounds(a.job, b.job)));
+async function emptyLegs(date: string, rides: Planned, jobs: Job[], count: Count | null): Promise<number[][]> {
+  const bounds = jobs.map(a => jobs.map(b => transferBounds(a, b)));
   const go = bounds.map(row => row.map(b => b.high));
-  const ask = rides.flatMap((a, i) => rides.flatMap((b, k) => {
-    const room = b.job.latest - a.job.arrive;
-    const { low, high } = bounds[i][k];
-    return k > i && high - low >= 5 && low * 0.9 <= room + NEAR_MISS && room <= LOOK_AHEAD ? [{ i, k, room }] : [];
+  const near = jobs.flatMap((a, i) => jobs.flatMap((b, k) => {
+    const room = b.latest - a.arrive;
+    return k > i && !(a.toAir && b.fromAir) && bounds[i][k].low * 0.9 <= room + NEAR_MISS && room <= LOOK_AHEAD ? [{ i, k, room }] : [];
   })).sort((x, y) => x.room - y.room);
+  const forecast = count ? await trafficMinutes(date, near.map(({ i, k }) => ({ from: rides[i].info.to, to: rides[k].info.from, minute: jobs[i].arrive })), count) : near.map(() => null);
+  near.forEach(({ i, k }, n) => { go[i][k] = forecast[n] ?? go[i][k]; });
+  const ask = near.filter(({ i, k }, n) => forecast[n] === null && bounds[i][k].high - bounds[i][k].low >= 5);
   const [minutes, traffic] = await Promise.all([pairMinutes(ask.map(({ i, k }) => [rides[i].info.to, rides[k].info.from]), MAX_NEW_DIRECT), trafficAt(date)]);
-  ask.forEach(({ i, k }, n) => { const m = minutes[n]; if (m !== null) go[i][k] = m * traffic(rides[i].job.arrive); });
+  ask.forEach(({ i, k }, n) => { const m = minutes[n]; if (m !== null) go[i][k] = m * traffic(jobs[i].arrive); });
   return go;
 }
 
@@ -59,12 +78,13 @@ const needsVan = (d: Detail) => d.vehicle === 'van' || d.vehicle === 'grossraumt
 
 export async function dispoDay(date: string) {
   const [{ capacityVehicles: cars }, rides, cost] = await Promise.all([demandSettings(), plannedRides(date), loadCostSettings()]);
+  const count: Count | null = (await setting('dispo_traffic'))[0] === false ? null : { known: 0, total: 0 };
+  const jobs = count ? await withTraffic(date, rides, count) : rides.map(r => r.job);
   const [saved, details, names, vans, go] = await Promise.all([
     query<{ ride_key: string; lane: number }>(`SELECT ride_key, lane FROM dispo_plan WHERE ride_date = ?`, [date]),
-    detailsOf(date, rides.map(r => r.info.key)), setting('dispo_car_names'), setting('dispo_car_vans'), emptyLegs(date, rides),
+    detailsOf(date, rides.map(r => r.info.key)), setting('dispo_car_names'), setting('dispo_car_vans'), emptyLegs(date, rides, jobs, count),
   ]);
   const laneOf = new Map(saved.map(s => [s.ride_key, Number(s.lane)]));
-  const jobs = rides.map(r => r.job);
   const who = rides.map(r => details.get(r.info.key) ?? NOBODY);
   const day: Day = {
     jobs, go, van: who.map(needsVan), vanCar: Array.from({ length: cars }, (_, c) => vans[c] !== false),
@@ -81,6 +101,7 @@ export async function dispoDay(date: string) {
   const nextOf = (i: number) => lanes.findIndex((l, k) => k > i && l === lanes[i]);
   return {
     date, cars: Array.from({ length: cars }, (_, i) => String(names[i] || `Araç ${i + 1}`)), vans: day.vanCar, now: date === berlinDateSql(0) ? minuteNow() : null,
+    traffic: count && { ...count, asks: await asksThisMonth(), limit: MONTH_LIMIT },
     rides: rides.map((r, i) => {
       const j = jobs[i], s = stops.get(i);
       const before = s?.direct && i > 0 ? lanes.lastIndexOf(lanes[i], i - 1) : -1;
@@ -122,3 +143,5 @@ export async function unlockDay(date: string): Promise<void> {
 export const saveCarNames = (names: string[]) => saveSetting('dispo_car_names', names);
 /** true = Van/Großraum, false = nur Kombi-Fahrten. */
 export const saveCarVans = (vans: boolean[]) => saveSetting('dispo_car_vans', vans);
+/** Googles Verkehrsprognose an/aus; aus = Zeiten ohne Verkehr plus Zuschlag. */
+export const saveTraffic = (on: boolean) => saveSetting('dispo_traffic', [on]);

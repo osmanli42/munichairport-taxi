@@ -2,7 +2,7 @@
 import { Router, Request, Response } from 'express';
 import { authenticateAdmin } from '../middleware/auth';
 import { berlinDateSql } from '../utils/berlinTime';
-import { dispoDay, lockDay, saveCarNames, saveCarVans, setLane, unlockDay } from '../services/dispo';
+import { dispoDay, lockDay, saveCarNames, saveCarVans, saveTraffic, setLane, unlockDay } from '../services/dispo';
 import { PARTNER } from '../services/dispoPlan';
 
 const router = Router();
@@ -41,6 +41,10 @@ router.put('/cars', handle(async (_date, req) => {
   if (vans !== undefined && (!Array.isArray(vans) || vans.length > 50 || vans.some(v => typeof v !== 'boolean'))) return 'Araç tipi geçersiz';
   if (names) await saveCarNames(names.map((n: unknown) => String(n ?? '').trim().slice(0, 30)));
   if (vans) await saveCarVans(vans);
+}));
+router.put('/traffic', handle(async (_date, req) => {
+  if (typeof req.body?.on !== 'boolean') return 'Ayar geçersiz';
+  await saveTraffic(req.body.on);
 }));
 
 export default router;

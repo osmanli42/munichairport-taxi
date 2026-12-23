@@ -40,3 +40,10 @@ export function berlinDateSql(offsetDays = 0): string {
   const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date()).split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + offsetDays)).toISOString().slice(0, 10);
 }
+
+// Unix-Sekunden für Minute `minute` (darf über 1440 gehen) eines Berliner Kalendertags.
+export function berlinEpoch(date: string, minute: number): number {
+  const guess = Date.parse(`${date}T00:00:00Z`) + Math.round(minute) * 60_000;
+  const offset = Date.parse(`${berlinNowSql(new Date(guess)).replace(' ', 'T')}Z`) - guess;
+  return (guess - offset) / 1000;
+}

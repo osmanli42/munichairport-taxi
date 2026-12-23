@@ -592,7 +592,7 @@ export interface DispoRide {
   lane: number; fixed: boolean; wrongCar: boolean; pickup: number; arrive: number; start: number; end: number;
   slack: number | null; late: number; direct: boolean; alternative: { lane: number; late: number; others: number } | null;
 }
-export interface DispoDay { date: string; cars: string[]; vans: boolean[]; now: number | null; rides: DispoRide[] }
+export interface DispoDay { date: string; cars: string[]; vans: boolean[]; now: number | null; traffic: { known: number; total: number; asks: number; limit: number } | null; rides: DispoRide[] }
 export const dispoApi = {
   day: async (date: string): Promise<DispoDay> => (await api.get('/admin/dispo', { params: { date } })).data,
   move: async (date: string, key: string, lane: number | null): Promise<DispoDay> => (await api.put('/admin/dispo/ride', { date, key, lane })).data,
@@ -600,6 +600,7 @@ export const dispoApi = {
   unlock: async (date: string): Promise<DispoDay> => (await api.post('/admin/dispo/unlock', { date })).data,
   rename: async (date: string, names: string[]): Promise<DispoDay> => (await api.put('/admin/dispo/cars', { date, names })).data,
   carTypes: async (date: string, vans: boolean[]): Promise<DispoDay> => (await api.put('/admin/dispo/cars', { date, vans })).data,
+  traffic: async (date: string, on: boolean): Promise<DispoDay> => (await api.put('/admin/dispo/traffic', { date, on })).data,
 };
 
 export const autoDiscountsApi = {

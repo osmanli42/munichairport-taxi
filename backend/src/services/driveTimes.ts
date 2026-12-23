@@ -4,7 +4,7 @@ import { query, run } from '../db';
 import { AIRPORT_RE, drivingRoute, Route } from './calendarInvoice';
 import { pairKey } from './netEarnings';
 
-const BASE = 'Marienplatz 1, 80331 München';
+export const BASE = 'Marienplatz 1, 80331 München';
 const AIRPORT = 'Flughafen München, 85356 München-Flughafen';
 const RETRY_UNKNOWN_DAYS = 7;
 const PAUSE_MS = 10 * 60_000; // nach einem Google-/Netzfehler nicht sofort weiterfragen
@@ -14,14 +14,14 @@ type Trip = { from: string | null; to: string | null; minutes: number | null };
 export interface DriveTimes { approach: number; ride: number; back: number; km: number | null }
 
 /** Alle Terminals = ein Ort; bei mehreren Adressen in einem Feld zählt die erste. */
-function place(a: string | null): string | null {
+export function place(a: string | null): string | null {
   const s = (a || '').trim();
   if (!s) return null;
   const first = s.match(/^.*?\b\d{5}\b[^,]*/)?.[0] ?? s;
   return AIRPORT_RE.test(first) ? AIRPORT : first;
 }
 
-type Pair = [from: string, to: string];
+export type Pair = [from: string, to: string];
 const legsOf = (t: Trip): { approach: Pair; ride: Pair; back: Pair } | null => {
   const from = place(t.from), to = place(t.to);
   return from && to ? { approach: [BASE, from], ride: [from, to], back: [to, BASE] } : null;

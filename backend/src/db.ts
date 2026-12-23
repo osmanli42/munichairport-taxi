@@ -1042,6 +1042,18 @@ export async function initializeDatabase(): Promise<void> {
         KEY idx_dispo_date (ride_date)
       ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
     `);
+    // Dispo-Tab: Fahrzeit mit Verkehrsprognose je Strecke und Abfahrt (Unix-Sekunden, Viertelstunde), services/trafficTimes.ts
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS traffic_cache (
+        pair_key CHAR(40) NOT NULL,
+        departs INT UNSIGNED NOT NULL,
+        minutes INT DEFAULT NULL,
+        asks INT NOT NULL DEFAULT 1,
+        asked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (pair_key, departs),
+        KEY idx_traffic_asked (asked_at)
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
     // Dashboard „Handlungsbedarf“: vom Admin ausgeblendete Einträge (nur die Liste, die Buchung bleibt unverändert)
     await conn.execute(`
       CREATE TABLE IF NOT EXISTS attention_dismissed (
