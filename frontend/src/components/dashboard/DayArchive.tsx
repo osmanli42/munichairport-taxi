@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatPrice, cn } from '@/lib/utils';
-import { Card, berlinNowWall, addDays, dayLabel } from './shared';
+import { Card, berlinNowWall, addDays, dayLabel, Given, type Agg } from './shared';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
 
@@ -24,11 +24,10 @@ type WebItem = {
   trip_type: string | null; price: number; payment_method: string | null; company: string | null; day?: string; costs?: Costs;
 };
 type CalItem = { ride_time: string; entered: string; summary: string; from: string | null; to: string | null; price: number | null; estimated?: boolean; costs?: Costs };
-type Agg = { count: number; revenue: number };
 type DayData = {
   date: string; from: string; to: string; mode: 'booked' | 'driven'; calendar_enabled: boolean;
-  web: { count: number; revenue: number; items: WebItem[]; net?: Net };
-  calendar: { count: number; revenue: number; unpriced: number; estimated?: number; estimated_revenue?: number; items: CalItem[]; net?: Net };
+  web: Agg & { items: WebItem[]; net?: Net };
+  calendar: Agg & { unpriced: number; estimated?: number; estimated_revenue?: number; items: CalItem[]; net?: Net };
   total: Agg & { net?: Net };
   days?: { date: string; web: Agg; calendar: Agg; net?: number }[];
   prev?: { from: string; to: string; until?: string | null; total: Agg & { net?: number } };
@@ -180,7 +179,7 @@ export function ArchiveResults({ a, withControls }: { a: DayArchiveState; withCo
                 hint={[data.calendar.estimated ? `${data.calendar.estimated} geschätzt (~${eur(data.calendar.estimated_revenue || 0)})` : '',
                   data.calendar.unpriced ? `${data.calendar.unpriced} ohne Preis` : ''].filter(Boolean).join(' · ') || undefined} />
               <Tile label="Gesamt" count={data.total.count} revenue={data.total.revenue} strong
-                hint={data.prev ? <PrevChange cur={data.total.revenue} prev={data.prev.total.revenue} until={data.prev.until} /> : undefined} />
+                hint={data.prev || data.total.given ? <>{data.prev && <PrevChange cur={data.total.revenue} prev={data.prev.total.revenue} until={data.prev.until} />}<Given of={[data.total]} className="block" /></> : undefined} />
             </div>
             {data.total.net && <NetStrip data={data} />}
             {data.days && <PeriodStats data={data} onDay={(d) => { setPreset('day'); setDate(d); }} />}
@@ -276,7 +275,7 @@ function PeriodStats({ data, onDay }: { data: DayData; onDay: (d: string) => voi
         {stat('Ø pro Tag', eur(data.total.revenue / n), data.total.net
           ? `uns bleiben Ø ${eur(data.total.net.net / n)}`
           : `${(data.total.count / n).toFixed(1).replace('.', ',')} Fahrten/Tag`)}
-        {stat('Ø pro Fahrt', eur(priced ? data.total.revenue / priced : 0), data.calendar.unpriced ? 'ohne Fahrten ohne Preis' : undefined)}
+        {stat('Ø pro Fahrt', eur(priced ? (data.total.revenue + (data.total.given || 0)) / priced : 0), data.calendar.unpriced ? 'ohne Fahrten ohne Preis' : undefined)}
         {stat('Bester Tag', best && totalOf(best) > 0 ? eur(totalOf(best)) : '—', best && totalOf(best) > 0 ? dayLabel(best.date, { weekday: 'short', day: '2-digit', month: '2-digit' }) : undefined)}
         {stat('Tage mit Fahrten', `${active} von ${days.length}`)}
       </div>
@@ -324,7 +323,7 @@ function NetStrip({ data }: { data: DayData }) {
     n.partner_rides ? `${cs?.partners?.[0] || 'Partner'}: ${n.partner_rides} Fahrt${n.partner_rides === 1 ? '' : 'en'} ohne Fahreranteil` : '',
     n.no_driver_rides ? `${n.no_driver_rides} ohne Fahrer (mit ${cs?.driver_pct ?? 40} % gerechnet)` : '',
     n.missing_km ? `${n.missing_km} ohne km (Diesel fehlt)` : '',
-    n.fremd_rides ? `Fremdfirma: ${n.fremd_rides} Fahrt${n.fremd_rides === 1 ? '' : 'en'} (${eur(n.fremd_revenue || 0)}) nicht gezählt${n.fremd_names?.length ? ` – ${n.fremd_names.join(', ')}` : ''}` : '',
+    n.fremd_rides ? `Fremdfirma: ${n.fremd_rides} Fahrt${n.fremd_rides === 1 ? '' : 'en'} (${eur(n.fremd_revenue || 0)}) abgegeben, nicht im Umsatz${n.fremd_names?.length ? ` – ${n.fremd_names.join(', ')}` : ''}` : '',
   ].filter(Boolean);
   return (
     <div className="mt-3 rounded-xl bg-emerald-50 ring-1 ring-emerald-100 px-4 py-3">

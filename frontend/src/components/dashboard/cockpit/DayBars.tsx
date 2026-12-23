@@ -3,10 +3,9 @@
 // Ein Balken je Tag (Buchungen und Kalender gestapelt), antippen öffnet den Tag. Für Verlauf und Tagesarchiv.
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { dayLabel } from '../shared';
+import { dayLabel, Given, type Agg } from '../shared';
 import { euro } from './model';
 
-type Agg = { count: number; revenue: number };
 export type DayRow = { date: string; web: Agg; calendar: Agg; net?: number };
 export type Metric = 'revenue' | 'count' | 'net';
 export const WEB = '#2a66aa', CAL = '#0d9488', NET = '#1a365d';
@@ -45,7 +44,7 @@ export function DayBars({ days, metric, day, onDay, className }: { days: DayRow[
             <div role="tooltip" className="pointer-events-none absolute z-10 w-44 rounded-xl bg-primary-900 p-3 text-xs text-white shadow-xl" style={{ bottom: `${Math.min(70, (Math.max(0, sum(h)) / top) * 100)}%`, marginBottom: 8, left: `clamp(0px, calc(${((hover + 0.5) / days.length) * 100}% - 88px), calc(100% - 176px))` }}>
               <p className="font-semibold">{dayLabel(h.date, { weekday: 'long', day: '2-digit', month: '2-digit' })}</p>
               <p className="mt-0.5 text-lg font-bold tabular-nums">{showValue(sum(h), metric)}</p>
-              <p className="tabular-nums text-primary-100">Buchungen {metric === 'count' ? h.web.count : euro(h.web.revenue)}<br />Kalender {metric === 'count' ? h.calendar.count : euro(h.calendar.revenue)}{metric !== 'net' && h.net !== undefined && <><br />Uns bleibt {euro(h.net)}</>}</p>
+              <p className="tabular-nums text-primary-100">Buchungen {metric === 'count' ? h.web.count : euro(h.web.revenue)}<br />Kalender {metric === 'count' ? h.calendar.count : euro(h.calendar.revenue)}{metric !== 'net' && h.net !== undefined && <><br />Uns bleibt {euro(h.net)}</>}<Given of={[h.web, h.calendar]} className="block" /></p>
             </div>
           )}
         </div>

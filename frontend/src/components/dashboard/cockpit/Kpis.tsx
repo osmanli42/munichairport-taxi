@@ -2,22 +2,24 @@
 
 // Kennzahlen ganz oben: jede Karte zeigt Anzahl und Umsatz, ein Klick öffnet die Einzelheiten darunter.
 // Heute: Vergleich zu gestern, Tagesverlauf und laufende Liste. 7 Tage: jeder Tag neben demselben Wochentag davor.
-// Gezählt wie im Tagesarchiv „Nach Buchungsdatum“ (Web + Kalender).
+// Gezählt wie im Tagesarchiv „Nach Buchungsdatum“ (Web + Kalender). An Fremdfirmen abgegebene Fahrten stehen neben dem Umsatz.
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, CalendarDays, ChevronDown, ChevronRight, Repeat } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { Agg, BookedItem, DashboardData } from '../../DashboardTab';
-import { addDays, dayLabel, hhmm, plural, wallMinutes } from '../shared';
+import type { BookedItem, DashboardData } from '../../DashboardTab';
+import { addDays, dayLabel, Given, GIVEN_HINT, hhmm, plural, wallMinutes, type Agg } from '../shared';
 import type { Metric } from './DayBars';
 import { euro, money, fare, place } from './model';
 
 export type KpiId = 'rides' | 'today' | 'week' | 'month';
 const link = 'inline-flex items-center gap-0.5 rounded text-xs font-semibold text-primary-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500';
 const buchungen = (n: number) => plural(n, 'Buchung', 'Buchungen');
+/** Durchschnittlicher Preis einer Buchung, egal wer fährt */
+const perBooking = (a: Agg) => (a.revenue + (a.given || 0)) / a.count;
 
 /** main = die wichtigste Karte: immer dunkelblau und breiter. Die anderen bekommen offen nur einen Rahmen. */
-export function KpiCard({ label, count, revenue, cur, prev, hint, sub, spark, mark = spark.length - 1, main, className, open, onClick }: {
-  label: string; count: number; revenue: number; cur?: number; prev?: number; hint?: string; sub: React.ReactNode; spark: number[]; mark?: number; main?: boolean; className?: string; open: boolean; onClick: () => void;
+export function KpiCard({ label, count, revenue, given, cur, prev, hint, sub, spark, mark = spark.length - 1, main, className, open, onClick }: {
+  label: string; count: number; revenue: number; given: React.ComponentProps<typeof Given>['of']; cur?: number; prev?: number; hint?: string; sub: React.ReactNode; spark: number[]; mark?: number; main?: boolean; className?: string; open: boolean; onClick: () => void;
 }) {
   const max = Math.max(1, ...spark), pct = prev && cur !== undefined ? Math.round(((cur - prev) / prev) * 100) : null, up = pct !== null && pct >= 0;
   return (
@@ -33,6 +35,7 @@ export function KpiCard({ label, count, revenue, cur, prev, hint, sub, spark, ma
         <span className={cn('font-bold leading-none', main ? 'text-5xl text-gold-400' : 'text-4xl text-primary-700')}>{count}</span>
         <span className={cn('whitespace-nowrap font-bold leading-none', main ? 'text-3xl text-white' : 'text-xl text-gray-900 sm:text-2xl sm:leading-none')}>{money(revenue)}</span>
       </span>
+      <Given of={given} className={cn('mt-1.5 text-[13px]', main ? 'text-primary-100' : 'text-gray-500')} />
       <span className={cn('mt-2.5 text-[13px] leading-snug', main ? 'text-primary-100' : 'text-gray-600')}>
         {pct !== null && <span title={hint} className={cn('mr-1.5 inline-flex items-center gap-0.5 whitespace-nowrap font-bold tabular-nums', main ? cn('rounded-full px-2 py-0.5', up ? 'bg-emerald-400/20 text-emerald-200' : 'bg-red-400/25 text-red-100') : up ? 'text-emerald-700' : 'text-red-700')}>{up ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />}{Math.abs(pct)} %</span>}{sub}
       </span>
@@ -101,7 +104,7 @@ const panel = 'rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200/70';
 /** Heute neben gestern: bis zur gleichen Uhrzeit und der ganze Tag */
 function Versus({ data, now }: { data: DashboardData; now: string }) {
   const { today: t, yesterdaySameTime: same, yesterday: y } = data.intake, rest = data.booked?.rest, cal = data.intakeCalendar;
-  const each = (a: Agg) => (a.count ? euro(a.revenue / a.count) : '–');
+  const each = (a: Agg) => (a.count ? euro(perBooking(a)) : '–');
   const line = (label: string, a: string, b: string, win?: number) => (
     <tr><th scope="row" className="py-1 text-left font-normal text-gray-600">{label}</th>
       <td className={cn('whitespace-nowrap pl-2 text-right font-bold', win ? (win > 0 ? 'text-emerald-700' : 'text-red-700') : 'text-gray-900')}>{a}</td><td className="whitespace-nowrap pl-3 text-right font-medium text-gray-600">{b}</td></tr>
@@ -114,6 +117,7 @@ function Versus({ data, now }: { data: DashboardData; now: string }) {
         {head(`Bis ${hhmm(now)} Uhr`)}
         {line('Buchungen', String(t.count), String(same.count), t.count - same.count)}
         {line('Umsatz', euro(t.revenue), euro(same.revenue), Math.round(t.revenue) - Math.round(same.revenue))}
+        {!!(t.given || same.given) && line('Abgegeben', euro(t.given || 0), euro(same.given || 0))}
         {line('Ø je Buchung', each(t), each(same))}
         {rest && head('Ganzer Tag, heute geschätzt', 'Stand jetzt plus das, was in den letzten 7 Tagen nach dieser Uhrzeit im Schnitt noch kam')}
         {rest && line('Buchungen', `ca. ${Math.round(t.count + rest.count)}`, String(y.count))}
@@ -139,7 +143,7 @@ export function TodayDetail({ data, now, onOpen, onHistory }: { data: DashboardD
   const row = (i: BookedItem) => {
     const cls = cn('block w-full rounded-lg px-2 py-1.5 text-left text-sm transition-colors duration-700', fresh.has(keyOf(i)) && 'bg-gold-400/25');
     const body = <>
-      <span className="flex items-center gap-1.5"><span className="truncate font-semibold text-gray-900">{i.company || i.name || 'Kalender-Fahrt'}</span>{i.roundtrip && <Repeat size={12} className="shrink-0 text-gray-500" aria-label="Hin und Rück" />}{!i.id && <CalendarDays size={12} className="shrink-0 text-gray-500" aria-label="Aus dem Kalender" />}<span className="ml-auto shrink-0 pl-2 font-bold tabular-nums text-gray-900">{fare(i) || '–'}</span></span>
+      <span className="flex items-center gap-1.5"><span className="truncate font-semibold text-gray-900">{i.company || i.name || 'Kalender-Fahrt'}</span>{i.roundtrip && <Repeat size={12} className="shrink-0 text-gray-500" aria-label="Hin und Rück" />}{!i.id && <CalendarDays size={12} className="shrink-0 text-gray-500" aria-label="Aus dem Kalender" />}<span className="ml-auto shrink-0 pl-2 font-bold tabular-nums text-gray-900">{(i.own ?? 1) < 1 && <span title={GIVEN_HINT} className="mr-1.5 text-xs font-normal text-gray-600">abgegeben</span>}{fare(i) || '–'}</span></span>
       <span className="flex gap-2 text-xs text-gray-600"><span className="truncate">{i.ride.slice(0, 10) === now.slice(0, 10) ? 'heute' : dayLabel(i.ride.slice(0, 10), { weekday: 'short', day: '2-digit', month: '2-digit' })} {hhmm(i.ride)}, {place(i.from)} → {place(i.to)}</span><span className="ml-auto shrink-0 tabular-nums">{ago(i.at, now)}</span></span>
     </>;
     return <li key={keyOf(i)}>{i.id ? <button type="button" onClick={() => onOpen(i.id!)} className={cn(cls, 'hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500')}>{body}</button> : <span className={cls}>{body}</span>}</li>;
@@ -173,7 +177,8 @@ export function WeekDetail({ data, today, onDay, onHistory }: { data: DashboardD
         ['Ø am Tag', (week.count / 7).toFixed(1).replace('.', ','), euro(week.revenue / 7)],
         best.now.count > 0 && [`Bester Tag, ${best.d === today ? 'heute' : dayLabel(best.d, { weekday: 'long' })}`, String(best.now.count), euro(best.now.revenue)],
         !!cal?.count && ['Aus dem Kalender', String(cal.count), euro(cal.revenue)],
-        week.count > 0 && ['Ø je Buchung', '', euro(week.revenue / week.count)],
+        !!week.given && ['Abgegeben', String(week.given_count), euro(week.given), GIVEN_HINT],
+        week.count > 0 && ['Ø je Buchung', '', euro(perBooking(week))],
       ]} />
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-600">

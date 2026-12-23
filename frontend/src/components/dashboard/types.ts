@@ -34,6 +34,7 @@ export type Forecast = {
   forecast: number;
   prev_month: number;
   last_year: number;
+  given?: number;
   include_calendar: boolean;
 };
 

@@ -8,7 +8,7 @@
 // Ohne erkennbaren Fahrer wird vorsichtig der normale Fahreranteil abgezogen.
 // Fremdfirma: steht ein Name regelmäßig als Fahrer im Kalender, gehört aber weder zu den eigenen
 // Fahrern (cost_own_drivers) noch zum Partner, fuhr eine Fremdfirma „zur Unterstützung“ — diese
-// Fahrt zählt in „Uns bleibt“ weder als Umsatz noch mit Diesel (die Umsatz-Kacheln bleiben unverändert).
+// Fahrt bringt uns nichts und zählt weder im Umsatz noch in „Uns bleibt“; das Dashboard zeigt sie extra (given).
 // km: Buchungen haben distance_km; sonst (Kalender, alte Buchungen) Google Distance Matrix,
 // dauerhaft in distance_cache gespeichert (pro Anfrage begrenzt, Rest beim nächsten Laden).
 import crypto from 'crypto';
@@ -121,10 +121,37 @@ export function rideDrivers(assigned: string | null | undefined, locations: stri
   return known.length ? known : [[]];
 }
 
+/** Fahrer einer Buchung (braucht DRIVER_FIELDS) oder eines Termins, der nur im Kalender steht. */
+export const bookingDrivers = (b: { driver_name?: string | null; cal_location?: string | null; trip_type?: string | null }, s: CostSettings) =>
+  rideDrivers(b.driver_name, String(b.cal_location || '').split('\n').filter(Boolean), b.trip_type === 'roundtrip', s);
+export const calendarDrivers = (location: string | null | undefined, s: CostSettings) => rideDrivers(null, location ? [location] : [], false, s);
+
+// Zugewiesener Fahrer und die „Ort“-Felder der Kalenderkopien der Buchung (eine Zeile je Termin, nach Uhrzeit:
+// bei Hin & Rück steht der Fahrer der Hinfahrt zuerst). Buchung = Alias b
+export const DRIVER_FIELDS = `d.name AS driver_name, cr.location AS cal_location`;
+export const DRIVER_JOINS = `LEFT JOIN drivers d ON d.id = b.assigned_driver_id
+          LEFT JOIN (SELECT booking_id, GROUP_CONCAT(RIGHT(REPLACE(location, '\n', ' '), 160) ORDER BY ride_time SEPARATOR '\n') AS location FROM calendar_rides
+                      WHERE booking_id IS NOT NULL AND kind <> 'cancelled' AND location IS NOT NULL AND location <> '' GROUP BY booking_id) cr ON cr.booking_id = b.id`;
+
+// Anteile je Fahrtteil: von den Fahrern eines Teils die der genannten Art, gemittelt über alle Teile
+const shareOf = (parts: string[][], s: CostSettings, kind: DriverKind) =>
+  parts.reduce((a, ds) => a + (ds.length ? ds.filter((d) => driverKind(d, s) === kind).length / ds.length : 0), 0) / parts.length;
+/** Welchen Teil der Fahrt fahren wir selbst? 1 = ganz, 0 = ganz an eine Fremdfirma abgegeben. */
+export const ownShare = (parts: string[][], s: CostSettings) => 1 - shareOf(parts, s, 'fremd');
+
+/** count = alle Fahrten, revenue = nur unser Teil, given = Preis der an Fremdfirmen abgegebenen (given_count Fahrten, ganz oder zum Teil) */
+export type Agg = { count: number; revenue: number; given: number; given_count: number };
+export const agg = (): Agg => ({ count: 0, revenue: 0, given: 0, given_count: 0 });
+export function add(a: Agg, price: unknown, own = 1): void {
+  const p = Number(price) || 0, ours = round2(p * own), given = round2(p - ours);
+  a.count += 1; a.revenue += ours;
+  if (given > 0) { a.given += given; a.given_count += 1; }
+}
+
 export interface RideCost {
   km: number | null; driver: number; fuel: number; net: number;
   partner: boolean; no_driver: boolean;
-  /** ganz von einer Fremdfirma gefahren → zählt in „Uns bleibt“ weder als Umsatz noch als Kosten */
+  /** ganz von einer Fremdfirma gefahren → zählt weder als Umsatz noch als Kosten */
   fremd: boolean;
   /** davon für uns zählender Umsatz (bei gemischten Touren anteilig) */
   counted: number;
@@ -143,11 +170,9 @@ export function rideCosts(price: number | null, kmDriven: number | null, parts: 
   const p = price == null ? null : Number(price) || 0;
   const all = parts.flat().map((name) => ({ name, kind: driverKind(name, s) }));
   const names = (kind: DriverKind) => [...new Set(all.filter((d) => d.kind === kind).map((d) => d.name))];
-  // Anteile je Fahrtteil: Fremdfirma zählt gar nicht, Partner ohne Fahreranteil, alle anderen mit Fahreranteil
-  const part = (ds: string[], ...kinds: DriverKind[]) => (ds.length ? ds.filter((d) => kinds.includes(driverKind(d, s))).length / ds.length : 0);
-  const mean = (f: (ds: string[]) => number) => parts.reduce((a, ds) => a + f(ds), 0) / parts.length;
-  const ours = 1 - mean((ds) => part(ds, 'fremd'));
-  const withShare = ours - mean((ds) => part(ds, 'partner'));
+  // Fremdfirma zählt gar nicht, Partner ohne Fahreranteil, alle anderen mit Fahreranteil
+  const ours = ownShare(parts, s);
+  const withShare = ours - shareOf(parts, s, 'partner');
   const base = {
     drivers: [...new Set(all.map((d) => d.name))], partner: names('partner').length > 0, no_driver: !all.length,
     fremd: ours < 1e-9, fremd_names: names('fremd'),

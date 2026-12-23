@@ -21,7 +21,8 @@ import { backlinkReminder } from '../services/seo/backlinks';
 import { indexReminder } from '../services/seo/indexing';
 import { adsReminder } from '../services/ads/coach';
 import { flightQuotaReminder } from '../services/flightQuota';
-import { CostSettings, loadCostSettings, rideCosts, rideDrivers, resolveKm, kmFor, summarize, fixedForDays, plausibleKm, calendarDriverCounts, driverKind } from '../services/netEarnings';
+import { CostSettings, loadCostSettings, rideCosts, resolveKm, kmFor, summarize, fixedForDays, plausibleKm, calendarDriverCounts, driverKind,
+  Agg, agg, add, ownShare, bookingDrivers, calendarDrivers, DRIVER_FIELDS, DRIVER_JOINS } from '../services/netEarnings';
 
 const router = Router();
 
@@ -60,6 +61,7 @@ const CAL_ROWS = `(SELECT cr.uid, cr.ride_time, cr.entered_at, cr.kind, cr.summa
     FROM calendar_rides cr LEFT JOIN bookings bk ON bk.id = cr.booking_id AND cr.kind = 'imported'
    WHERE NOT COALESCE(bk.calendar_auto = 1 AND (bk.calendar_return_uid = cr.uid OR bk.status = 'cancelled'), FALSE)) cal`;
 const CHART_DAYS = 14;
+let allTime: { at: number; bookings: Agg; calendar: Agg | null } = { at: 0, bookings: agg(), calendar: null };
 
 // ---- Google Kalender ---------------------------------------------------------------
 // The operator's calendar holds every ride: web bookings (with their MAT… number in the
@@ -157,9 +159,9 @@ async function loadCalendar(from: string, to: string): Promise<{
   return { enabled: true, error: null, legs, mismatches };
 }
 
-type Agg = { count: number; revenue: number };
-const agg = (): Agg => ({ count: 0, revenue: 0 });
-const add = (a: Agg, price: number) => { a.count += 1; a.revenue += Number(price) || 0; };
+const bookingShare = (b: any, s: CostSettings) => ownShare(bookingDrivers(b, s), s);
+const calendarShare = (location: string | null, s: CostSettings) => ownShare(calendarDrivers(location, s), s);
+type Totals = { count: number; revenue: number };
 
 router.get('/', authenticateAdmin, async (_req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -168,6 +170,7 @@ router.get('/', authenticateAdmin, async (_req: AuthRequest, res: Response): Pro
     const nowTime = now.slice(11);
     const todayStart = `${today} 00:00:00`;
     const lastDay = berlinDateSql(DAYS_AHEAD - 1);
+    const costs = await loadCostSettings();
 
     // ---- Rides: one row per leg ------------------------------------------------------
     // Hinfahrt on pickup_datetime and, for round trips, the Rückfahrt on return_datetime.
@@ -181,17 +184,20 @@ router.get('/', authenticateAdmin, async (_req: AuthRequest, res: Response): Pro
          AND b.return_datetime IS NOT NULL AND b.return_datetime <> ''
          AND LEFT(b.return_datetime, 10) BETWEEN ? AND ?`,
       [today, lastDay, today, lastDay]);
+    const shares = new Map((legRows.length ? await query<any>(`SELECT b.id, b.trip_type, ${DRIVER_FIELDS} FROM bookings b ${DRIVER_JOINS}
+       WHERE b.id IN (${[...new Set(legRows.map((r) => Number(r.id)))].join(',')})`) : []).map((b) => [b.id, bookingShare(b, costs)]));
     const legs = legRows
-      .map((r) => ({ ...r, leg_time: wall(r.leg_time) }))
+      .map((r) => ({ ...r, leg_time: wall(r.leg_time), own: shares.get(r.id) ?? 1 }))
       .sort((a, b) => a.leg_time.localeCompare(b.leg_time) || (a.leg === 'hin' ? -1 : 1));
 
     // ---- Booking intake (created_at) -------------------------------------------------
     // Reaches back to the 1st of last month, so month-to-date can be set against the same
     // span of last month.
     const dom = +today.slice(8, 10);
-    const created = await query<{ created_utc: string; price: number; status: string; payment_method: string; source: string | null }>(`
-      SELECT DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_utc, price, status, payment_method, source
-        FROM bookings WHERE created_at >= ?`,
+    const created = await query<any>(`
+      SELECT DATE_FORMAT(b.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_utc, b.price, b.status, b.payment_method, b.source,
+             b.trip_type, b.pickup_address, b.dropoff_address, ${COST_FIELDS}
+        FROM bookings b ${DRIVER_JOINS} WHERE b.created_at >= ?`,
       [berlinMidnightUtcSql(-(dom - 1) - 31)]);
 
     const yesterday = berlinDateSql(-1);
@@ -214,10 +220,10 @@ router.get('/', authenticateAdmin, async (_req: AuthRequest, res: Response): Pro
     // „Neue Buchungen heute“: Eingang je Stunde (heute/gestern) und was nach dieser Uhrzeit im Schnitt der letzten 7 Tage noch kam
     const pace = { today: Array.from({ length: 24 }, agg), yesterday: Array.from({ length: 24 }, agg), rest: agg() };
     const restStart = berlinDateSql(-7);
-    const addPace = (date: string, time: string, price: number) => {
+    const addPace = (date: string, time: string, price: number, own: number) => {
       const hour = (date === today ? pace.today : date === yesterday ? pace.yesterday : [])[+time.slice(0, 2)];
-      if (hour) add(hour, price);
-      if (date >= restStart && date < today && time > nowTime) add(pace.rest, price);
+      if (hour) add(hour, price, own);
+      if (date >= restStart && date < today && time > nowTime) add(pace.rest, price, own);
     };
 
     for (const r of created) {
@@ -226,30 +232,30 @@ router.get('/', authenticateAdmin, async (_req: AuthRequest, res: Response): Pro
       const time = berlin.slice(11);
       if (date.slice(0, 7) === month) status[r.status] = (status[r.status] || 0) + 1;
       if (r.status === 'cancelled') continue;
-      const price = Number(r.price) || 0;
+      const price = Number(r.price) || 0, own = bookingShare(r, costs);
       // Rides taken from the calendar become bookings only when the Rechnung is made. They already counted on the
       // day they were entered in the calendar (see below), so the "taken" windows and the chart skip them here.
       const viaCalendar = r.source === 'calendar';
       if (!viaCalendar) {
-        addPace(date, time, price);
-        if (date === today) add(intake.today, price);
+        addPace(date, time, price, own);
+        if (date === today) add(intake.today, price, own);
         if (date === yesterday) {
-          add(intake.yesterday, price);
-          if (time <= nowTime) add(intake.yesterdaySameTime, price);
+          add(intake.yesterday, price, own);
+          if (time <= nowTime) add(intake.yesterdaySameTime, price, own);
         }
-        if (date >= weekStart) add(intake.week, price);
-        else if (inPrevWeek(date, time)) add(intake.prevWeek, price);
+        if (date >= weekStart) add(intake.week, price, own);
+        else if (inPrevWeek(date, time)) add(intake.prevWeek, price, own);
       }
       if (date.slice(0, 7) === month) {
-        add(intake.mtd, price);
+        add(intake.mtd, price, own);
         const pm = r.payment_method || 'cash';
-        add(payment[pm] || (payment[pm] = agg()), price);
+        add(payment[pm] || (payment[pm] = agg()), price, own);
       } else if (date.slice(0, 7) === prevMonth) {
-        add(intake.prevMonth, price);
+        add(intake.prevMonth, price, own);
         const day = +date.slice(8, 10);
-        if (day < dom || (day === dom && time <= nowTime)) add(intake.prevMtd, price);
+        if (day < dom || (day === dom && time <= nowTime)) add(intake.prevMtd, price, own);
       }
-      if (!viaCalendar && date >= chartStart && chartMap.has(date)) add(chartMap.get(date)!, price);
+      if (!viaCalendar && date >= chartStart && chartMap.has(date)) add(chartMap.get(date)!, price, own);
     }
     // "Neue Buchungen" = rides taken: calendar-only rides count on the day they were entered in the
     // calendar (Google "created"), next to the web bookings. Only today / yesterday / the 7-day
@@ -257,44 +263,40 @@ router.get('/', authenticateAdmin, async (_req: AuthRequest, res: Response): Pro
     const includeCalendar = await includeCalendarInStats();
     const intakeCalendar = { today: agg(), yesterday: agg(), week: agg() };
     if (includeCalendar) {
-      const entries = await query<{ at: string; price: number | null }>(
-        `SELECT ${ENTERED} AS at, price FROM ${CAL_ROWS} WHERE kind IN ('ride', 'imported') AND ${ENTERED} >= ?`,
+      const entries = await query<{ at: string; price: number | null; location: string | null }>(
+        `SELECT ${ENTERED} AS at, price, location FROM ${CAL_ROWS} WHERE kind IN ('ride', 'imported') AND ${ENTERED} >= ?`,
         [`${prevWeekStart}T00:00`]);
       for (const e of entries) {
         const date = e.at.slice(0, 10);
         const time = `${e.at.slice(11, 16)}:00`;
-        const price = Number(e.price) || 0;
-        addPace(date, time, price);
-        if (date === today) { add(intake.today, price); add(intakeCalendar.today, price); }
+        const price = Number(e.price) || 0, own = calendarShare(e.location, costs);
+        addPace(date, time, price, own);
+        if (date === today) { add(intake.today, price, own); add(intakeCalendar.today, price, own); }
         if (date === yesterday) {
-          add(intake.yesterday, price); add(intakeCalendar.yesterday, price);
-          if (time <= nowTime) add(intake.yesterdaySameTime, price);
+          add(intake.yesterday, price, own); add(intakeCalendar.yesterday, price, own);
+          if (time <= nowTime) add(intake.yesterdaySameTime, price, own);
         }
-        if (date >= weekStart) { add(intake.week, price); add(intakeCalendar.week, price); }
-        else if (inPrevWeek(date, time)) add(intake.prevWeek, price);
-        if (date >= chartStart && chartMap.has(date)) add(chartMap.get(date)!, price);
+        if (date >= weekStart) { add(intake.week, price, own); add(intakeCalendar.week, price, own); }
+        else if (inPrevWeek(date, time)) add(intake.prevWeek, price, own);
+        if (date >= chartStart && chartMap.has(date)) add(chartMap.get(date)!, price, own);
       }
     }
     const chart = Array.from(chartMap.entries()).map(([date, a]) => ({ date, ...a }));
-    const taken = await loadPeriod(today, today, 'booked', includeCalendar);
+    const taken = await loadPeriod(today, today, 'booked', includeCalendar, costs);
     const booked = {
       hours: { today: pace.today, yesterday: pace.yesterday },
       rest: { count: pace.rest.count / 7, revenue: pace.rest.revenue / 7 },
       items: [
         ...taken.bookings.map((b) => ({
           id: b.id as number | null, at: wall(berlinNowSql(new Date(`${String(b.created_utc).replace(' ', 'T')}Z`))), name: String(b.name || ''), from: b.pickup_address, to: b.dropoff_address,
-          ride: wall(b.pickup_datetime), price: Number(b.price) || 0, estimated: false, roundtrip: b.trip_type === 'roundtrip', company: b.company_name || null,
+          ride: wall(b.pickup_datetime), price: Number(b.price) || 0, own: b.own, estimated: false, roundtrip: b.trip_type === 'roundtrip', company: b.company_name || null,
         })),
         ...taken.rides.map((r) => ({
           id: null, at: String(r.entered).slice(0, 16), name: String(r.summary || '').slice(0, 80), from: r.pickup_address, to: r.dropoff_address,
-          ride: String(r.ride_time).slice(0, 16), price: r.price == null ? null : Number(r.price), estimated: r.price != null && Number(r.price_estimated) === 1, roundtrip: false, company: null,
+          ride: String(r.ride_time).slice(0, 16), price: r.price == null ? null : Number(r.price), own: r.own, estimated: r.price != null && Number(r.price_estimated) === 1, roundtrip: false, company: null,
         })),
       ].sort((a, b) => b.at.localeCompare(a.at)),
     };
-
-    // All-time booking total (the "Gesamt" card of the old dashboard).
-    const [allTime] = await query<{ count: number; revenue: number }>(`
-      SELECT COUNT(*) AS count, COALESCE(SUM(price), 0) AS revenue FROM bookings WHERE status <> 'cancelled'`);
 
     // ---- Things that need a hand -----------------------------------------------------
     // Marketing-Erinnerung parallel zu den übrigen Abfragen starten (max. 4 s)
@@ -367,34 +369,39 @@ router.get('/', authenticateAdmin, async (_req: AuthRequest, res: Response): Pro
     }));
 
     const calendar = await loadCalendar(today, lastDay);
+    const calendarLegs = calendar.legs.map((l) => ({ ...l, own: calendarShare(l.location, costs) }));
 
     // Calendar-only rides this month up to now (by ride date), for the month card.
     const calSum = async (from: string, to: string) => {
-      const [r] = await query<{ count: number; priced: number; revenue: number }>(`
-        SELECT COUNT(*) AS count, COUNT(price) AS priced, COALESCE(SUM(price), 0) AS revenue,
-               SUM(price_estimated = 1 AND price IS NOT NULL) AS estimated,
-               COALESCE(SUM(CASE WHEN price_estimated = 1 THEN price END), 0) AS estimated_revenue
-          FROM calendar_rides WHERE kind = 'ride' AND ride_time BETWEEN ? AND ?`, [from, to]);
-      return { count: Number(r?.count) || 0, priced: Number(r?.priced) || 0, revenue: Number(r?.revenue) || 0,
-        estimated: Number((r as any)?.estimated) || 0, estimated_revenue: Number((r as any)?.estimated_revenue) || 0 };
+      const all = agg(), estimated = agg();
+      let priced = 0;
+      for (const r of await query<{ price: number | null; price_estimated: number; location: string | null }>(
+        `SELECT price, price_estimated, location FROM calendar_rides WHERE kind = 'ride' AND ride_time BETWEEN ? AND ?`, [from, to])) {
+        const own = r.price == null ? 1 : calendarShare(r.location, costs);
+        add(all, r.price, own);
+        if (r.price == null) continue;
+        priced++;
+        if (Number(r.price_estimated) === 1) add(estimated, r.price, own);
+      }
+      return { ...all, priced, estimated: estimated.count, estimated_revenue: estimated.revenue };
     };
     const calMonth = includeCalendar ? await calSum(`${month}-01T00:00`, wall(now)) : null;
     const calPrevMonth = includeCalendar ? await calSum(`${prevMonth}-01T00:00`, `${prevMonth}-31T23:59`) : null;
-    const calTotal = includeCalendar ? await calSum('0000-01-01T00:00', wall(now)) : null;
+    // Karte „Gesamtumsatz“: jede Fahrt seit 2023 durchzugehen dauert etwa 0,3 s, das reicht alle 10 Minuten
+    if (Date.now() - allTime.at > 10 * 60_000) {
+      const bookings = agg();
+      for (const b of await query<any>(`SELECT b.price, b.trip_type, ${DRIVER_FIELDS} FROM bookings b ${DRIVER_JOINS} WHERE b.status <> 'cancelled'`)) add(bookings, b.price, bookingShare(b, costs));
+      allTime = { at: Date.now(), bookings, calendar: await calSum('0000-01-01T00:00', wall(now)) };
+    }
 
     // „Uns bleibt“ für die Monatskarte — dieselben Fahrten wie oben (Buchungen nach Eingang,
     // Kalender nach Fahrtdatum) und dieselbe Spanne im Vormonat. Fehler hier legen das Dashboard nicht lahm.
     let monthNet: { mtd: ReturnType<typeof withFixed>; prevMtd: ReturnType<typeof withFixed> } | null = null;
     try {
-      const s = await loadCostSettings();
       const budget = { left: 25 };
-      const rows = await query<any>(`
-        SELECT b.price, b.trip_type, b.pickup_address, b.dropoff_address, ${COST_FIELDS},
-               DATE_FORMAT(b.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_utc
-          FROM bookings b ${COST_JOINS}
-         WHERE b.status <> 'cancelled' AND b.created_at >= ?`, [berlinMidnightUtcSql(-(dom - 1) - 31)]);
       const curB: any[] = [], prevB: any[] = [];
-      for (const r of rows) {
+      for (const r of created) {
+        if (r.status === 'cancelled') continue;
         const berlin = berlinNowSql(new Date(r.created_utc));
         const date = berlin.slice(0, 10), time = berlin.slice(11), day = +date.slice(8, 10);
         if (date.slice(0, 7) === month) curB.push(r);
@@ -405,16 +412,16 @@ router.get('/', authenticateAdmin, async (_req: AuthRequest, res: Response): Pro
          WHERE kind = 'ride' AND ride_time BETWEEN ? AND ?`, [from, to]);
       const curC = await calRows(`${month}-01T00:00`, wall(now));
       const prevC = await calRows(`${prevMonth}-01T00:00`, `${prevMonth}-${String(dom).padStart(2, '0')}T${nowTime.slice(0, 5)}`);
-      const cur = await periodCosts({ bookings: curB, rides: curC } as any, s, budget);
-      const prv = await periodCosts({ bookings: prevB, rides: prevC } as any, s, budget);
+      const cur = await periodCosts({ bookings: curB, rides: curC } as any, costs, budget);
+      const prv = await periodCosts({ bookings: prevB, rides: prevC } as any, costs, budget);
       const list = (bs: any[], cs: any[], c: { web: any[]; cal: any[] }) => [
         ...bs.map((b, i) => ({ price: Number(b.price) || 0, cost: c.web[i] })),
         ...cs.map((r, i) => ({ price: r.price == null ? null : Number(r.price), cost: c.cal[i] })),
       ];
       // Fixkosten anteilig für die bisher vergangenen Tage des Monats (gleiche Zahl im Vormonat)
       monthNet = {
-        mtd: withFixed(summarize(list(curB, curC, cur)), fixedForDays(s, dom)),
-        prevMtd: withFixed(summarize(list(prevB, prevC, prv)), fixedForDays(s, dom)),
+        mtd: withFixed(summarize(list(curB, curC, cur)), fixedForDays(costs, dom)),
+        prevMtd: withFixed(summarize(list(prevB, prevC, prv)), fixedForDays(costs, dom)),
       };
     } catch (e: any) {
       console.error('[admin-dashboard] monthNet', e?.message || e);
@@ -451,12 +458,12 @@ router.get('/', authenticateAdmin, async (_req: AuthRequest, res: Response): Pro
       attentionDismissed,
       card_deadline: await cardDeadline(),
       recent,
-      calendar: { ...calendar, mismatches: visible(calendar.mismatches, (m) => `mismatch:${m.id}:${m.calendar_time}`) },
+      calendar: { ...calendar, legs: calendarLegs, mismatches: visible(calendar.mismatches, (m) => `mismatch:${m.id}:${m.calendar_time}`) },
       calendarMonth: calMonth,
       calendarPrevMonth: calPrevMonth,
-      calendarTotal: calTotal,
+      calendarTotal: includeCalendar ? allTime.calendar : null,
       monthNet,
-      allTime: { count: Number(allTime?.count) || 0, revenue: Number(allTime?.revenue) || 0 },
+      allTime: allTime.bookings,
     });
   } catch (error) {
     console.error('[admin-dashboard]', error);
@@ -476,25 +483,22 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const dayDiff = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 const shiftDay = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-// Für „Uns bleibt“: zugewiesener Fahrer und die „Ort“-Felder der Kalenderkopien der Buchung (eine Zeile je
-// Termin, nach Uhrzeit: bei Hin & Rück steht der Fahrer der Hinfahrt zuerst)
-const COST_FIELDS = `b.distance_km, b.return_distance_km, b.return_pickup_address, b.return_dropoff_address, d.name AS driver_name, cr.location AS cal_location`;
-const COST_JOINS = `LEFT JOIN drivers d ON d.id = b.assigned_driver_id
-          LEFT JOIN (SELECT booking_id, GROUP_CONCAT(RIGHT(REPLACE(location, '\n', ' '), 160) ORDER BY ride_time SEPARATOR '\n') AS location FROM calendar_rides
-                      WHERE booking_id IS NOT NULL AND kind <> 'cancelled' AND location IS NOT NULL AND location <> '' GROUP BY booking_id) cr ON cr.booking_id = b.id`;
+// Für „Uns bleibt“: Strecke und Fahrer der Buchung
+const COST_FIELDS = `b.distance_km, b.return_distance_km, b.return_pickup_address, b.return_dropoff_address, ${DRIVER_FIELDS}`;
 
 // Notiz im Termin, dass die Fahrt evtl. nicht stattfand („yapılmadı“, „gelmedi“ …), bei Buchungen auch ❌/„iptal“ im
 // Kalender ohne Storno im System. Zählt weiter mit, nur ein Hinweis zum Prüfen.
 const NOT_DRIVEN = /yap[ıi]lmad[ıi]|gelmedi|binmediler|uyanamam|iptaa+l|no.?show/i;
 
-async function loadPeriod(from: string, to: string, mode: 'booked' | 'driven', includeCalendar: boolean) {
+// own je Fahrt = unser Anteil, der Rest ging an eine Fremdfirma
+async function loadPeriod(from: string, to: string, mode: 'booked' | 'driven', includeCalendar: boolean, s: CostSettings) {
   const today = berlinDateSql(0);
   const bookings = mode === 'booked'
     ? await query<any>(`
         SELECT b.id, b.booking_number, b.name, b.pickup_address, b.dropoff_address, b.pickup_datetime, b.trip_type,
                b.price, b.payment_method, b.source, b.site, b.vehicle_type, c.company_name, DATE_FORMAT(b.created_at, '%Y-%m-%d %H:%i:%s') AS created_utc,
                ${COST_FIELDS}
-          FROM bookings b LEFT JOIN companies c ON c.id = b.company_id ${COST_JOINS}
+          FROM bookings b LEFT JOIN companies c ON c.id = b.company_id ${DRIVER_JOINS}
          WHERE b.status <> 'cancelled' AND COALESCE(b.source, '') <> 'calendar' AND b.created_at >= ? AND b.created_at < ?
          ORDER BY b.created_at`,
         [berlinMidnightUtcSql(dayDiff(today, from)), berlinMidnightUtcSql(dayDiff(today, to) + 1)])
@@ -502,7 +506,7 @@ async function loadPeriod(from: string, to: string, mode: 'booked' | 'driven', i
         SELECT b.id, b.booking_number, b.name, b.pickup_address, b.dropoff_address, b.pickup_datetime, b.trip_type,
                b.price, b.payment_method, b.source, b.site, b.vehicle_type, c.company_name, DATE_FORMAT(b.created_at, '%Y-%m-%d %H:%i:%s') AS created_utc,
                ${COST_FIELDS}
-          FROM bookings b LEFT JOIN companies c ON c.id = b.company_id ${COST_JOINS}
+          FROM bookings b LEFT JOIN companies c ON c.id = b.company_id ${DRIVER_JOINS}
          WHERE b.status <> 'cancelled' AND LEFT(b.pickup_datetime, 10) BETWEEN ? AND ?
          ORDER BY b.pickup_datetime`, [from, to]);
 
@@ -518,6 +522,8 @@ async function loadPeriod(from: string, to: string, mode: 'booked' | 'driven', i
     ? berlinNowSql(new Date(`${String(b.created_utc).replace(' ', 'T')}Z`)).slice(0, 10)
     : wall(b.pickup_datetime).slice(0, 10);
   const calDay = (r: any) => String(mode === 'booked' ? r.entered : r.ride_time).slice(0, 10);
+  for (const b of bookings) b.own = bookingShare(b, s);
+  for (const r of rides) r.own = calendarShare(r.location, s);
   return { bookings, rides, webDay, calDay };
 }
 
@@ -540,26 +546,26 @@ async function periodCosts(p: Awaited<ReturnType<typeof loadPeriod>>, s: CostSet
     return out + (known(b.return_distance_km) ?? (other && kmFor(kmMap, ...other)) ?? out);
   };
   const web = p.bookings.map((b) => rideCosts(Number(b.price) || 0, bookingKm(b),
-    rideDrivers(b.driver_name, String(b.cal_location || '').split('\n').filter(Boolean), b.trip_type === 'roundtrip', s), s));
+    bookingDrivers(b, s), s));
   const cal = p.rides.map((r) => {
     const price = r.price == null ? null : Number(r.price);
-    return rideCosts(price, plausibleKm(kmFor(kmMap, r.pickup_address, r.dropoff_address), price), rideDrivers(null, r.location ? [r.location] : [], false, s), s);
+    return rideCosts(price, plausibleKm(kmFor(kmMap, r.pickup_address, r.dropoff_address), price), calendarDrivers(r.location, s), s);
   });
   return { web, cal };
 }
+
+/** Summe geladener Fahrten (loadPeriod) */
+const totalOf = (...lists: any[][]): Agg => { const a = agg(); for (const l of lists) for (const x of l) add(a, x.price, x.own); return a; };
 
 // „Uns bleibt“ minus anteilige monatliche Fixkosten (Versicherung, Leasing …)
 const withFixed = (n: ReturnType<typeof summarize>, fixed: number) => ({ ...n, fixed, after_fixed: Math.round((n.net - fixed) * 100) / 100 });
 
 // "Heute" für die Live-Karten (Bugün rezervasyon/gelir) — exakt dieselbe Rechnung wie das Tagesarchiv
 // "Nach Buchungsdatum" (Web + Kalender), damit beide Stellen nie auseinanderlaufen.
-export async function todayBookedTotals(): Promise<{ count: number; revenue: number }> {
+export async function todayBookedTotals(): Promise<Totals> {
   const day = berlinDateSql(0);
-  const { bookings, rides } = await loadPeriod(day, day, 'booked', await includeCalendarInStats());
-  return {
-    count: bookings.length + rides.length,
-    revenue: bookings.reduce((s, b) => s + (Number(b.price) || 0), 0) + rides.reduce((s, r) => s + (Number(r.price) || 0), 0),
-  };
+  const { bookings, rides } = await loadPeriod(day, day, 'booked', await includeCalendarInStats(), await loadCostSettings());
+  return totalOf(bookings, rides);
 }
 
 // Handlungsbedarf: Eintrag aus der Liste nehmen / zurückholen. Ändert nur die Anzeige, nie die Buchung.
@@ -601,24 +607,23 @@ router.get('/day', authenticateAdmin, async (req: AuthRequest, res: Response): P
     const mode = req.query.mode === 'driven' ? 'driven' : 'booked';
     const includeCalendar = await includeCalendarInStats();
 
-    const period = await loadPeriod(from, to, mode, includeCalendar);
+    const costSettings = await loadCostSettings();
+    const period = await loadPeriod(from, to, mode, includeCalendar, costSettings);
     const { bookings, rides, webDay, calDay } = period;
     const webTime = (b: any) => wall(berlinNowSql(new Date(`${String(b.created_utc).replace(' ', 'T')}Z`)));
     if (req.query.lite === '1') {
       const byDay = new Map<string, Agg>();
       for (let i = 0; i < span; i++) byDay.set(shiftDay(from, i), agg());
-      for (const b of bookings) { const d = byDay.get(webDay(b)); if (d) add(d, b.price); }
-      for (const r of rides) { const d = byDay.get(calDay(r)); if (d) add(d, r.price); }
+      for (const b of bookings) { const d = byDay.get(webDay(b)); if (d) add(d, b.price, b.own); }
+      for (const r of rides) { const d = byDay.get(calDay(r)); if (d) add(d, r.price, r.own); }
       res.json({ from, to, mode, days: [...byDay].map(([date, a]) => ({ date, ...a })) });
       return;
     }
     // Heute läuft noch: Vergleiche nur bis zur gleichen Uhrzeit
     const cut = mode === 'booked' && to === berlinDateSql(0) ? wall(berlinNowSql()).slice(11, 16) : null;
-    const webRevenue = bookings.reduce((s, b) => s + (Number(b.price) || 0), 0);
-    const calRevenue = rides.reduce((s, r) => s + (Number(r.price) || 0), 0);
+    const estimated = rides.filter((r) => r.price != null && Number(r.price_estimated) === 1);
 
     // „Uns bleibt“ je Fahrt (Fahreranteil + Diesel abgezogen)
-    const costSettings = await loadCostSettings();
     const budget = { left: 40 };
     const costs = await periodCosts(period, costSettings, budget);
     const webList = bookings.map((b, i) => ({ price: Number(b.price) || 0, cost: costs.web[i] }));
@@ -626,14 +631,14 @@ router.get('/day', authenticateAdmin, async (req: AuthRequest, res: Response): P
 
     // Per-day breakdown (every day of the period, also empty ones) — only for a period
     let days: { date: string; web: Agg; calendar: Agg; net: number }[] | undefined;
-    let prev: { from: string; to: string; until: string | null; total: Agg & { net: number } } | undefined;
+    let prev: { from: string; to: string; until: string | null; total: Totals & { net: number } } | undefined;
     // Ein Tag: gegen den Vortag, denselben Wochentag davor und den Schnitt der letzten 4 gleichen Wochentage
-    let compare: { until: string | null; day_before: Agg; week_before: Agg; weekday_avg: Agg } | undefined;
+    let compare: { until: string | null; day_before: Totals; week_before: Totals; weekday_avg: Totals } | undefined;
     if (span > 1) {
       const byDay = new Map<string, { date: string; web: Agg; calendar: Agg; net: number }>();
       for (let i = 0; i < span; i++) { const d = shiftDay(from, i); byDay.set(d, { date: d, web: agg(), calendar: agg(), net: 0 }); }
-      bookings.forEach((b, i) => { const d = byDay.get(webDay(b)); if (d) { add(d.web, b.price); d.net += costs.web[i].net; } });
-      rides.forEach((r, i) => { const d = byDay.get(calDay(r)); if (d) { add(d.calendar, r.price); d.net += costs.cal[i].net; } });
+      bookings.forEach((b, i) => { const d = byDay.get(webDay(b)); if (d) { add(d.web, b.price, b.own); d.net += costs.web[i].net; } });
+      rides.forEach((r, i) => { const d = byDay.get(calDay(r)); if (d) { add(d.calendar, r.price, r.own); d.net += costs.cal[i].net; } });
       days = [...byDay.values()].map((d) => ({ ...d, net: Math.round(d.net * 100) / 100 }));
 
       // Same length directly before — for "+12 % zum Vorzeitraum". Ein ganzer Monat (oder der laufende bis heute) gegen den Vormonat
@@ -642,7 +647,7 @@ router.get('/day', authenticateAdmin, async (req: AuthRequest, res: Response): P
       const before = shiftDay(from, -1), sameDay = `${before.slice(0, 7)}-${to.slice(8)}`;
       const pFrom = oneMonth ? `${before.slice(0, 7)}-01` : shiftDay(from, -span);
       const pTo = oneMonth && to !== monthEnd(to) && sameDay < before ? sameDay : before;
-      const p = await loadPeriod(pFrom, pTo, mode, includeCalendar);
+      const p = await loadPeriod(pFrom, pTo, mode, includeCalendar, costSettings);
       if (cut) {
         p.bookings = p.bookings.filter((b) => webTime(b) <= `${pTo}T${cut}`);
         p.rides = p.rides.filter((r) => String(r.entered) <= `${pTo}T${cut}`);
@@ -651,8 +656,7 @@ router.get('/day', authenticateAdmin, async (req: AuthRequest, res: Response): P
       prev = {
         from: pFrom, to: pTo, until: cut,
         total: {
-          count: p.bookings.length + p.rides.length,
-          revenue: p.bookings.reduce((s, b) => s + (Number(b.price) || 0), 0) + p.rides.reduce((s, r) => s + (Number(r.price) || 0), 0),
+          ...totalOf(p.bookings, p.rides),
           net: summarize([
             ...p.bookings.map((b, i) => ({ price: Number(b.price) || 0, cost: pc.web[i] })),
             ...p.rides.map((r, i) => ({ price: r.price == null ? null : Number(r.price), cost: pc.cal[i] })),
@@ -660,11 +664,11 @@ router.get('/day', authenticateAdmin, async (req: AuthRequest, res: Response): P
         },
       };
     } else {
-      const p = await loadPeriod(shiftDay(from, -28), shiftDay(from, -1), mode, includeCalendar);
+      const p = await loadPeriod(shiftDay(from, -28), shiftDay(from, -1), mode, includeCalendar, costSettings);
       const at = (days: number[]) => {
         const a = agg(), dates = new Set(days.map((n) => shiftDay(from, -n)));
-        for (const b of p.bookings) if (dates.has(webDay(b)) && (!cut || webTime(b).slice(11, 16) <= cut)) add(a, b.price);
-        for (const r of p.rides) if (dates.has(calDay(r)) && (!cut || String(r.entered).slice(11, 16) <= cut)) add(a, r.price);
+        for (const b of p.bookings) if (dates.has(webDay(b)) && (!cut || webTime(b).slice(11, 16) <= cut)) add(a, b.price, b.own);
+        for (const r of p.rides) if (dates.has(calDay(r)) && (!cut || String(r.entered).slice(11, 16) <= cut)) add(a, r.price, r.own);
         return { count: a.count / days.length, revenue: a.revenue / days.length };
       };
       compare = { until: cut, day_before: at([1]), week_before: at([7]), weekday_avg: at([7, 14, 21, 28]) };
@@ -673,7 +677,7 @@ router.get('/day', authenticateAdmin, async (req: AuthRequest, res: Response): P
     res.json({
       date: from, from, to, mode, calendar_enabled: includeCalendar,
       web: {
-        count: bookings.length, revenue: webRevenue,
+        ...totalOf(bookings),
         items: bookings.map((b, i) => ({
           id: b.id, booking_number: b.booking_number, name: b.name, from: b.pickup_address, to: b.dropoff_address,
           pickup: wall(b.pickup_datetime), trip_type: b.trip_type, price: Number(b.price) || 0,
@@ -685,9 +689,8 @@ router.get('/day', authenticateAdmin, async (req: AuthRequest, res: Response): P
         net: summarize(webList),
       },
       calendar: {
-        count: rides.length, revenue: calRevenue, unpriced: rides.filter((r) => r.price == null).length,
-        estimated: rides.filter((r) => r.price != null && Number(r.price_estimated) === 1).length,
-        estimated_revenue: Math.round(rides.filter((r) => r.price != null && Number(r.price_estimated) === 1).reduce((s, r) => s + Number(r.price), 0) * 100) / 100,
+        ...totalOf(rides), unpriced: rides.filter((r) => r.price == null).length,
+        estimated: estimated.length, estimated_revenue: Math.round(totalOf(estimated).revenue * 100) / 100,
         items: rides.map((r, i) => ({
           ride_time: r.ride_time, entered: r.entered, summary: String(r.summary || '').slice(0, 80),
           from: r.pickup_address, to: r.dropoff_address, price: r.price == null ? null : Number(r.price),
@@ -697,7 +700,7 @@ router.get('/day', authenticateAdmin, async (req: AuthRequest, res: Response): P
         })),
         net: summarize(calList),
       },
-      total: { count: bookings.length + rides.length, revenue: webRevenue + calRevenue, net: withFixed(summarize([...webList, ...calList]), fixedForDays(costSettings, span)) },
+      total: { ...totalOf(bookings, rides), net: withFixed(summarize([...webList, ...calList]), fixedForDays(costSettings, span)) },
       cost_settings: { driver_pct: costSettings.driverPct, l_per_100km: costSettings.lPer100, eur_per_l: costSettings.eurPerL, partners: costSettings.partners, own_drivers: costSettings.ownDrivers, fixed_monthly: costSettings.fixedMonthly },
       days, prev, compare,
     });

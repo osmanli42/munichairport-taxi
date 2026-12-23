@@ -43,7 +43,7 @@ export function ForecastCard({ f }: { f: Forecast | null }) {
           <div className="flex justify-between"><dt className="flex items-center gap-2 text-gray-600"><span className="w-2.5 h-2.5 rounded-full bg-gray-200" />Tempo (Ø 28 Tage)</dt><dd className="tabular-nums text-gray-700">{formatPrice(Math.round(f.per_day))} / Tag</dd></div>
         </dl>
         <p className="mt-3 text-[11px] text-gray-400">
-          Nach Fahrtdatum{f.include_calendar ? ', inkl. Kalender-Fahrten' : ''}. Rest des Monats ({f.remaining_days.toFixed(1).replace('.', ',')} Tage):
+          Nach Fahrtdatum{f.include_calendar ? ', inkl. Kalender-Fahrten' : ''}{f.given ? `, ohne abgegebene Fahrten (${formatPrice(Math.round(f.given))})` : ''}. Rest des Monats ({f.remaining_days.toFixed(1).replace('.', ',')} Tage):
           das Größere aus schon Gebuchtem und Tempo × Tage.
         </p>
       </div>

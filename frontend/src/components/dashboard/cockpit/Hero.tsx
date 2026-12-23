@@ -4,9 +4,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, ChevronRight, Pencil, Snowflake } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { dayLabel, hhmm, plural } from '../shared';
+import { dayLabel, Given, hhmm, plural } from '../shared';
 import type { WeatherHour } from '../types';
-import { euro, Ride, stateOf } from './model';
+import { euro, Ride, stateOf, sumRides } from './model';
 
 const card = 'rounded-2xl p-5 shadow-sm';
 export function DayGoal({ rides, now, goal, onGoal, onOpen }: {
@@ -17,8 +17,8 @@ export function DayGoal({ rides, now, goal, onGoal, onOpen }: {
   const input = useRef<HTMLInputElement>(null);
   const editing = edit !== null;
   useEffect(() => { if (editing) input.current?.select(); }, [editing]);
-  const today = rides.filter(r => r.date === now.slice(0, 10) && r.counts);
-  const sum = today.reduce((s, r) => s + (r.price || 0), 0), done = today.filter(r => stateOf(r, now) === 'past').reduce((s, r) => s + (r.price || 0), 0);
+  const today = rides.filter(r => r.date === now.slice(0, 10)), all = sumRides(today);
+  const sum = all.revenue, done = sumRides(today.filter(r => stateOf(r, now) === 'past')).revenue;
   const share = goal > 0 ? sum / goal : 0, R = 42, len = 2 * Math.PI * R;
   const arc = (v: number, cls: string) => <circle cx="50" cy="50" r={R} fill="none" strokeWidth="9" strokeLinecap="round" className={cn('transition-[stroke-dasharray] duration-500 motion-reduce:transition-none', cls)} strokeDasharray={`${Math.min(1, v) * len} ${len}`} transform="rotate(-90 50 50)" />;
   const save = () => {
@@ -44,6 +44,7 @@ export function DayGoal({ rides, now, goal, onGoal, onOpen }: {
           ) : <button type="button" onClick={() => setEdit(String(goal))} className="inline-flex items-center gap-1 rounded text-sm text-gray-600 hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
             {goal > 0 ? (sum >= goal ? `Ziel ${euro(goal)} erreicht` : `noch ${euro(goal - Math.round(sum))} bis ${euro(goal)}`) : 'Tagesziel festlegen'} <Pencil size={12} aria-hidden /></button>}
           {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+          <Given of={[all]} className="block text-xs text-gray-500" />
         </div>
       </div>
       <dl className="flex gap-6 text-sm sm:flex-col sm:gap-3">

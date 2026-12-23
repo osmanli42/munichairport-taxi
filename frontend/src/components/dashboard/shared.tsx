@@ -64,6 +64,15 @@ export function fmtAgo(created: string, now: string): string {
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 
+/** Umsatz = nur was wir selbst fahren. given = Preis der an Fremdfirmen abgegebenen Fahrten; count zählt alle. */
+export type Agg = { count: number; revenue: number; given?: number; given_count?: number };
+export const GIVEN_HINT = 'An eine Fremdfirma abgegeben. Bringt uns nichts und ist deshalb nicht im Umsatz.';
+/** „abgegeben 776 € (7 Fahrten)“ neben einem Umsatz; ohne abgegebene Fahrten nichts */
+export function Given({ of, className }: { of: Array<Omit<Agg, 'count' | 'revenue'> | null | undefined>; className?: string }) {
+  const sum = (k: 'given' | 'given_count') => of.reduce((n, a) => n + (a?.[k] || 0), 0);
+  return sum('given') > 0 ? <span title={GIVEN_HINT} className={className}>abgegeben {Math.round(sum('given')).toLocaleString('de-DE')}{'\u00a0'}€ ({plural(sum('given_count'), 'Fahrt', 'Fahrten')})</span> : null;
+}
+
 export const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
 export const isAirport = (a?: string | null) => /flughafen|airport|terminal|MUC\b/i.test(a || '');

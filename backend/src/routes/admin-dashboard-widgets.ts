@@ -18,8 +18,8 @@ import { authenticateAdmin, AuthRequest } from '../middleware/auth';
 import { berlinDateSql, berlinMidnightUtcSql, berlinNowSql } from '../utils/berlinTime';
 import { calendarEventsCached, classifyEvents, loadBookingRefs, RE_CAL_CANCELLED } from '../services/calendarRides';
 import { calendarWriteEnabled, classifyEvent } from '../services/calendarInvoice';
-import { assignCalendarDriver } from '../services/calendarDriverAssign';
-import { driverKind, loadCostSettings, nameKey } from '../services/netEarnings';
+import { assignCalendarDriver, driverChoices, knownDrivers } from '../services/calendarDriverAssign';
+import { add, agg, bookingDrivers, calendarDrivers, driverKind, DRIVER_FIELDS, DRIVER_JOINS, loadCostSettings, nameKey, ownShare } from '../services/netEarnings';
 import { weatherHours } from '../services/weather';
 import { getFlightStatus, normalizeFlightNumber, FlightStatus } from '../services/flightStatus';
 import { flightQuota, flightApiAllowed } from '../services/flightQuota';
@@ -52,32 +52,6 @@ async function setSetting(key: string, value: string): Promise<void> {
 // The operator writes the driver at the end: "✅ Kk ödendi Abdülkadir", "✅ 2xBus16 M.ALi & Saban".
 // The last word(s) are taken as driver candidates; only names that show up regularly count,
 // so a stray hotel name or note in that spot is ignored.
-
-let driverCache: { at: number; names: Map<string, string> } | null = null;
-async function knownDrivers(): Promise<Map<string, string>> {
-  if (driverCache && Date.now() - driverCache.at < 60 * 60_000) return driverCache.names;
-  const rows = await query<{ location: string }>(
-    `SELECT location FROM calendar_rides WHERE ride_time >= ? AND location IS NOT NULL AND location <> ''`,
-    [`${berlinDateSql(-180)}T00:00`]);
-  const freq = new Map<string, Map<string, number>>();
-  for (const r of rows) {
-    for (const t of driverTokens(r.location)) {
-      const k = t.toLowerCase();
-      const spellings = freq.get(k) || new Map<string, number>();
-      spellings.set(t, (spellings.get(t) || 0) + 1);
-      freq.set(k, spellings);
-    }
-  }
-  const names = new Map<string, string>();
-  for (const [k, spellings] of Array.from(freq.entries())) {
-    const total = Array.from(spellings.values()).reduce((a, b) => a + b, 0);
-    if (total < 6) continue;
-    const display = Array.from(spellings.entries()).sort((a, b) => b[1] - a[1])[0][0];
-    names.set(k, display);
-  }
-  driverCache = { at: Date.now(), names };
-  return names;
-}
 
 type PlanEntry = {
   time: string;
@@ -187,19 +161,6 @@ async function dashSettings() {
   return { day_goal: Number(goal ?? 1500) || 0, driver_assign: (assign ?? '1') === '1', weather: (weather ?? '1') === '1' };
 }
 
-/** Names the admin can pick: everyone who drives regularly plus the drivers from the cost settings. */
-async function driverChoices(): Promise<Array<{ name: string; kind: 'own' | 'partner' | 'fremd' | 'unknown' }>> {
-  const [names, costs] = await Promise.all([knownDrivers(), loadCostSettings()]);
-  const out = new Map<string, string>();
-  for (const n of [...names.values(), ...costs.partners, ...costs.ownDrivers]) {
-    // The calendar is read word by word, so a name with a space would not be found again
-    if (n !== FREMDTAXI && !/\s/.test(n) && n.length >= 3 && !out.has(nameKey(n))) out.set(nameKey(n), n);
-  }
-  const rank = { own: 0, partner: 1, unknown: 2, fremd: 3 };
-  return [...[...out.values()].map((name) => ({ name, kind: driverKind(name, costs) })), { name: FREMDTAXI, kind: 'fremd' as const }]
-    .sort((a, b) => rank[a.kind] - rank[b.kind]);
-}
-
 // ---- Month forecast (by ride date) ------------------------------------------------------
 
 async function forecast(now: string, includeCalendar: boolean) {
@@ -212,34 +173,28 @@ async function forecast(now: string, includeCalendar: boolean) {
   const remainingDays = daysInMonth - day + (24 - hour) / 24;
   const prevMonth = berlinDateSql(-day).slice(0, 7);
   const lastYear = `${y - 1}-${String(m).padStart(2, '0')}`;
-  const paceFrom = `${berlinDateSql(-28)} 00:00:00`;
+  const paceFrom = `${berlinDateSql(-28)} 00:00`;
 
-  const [b] = await query<any>(`
-    SELECT
-      COALESCE(SUM(CASE WHEN LEFT(pickup_datetime, 7) = ? AND REPLACE(pickup_datetime, 'T', ' ') <= ? THEN price END), 0) AS realized,
-      COALESCE(SUM(CASE WHEN LEFT(pickup_datetime, 7) = ? AND REPLACE(pickup_datetime, 'T', ' ') > ? THEN price END), 0) AS scheduled,
-      COALESCE(SUM(CASE WHEN REPLACE(pickup_datetime, 'T', ' ') BETWEEN ? AND ? THEN price END), 0) AS pace28,
-      COALESCE(SUM(CASE WHEN LEFT(pickup_datetime, 7) = ? THEN price END), 0) AS prev_month,
-      COALESCE(SUM(CASE WHEN LEFT(pickup_datetime, 7) = ? THEN price END), 0) AS last_year
-    FROM bookings WHERE status <> 'cancelled'`,
-    [month, nowSql, month, nowSql, paceFrom, nowSql, prevMonth, lastYear]);
-  let c = { realized: 0, scheduled: 0, pace28: 0, prev_month: 0, last_year: 0 };
+  // Nur unser Teil: an eine Fremdfirma abgegebene Fahrten zählen wie im übrigen Dashboard nicht zum Umsatz
+  const costs = await loadCostSettings(), months = [month, prevMonth, lastYear];
+  const sum = { realized: agg(), scheduled: agg(), pace28: agg(), prev_month: agg(), last_year: agg() };
+  const count = (at: string, price: number | null, own: number) => {
+    const t = at.replace('T', ' ').slice(0, 16), m = t.slice(0, 7);
+    if (m === month) add(t <= nowSql.slice(0, 16) ? sum.realized : sum.scheduled, price, own);
+    if (m === prevMonth) add(sum.prev_month, price, own);
+    if (m === lastYear) add(sum.last_year, price, own);
+    if (t >= paceFrom && t <= nowSql.slice(0, 16)) add(sum.pace28, price, own);
+  };
+  const bookings = await query<any>(`
+    SELECT b.pickup_datetime AS at, b.price, b.trip_type, ${DRIVER_FIELDS} FROM bookings b ${DRIVER_JOINS}
+     WHERE b.status <> 'cancelled' AND LEFT(b.pickup_datetime, 7) IN (?, ?, ?)`, months);
+  for (const b of bookings) count(b.at, b.price, ownShare(bookingDrivers(b, costs), costs));
   if (includeCalendar) {
-    const nowWall = now.slice(0, 16);
-    const [r] = await query<any>(`
-      SELECT
-        COALESCE(SUM(CASE WHEN LEFT(ride_time, 7) = ? AND ride_time <= ? THEN price END), 0) AS realized,
-        COALESCE(SUM(CASE WHEN LEFT(ride_time, 7) = ? AND ride_time > ? THEN price END), 0) AS scheduled,
-        COALESCE(SUM(CASE WHEN ride_time BETWEEN ? AND ? THEN price END), 0) AS pace28,
-        COALESCE(SUM(CASE WHEN LEFT(ride_time, 7) = ? THEN price END), 0) AS prev_month,
-        COALESCE(SUM(CASE WHEN LEFT(ride_time, 7) = ? THEN price END), 0) AS last_year
-      FROM calendar_rides WHERE kind = 'ride'`,
-      [month, nowWall, month, nowWall, `${berlinDateSql(-28)}T00:00`, nowWall, prevMonth, lastYear]);
-    c = { realized: +r.realized, scheduled: +r.scheduled, pace28: +r.pace28, prev_month: +r.prev_month, last_year: +r.last_year };
+    const rides = await query<any>(`SELECT ride_time AS at, price, location FROM calendar_rides WHERE kind = 'ride' AND LEFT(ride_time, 7) IN (?, ?, ?)`, months);
+    for (const r of rides) count(r.at, r.price, ownShare(calendarDrivers(r.location, costs), costs));
   }
-  const realized = +b.realized + c.realized;
-  const scheduled = +b.scheduled + c.scheduled;
-  const perDay = (+b.pace28 + c.pace28) / 28;
+  const realized = sum.realized.revenue, scheduled = sum.scheduled.revenue;
+  const perDay = sum.pace28.revenue / 28;
   const expectedRest = Math.max(scheduled, perDay * remainingDays);
   return {
     month,
@@ -248,8 +203,10 @@ async function forecast(now: string, includeCalendar: boolean) {
     per_day: perDay,
     remaining_days: remainingDays,
     forecast: realized + expectedRest,
-    prev_month: +b.prev_month + c.prev_month,
-    last_year: +b.last_year + c.last_year,
+    prev_month: sum.prev_month.revenue,
+    last_year: sum.last_year.revenue,
+    /** An Fremdfirmen abgegeben, diesen Monat gefahren und geplant */
+    given: sum.realized.given + sum.scheduled.given,
     include_calendar: includeCalendar,
   };
 }

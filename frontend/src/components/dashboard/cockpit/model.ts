@@ -15,7 +15,9 @@ export type Ride = {
   from: string | null; to: string | null; via: string | null; fromAir: boolean; toAir: boolean;
   flight: string | null; flightRow: FlightRow | null;
   /** Preis der Buchung; bei Hin- und Rückfahrt steht der Gesamtpreis bei beiden, gezählt wird er bei der Hinfahrt. */
-  price: number | null; estimated: boolean; counts: boolean; roundtrip: 'hin' | 'rueck' | null;
+  price: number | null; estimated: boolean; counts: boolean;
+  /** Unser Anteil am Preis: 1 = wir fahren, 0 = ganz an eine Fremdfirma abgegeben */
+  own: number; roundtrip: 'hin' | 'rueck' | null;
   pay: string | null; payOpen: boolean; payFailed: boolean; paid: boolean;
   bus: boolean; vehicle: string | null; passengers: number | null;
   status: string | null; booking: Leg | null; cal: CalLeg | null; link: string | null;
@@ -65,7 +67,7 @@ export function buildRides(data: DashboardData, plan: WeekPlan | null, flights: 
     return finish({
       key: `b${l.id}:${l.leg}`, time: l.leg_time, name: l.name, phone: l.phone || null, lang: (l.language || 'de') === 'de' ? 'de' : 'en',
       from: route.from || null, to: route.to || null, via: route.via || null, flight: (back ? l.return_flight_number : l.flight_number) || null,
-      price: Number(l.price) || null, estimated: false, counts: !back, roundtrip: l.trip_type === 'roundtrip' ? l.leg : null,
+      price: Number(l.price) || null, estimated: false, counts: !back, own: l.own ?? 1, roundtrip: l.trip_type === 'roundtrip' ? l.leg : null,
       pay: PAY[l.payment_method || 'cash'] || l.payment_method || null, payOpen: card && !paid, payFailed: card && l.charge_status === 'failed', paid,
       bus: l.vehicle_type !== 'kombi', vehicle: VEHICLE[l.vehicle_type] || l.vehicle_type || null, passengers: l.passengers || null,
       status: l.status, booking: l, cal: null, link: mine.find(e => e.html_link)?.html_link || null, note: null,
@@ -76,13 +78,19 @@ export function buildRides(data: DashboardData, plan: WeekPlan | null, flights: 
     const flight = /^(?:[A-Z]{2}|[A-Z]\d|\d[A-Z])\s?\d{1,4}[A-Z]?$/.test(c.summary.trim()) ? c.summary.trim() : null;
     rides.push(finish({
       key: `c${c.uid}:${c.leg_time}`, time: c.leg_time, name: c.guest || c.summary || 'Kalender-Fahrt', phone: null, lang: 'de',
-      from: c.from, to: c.to, via: c.via.join(' · ') || null, flight, price: c.price, estimated: !!c.price_estimated, counts: true, roundtrip: null,
+      from: c.from, to: c.to, via: c.via.join(' · ') || null, flight, price: c.price, estimated: !!c.price_estimated, counts: true, own: c.own ?? 1, roundtrip: null,
       pay: null, payOpen: /kk\s*bende/i.test(c.location), payFailed: false, paid: /kk\s*[öo]de?ndi/i.test(c.location),
       bus: /bus/i.test(c.location), vehicle: /bus/i.test(c.location) ? 'Bus' : null, passengers: null, status: null, booking: null, cal: c, link: c.html_link, note: c.location || null,
     }, e ? [e] : [], null));
   }
   return rides.sort((a, b) => a.time.localeCompare(b.time) || a.key.localeCompare(b.key));
 }
+
+/** Umsatz dieser Fahrten (nur unser Teil) und was davon abgegeben ist */
+export const sumRides = (rides: Ride[]) => rides.reduce((a, r) => {
+  const p = r.counts ? r.price || 0 : 0, given = p * (1 - r.own);
+  return { revenue: a.revenue + p - given, given: a.given + given, given_count: a.given_count + (given > 0 ? 1 : 0) };
+}, { revenue: 0, given: 0, given_count: 0 });
 
 export const stateOf = (r: Ride, now: string): RideState => (r.end <= now ? 'past' : r.time <= now ? 'running' : 'upcoming');
 

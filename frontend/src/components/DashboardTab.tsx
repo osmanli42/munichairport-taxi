@@ -16,7 +16,7 @@ import {
 import { adminApi, Booking } from '@/lib/api';
 import { formatPrice, cn } from '@/lib/utils';
 import {
-  berlinNowWall, wall, hhmm, wallMinutes, addDays, dayLabel, fmtDuration, fmtAgo, plural, MONTHS, isAirport, Card,
+  berlinNowWall, wall, hhmm, wallMinutes, addDays, dayLabel, fmtDuration, fmtAgo, plural, MONTHS, isAirport, Card, Given, type Agg,
 } from './dashboard/shared';
 import QuickActions from './dashboard/QuickActions';
 import EventsStrip from './dashboard/EventsStrip';
@@ -47,7 +47,6 @@ const DEFAULT_LAYOUT: LayoutEntry[] = [
 // ---------------------------------------------------------------------------------------
 // Types
 
-export type Agg = { count: number; revenue: number };
 
 export type Leg = Booking & {
   leg: 'hin' | 'rueck';
@@ -55,6 +54,8 @@ export type Leg = Booking & {
   company_name?: string | null;
   driver_name?: string | null;
   driver_status?: string | null;
+  /** Unser Anteil am Preis: 1 = wir fahren, 0 = ganz an eine Fremdfirma abgegeben */
+  own?: number;
 };
 
 type Recent = Pick<Booking, 'id' | 'booking_number' | 'name' | 'pickup_address' | 'dropoff_address' |
@@ -66,7 +67,7 @@ type Recent = Pick<Booking, 'id' | 'booking_number' | 'name' | 'pickup_address' 
 
 export type BookedItem = {
   id: number | null; at: string; name: string; from: string | null; to: string | null; ride: string;
-  price: number | null; estimated: boolean; roundtrip: boolean; company: string | null;
+  price: number | null; own?: number; estimated: boolean; roundtrip: boolean; company: string | null;
 };
 
 export interface DashboardData {
@@ -116,7 +117,7 @@ export interface DashboardData {
   allTime: Agg;
 }
 
-type CalSum = { count: number; priced: number; revenue: number; estimated?: number; estimated_revenue?: number };
+type CalSum = Agg & { priced: number; estimated?: number; estimated_revenue?: number };
 export type AttentionKey = 'unconfirmed' | 'failedCharges' | 'unpaidTransfers' | 'invoiceFailed' | 'openStatus' | 'mailFailed';
 
 type UnchargedCard = {
@@ -147,6 +148,7 @@ export type CalLeg = {
   price: number | null;
   /** Preis stand nicht im Termin — mit dem Website-Tarif geschätzt */
   price_estimated?: boolean;
+  own?: number;
   html_link: string | null;
 };
 
@@ -482,7 +484,7 @@ function daySummary(items: Item[]) {
   const cals = items.flatMap((i) => (i.kind === 'calendar' ? [i.cal] : []));
   const unique = new Map<number, Leg>();
   for (const l of legs) unique.set(l.id, l);
-  const revenue = Array.from(unique.values()).reduce((s, l) => s + (Number(l.price) || 0), 0);
+  const revenue = Array.from(unique.values()).reduce((s, l) => s + (Number(l.price) || 0) * (l.own ?? 1), 0);
   const byPay: Record<string, number> = {};
   for (const l of legs) {
     const k = paymentStyle(l.payment_method).label;
@@ -495,7 +497,7 @@ function daySummary(items: Item[]) {
     revenue,
     byPay,
     cal: cals.length,
-    calRevenue: cals.reduce((s, c) => s + (Number(c.price) || 0), 0),
+    calRevenue: cals.reduce((s, c) => s + (Number(c.price) || 0) * (c.own ?? 1), 0),
   };
 }
 
@@ -1400,7 +1402,7 @@ export function NetLine({ net }: { net: { mtd: NetSum; prevMtd: NetSum } }) {
   const pct = prevMtd.net ? Math.round(((mtd.net - prevMtd.net) / Math.abs(prevMtd.net)) * 100) : null;
   return (
     <span className="block mt-1 font-semibold text-emerald-700"
-      title={`${eurExact(mtd.revenue)} Umsatz − ${eurExact(mtd.driver)} Fahreranteil − ${eurExact(mtd.fuel)} Diesel (${mtd.km.toLocaleString('de-DE')} km), ohne MwSt${mtd.no_driver_rides ? ` · ${mtd.no_driver_rides} ohne Fahrer` : ''}${mtd.missing_km ? ` · ${mtd.missing_km} ohne km` : ''}${mtd.fremd_rides ? ` · Fremdfirma ${mtd.fremd_rides} Fahrten (${eurExact(mtd.fremd_revenue || 0)}) nicht gezählt` : ''} · Vormonat gleiche Spanne ${eurExact(prevMtd.net)}`}>
+      title={`${eurExact(mtd.revenue)} Umsatz − ${eurExact(mtd.driver)} Fahreranteil − ${eurExact(mtd.fuel)} Diesel (${mtd.km.toLocaleString('de-DE')} km), ohne MwSt${mtd.no_driver_rides ? ` · ${mtd.no_driver_rides} ohne Fahrer` : ''}${mtd.missing_km ? ` · ${mtd.missing_km} ohne km` : ''}${mtd.fremd_rides ? ` · Fremdfirma ${mtd.fremd_rides} Fahrten (${eurExact(mtd.fremd_revenue || 0)}) abgegeben, nicht im Umsatz` : ''} · Vormonat gleiche Spanne ${eurExact(prevMtd.net)}`}>
       Uns bleibt {eurExact(mtd.net)}
       {pct != null && <span className={cn('ml-1 text-xs', pct >= 0 ? 'text-emerald-600' : 'text-red-600')}>({pct >= 0 ? '+' : ''}{pct} %)</span>}
       {!!mtd.fixed && mtd.after_fixed != null && (
@@ -1414,13 +1416,14 @@ export function NetLine({ net }: { net: { mtd: NetSum; prevMtd: NetSum } }) {
 
 // "648 Buchungen + Kalender 12.345 € (310 Fahrten)"
 export function CalSplit({ bookings, cal }: { bookings: Agg; cal: CalSum | null }) {
-  if (!cal || cal.count === 0) return <>{plural(bookings.count, 'Buchung', 'Buchungen')}</>;
+  if (!cal || cal.count === 0) return <>{plural(bookings.count, 'Buchung', 'Buchungen')}<Given of={[bookings]} className="block" /></>;
   return (
     <>
       {plural(bookings.count, 'Buchung', 'Buchungen')} {formatPrice(bookings.revenue)}
       <span className="block text-teal-600">+ Kalender {formatPrice(cal.revenue)} ({plural(cal.count, 'Fahrt', 'Fahrten')})
         {!!cal.estimated && <span className="text-amber-700" title="Ohne Preis im Termin – mit dem Website-Tarif geschätzt"> · davon {cal.estimated} geschätzt (~{formatPrice(cal.estimated_revenue || 0)})</span>}
       </span>
+      <Given of={[bookings, cal]} className="block" />
     </>
   );
 }
@@ -1691,7 +1694,7 @@ export default function DashboardTab({ reloadToken, onOpenBooking, onShowCard, o
           tone="amber"
           value={formatPrice(it.today.revenue)}
           delta={<Delta cur={it.today.revenue} prev={it.yesterdaySameTime.revenue} title="vs. gestern bis zur gleichen Uhrzeit" />}
-          sub={`${plural(it.today.count, 'Buchung', 'Buchungen')}${data.intakeCalendar?.today.count ? ` (${data.intakeCalendar.today.count} aus Kalender)` : ''} · gestern ${it.yesterday.count}`}
+          sub={<>{`${plural(it.today.count, 'Buchung', 'Buchungen')}${data.intakeCalendar?.today.count ? ` (${data.intakeCalendar.today.count} aus Kalender)` : ''} · gestern ${it.yesterday.count}`}<Given of={[it.today]} className="block" /></>}
           spark={chartRev}
           sparkTitle="Buchungseingang je Tag, letzte 14 Tage"
         />
@@ -1703,7 +1706,7 @@ export default function DashboardTab({ reloadToken, onOpenBooking, onShowCard, o
           tone="violet"
           value={formatPrice(it.week.revenue)}
           delta={<Delta cur={it.week.revenue} prev={it.prevWeek.revenue} title="vs. die 7 Tage davor" />}
-          sub={`${plural(it.week.count, 'Buchung', 'Buchungen')}${data.intakeCalendar?.week.count ? ` (${data.intakeCalendar.week.count} aus Kalender)` : ''}`}
+          sub={<>{`${plural(it.week.count, 'Buchung', 'Buchungen')}${data.intakeCalendar?.week.count ? ` (${data.intakeCalendar.week.count} aus Kalender)` : ''}`}<Given of={[it.week]} className="block" /></>}
           spark={chartRev.slice(-7)}
           sparkTitle="Buchungseingang je Tag, letzte 7 Tage"
         />
@@ -1769,7 +1772,7 @@ export default function DashboardTab({ reloadToken, onOpenBooking, onShowCard, o
       />
 
       <p className="text-[11px] text-gray-400">
-        Umsätze nach Buchungsdatum (ohne Stornos){data.calendar?.enabled && showCal ? ' — Kalender-Fahrten zählen dort an dem Tag, an dem sie eingetragen wurden' : ''}. Fahrplan: Fahrten nach Abholzeit, Hin- und Rückfahrt einzeln{data.calendar?.enabled && showCal ? ', inkl. Fahrten, die nur im Google Kalender stehen' : ''}.
+        Umsätze nach Buchungsdatum (ohne Stornos und ohne abgegebene Fahrten){data.calendar?.enabled && showCal ? ' — Kalender-Fahrten zählen dort an dem Tag, an dem sie eingetragen wurden' : ''}. Fahrplan: Fahrten nach Abholzeit, Hin- und Rückfahrt einzeln{data.calendar?.enabled && showCal ? ', inkl. Fahrten, die nur im Google Kalender stehen' : ''}.
       </p>
     </div>
   );

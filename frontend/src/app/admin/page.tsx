@@ -4641,7 +4641,7 @@ function DriverListEditor({ value, onChange }: { value: string; onChange: (v: st
       <div className="text-sm font-semibold text-gray-900">Eigene Fahrer</div>
       <div className="text-xs text-gray-500">
         Mit Komma trennen. Steht ein anderer Name regelmäßig (≥ 6× in 6 Monaten) am Ende des Kalender-„Ort“, fuhr eine
-        Fremdfirma zur Unterstützung: diese Fahrt zählt in „Uns bleibt“ weder als Umsatz noch mit Diesel. Die Umsatz-Kacheln bleiben unverändert.
+        Fremdfirma zur Unterstützung: diese Fahrt zählt im Dashboard weder im Umsatz noch in „Uns bleibt“ und steht extra als „abgegeben“.
       </div>
       <input value={value} onChange={(e) => onChange(e.target.value)} aria-label="Eigene Fahrer"
         className="mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100" />

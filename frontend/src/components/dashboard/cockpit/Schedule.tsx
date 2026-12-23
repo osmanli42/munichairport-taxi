@@ -5,11 +5,11 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, CalendarX, ChevronRight, GanttChartSquare, List, PlaneLanding, PlaneTakeoff, Search, Send, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { WhatsAppLink } from '../../dispo/parts';
-import { addDays, dayLabel, hhmm, plural, wallMinutes } from '../shared';
+import { addDays, dayLabel, Given, hhmm, plural, wallMinutes } from '../shared';
 import type { WeekPlan } from '../types';
 import Board, { lanesOf } from './Board';
 import { CopyText } from './RidePanel';
-import { countdown, driverText, euro, fare, FILTERS, FilterKey, flightView, FREMD, matches, Ride, routeText, stateOf, TONE } from './model';
+import { countdown, driverText, euro, fare, FILTERS, FilterKey, flightView, FREMD, matches, Ride, routeText, stateOf, sumRides, TONE } from './model';
 
 const VIEW_KEY = 'dash_schedule_view';
 type Mode = 'board' | 'list';
@@ -40,7 +40,7 @@ export default function Schedule({ rides, date, now, plan, picked, canMove, filt
   const lanes = lanesOf(dayRides, plan?.choices || [], canMove);
   const done = searching || filters.size ? [] : hits.filter(r => stateOf(r, now) === 'past'), listed = past || done.length === hits.length ? hits : hits.filter(r => !done.includes(r));
   const drivers = lanes.filter(l => l.name && l.name !== FREMD && l.rides.length);
-  const sum = dayRides.reduce((s, r) => s + (r.counts ? r.price || 0 : 0), 0);
+  const sum = sumRides(dayRides);
   useEffect(() => { setSend(false); }, [date]);
 
   const row = (r: Ride) => {
@@ -94,7 +94,7 @@ export default function Schedule({ rides, date, now, plan, picked, canMove, filt
       </div>
       {!searching && dayRides.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-gray-100 px-4 py-2 text-sm text-gray-600">
-          <span><b className="text-gray-900">{dayLabel(date, { weekday: 'long', day: '2-digit', month: 'long' })}</b>: {plural(dayRides.length, 'Fahrt', 'Fahrten')}, <span className="whitespace-nowrap">{euro(sum)}</span></span>
+          <span><b className="text-gray-900">{dayLabel(date, { weekday: 'long', day: '2-digit', month: 'long' })}</b>: {plural(dayRides.length, 'Fahrt', 'Fahrten')}, <span className="whitespace-nowrap">{euro(sum.revenue)}</span><Given of={[sum]} className="ml-2 whitespace-nowrap text-gray-500" /></span>
           {drivers.length > 0 && <button type="button" aria-expanded={send} onClick={() => setSend(v => !v)} className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-primary-600 hover:bg-primary-50"><Send size={13} aria-hidden /> Fahrplan an Fahrer senden</button>}
         </div>
       )}

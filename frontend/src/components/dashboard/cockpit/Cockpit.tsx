@@ -22,7 +22,7 @@ import { NOBODY } from './Board';
 import Explorer, { View } from './Explorer';
 import { DayGoal, TomorrowCheck } from './Hero';
 import { difference, KpiCard, KpiId, TodayDetail, WeekDetail } from './Kpis';
-import { buildRides, euro, FilterKey, Ride, stateOf } from './model';
+import { buildRides, euro, FilterKey, Ride, stateOf, sumRides } from './model';
 import RidePanel from './RidePanel';
 import Schedule from './Schedule';
 
@@ -206,6 +206,7 @@ export default function Cockpit({ reloadToken, onOpenBooking, onShowCard, onChar
   const assignHint = !plan ? 'Fahrplan aus dem Kalender nicht geladen' : !plan.calendar ? 'Google Kalender ist nicht verbunden' : !s?.driver_assign ? 'Fahrer eintragen ist ausgeschaltet (Anpassen)' : !plan.can_write ? 'Dieser Server schreibt nicht in den Kalender' : null;
   const todayRides = rides.filter(r => r.date === today), done = todayRides.filter(r => stateOf(r, now) === 'past').length, next = todayRides.find(r => r.time > now);
   const it = data.intake, monthName = MONTHS[+data.month.month.slice(5, 7) - 1], prevName = MONTHS[(+data.month.month.slice(5, 7) + 10) % 12];
+  const todaySum = sumRides(todayRides);
   const openCards = cards.filter(c => c.charge_status !== 'succeeded');
   const chart = data.chart.map(c => c.revenue);
   const openKpi = (id: KpiId | null, v: View | null = null) => { setKpi(id); setView(v); store(KPI, id || ''); };
@@ -226,12 +227,12 @@ export default function Cockpit({ reloadToken, onOpenBooking, onShowCard, onChar
     kpis: (
       <div id="dash-kpis" className="scroll-mt-20 space-y-3">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-[1fr_1.4fr_1fr_1fr]">
-          <KpiCard label="Fahrten heute" count={todayRides.length} revenue={todayRides.reduce((n, r) => n + (r.counts ? r.price || 0 : 0), 0)} sub={<>{done} erledigt, {todayRides.length - done} noch offen{next && <><br />nächste um {hhmm(next.time)} Uhr</>}</>} spark={Array.from({ length: 7 }, (_, i) => rides.filter(r => r.date === addDays(today, i)).length)} mark={0} {...card('rides')} />
-          <KpiCard main className="order-first col-span-2 md:col-span-3 xl:order-none xl:col-span-1" label="Neu gebucht heute" count={it.today.count} revenue={it.today.revenue} cur={it.today.revenue} prev={it.yesterdaySameTime.revenue} hint="Umsatz zu gestern bis zur gleichen Uhrzeit" sub={<>
+          <KpiCard label="Fahrten heute" count={todayRides.length} revenue={todaySum.revenue} given={[todaySum]} sub={<>{done} erledigt, {todayRides.length - done} noch offen{next && <><br />nächste um {hhmm(next.time)} Uhr</>}</>} spark={Array.from({ length: 7 }, (_, i) => rides.filter(r => r.date === addDays(today, i)).length)} mark={0} {...card('rides')} />
+          <KpiCard main className="order-first col-span-2 md:col-span-3 xl:order-none xl:col-span-1" label="Neu gebucht heute" count={it.today.count} revenue={it.today.revenue} given={[it.today]} cur={it.today.revenue} prev={it.yesterdaySameTime.revenue} hint="Umsatz zu gestern bis zur gleichen Uhrzeit" sub={<>
             {it.yesterdaySameTime.count ? <>zu gestern um diese Zeit <span className="whitespace-nowrap">({it.yesterdaySameTime.count} für {euro(it.yesterdaySameTime.revenue)})</span><b className="mt-1.5 block text-sm text-white">{difference(it.today, it.yesterdaySameTime)}</b></> : 'Gestern um diese Zeit war noch keine Buchung da'}
             <span className="mt-0.5 block">Gestern am ganzen Tag {it.yesterday.count} für {euro(it.yesterday.revenue)}</span></>} spark={chart.slice(-10)} {...card('today')} />
-          <KpiCard label="Gebucht in 7 Tagen" count={it.week.count} revenue={it.week.revenue} cur={it.week.revenue} prev={it.prevWeek.revenue} hint="Umsatz zu den 7 Tagen davor, bis zur gleichen Uhrzeit" sub={<>zu den 7 Tagen davor<span className="hidden sm:block">da waren es {it.prevWeek.count} für {euro(it.prevWeek.revenue)}</span></>} spark={chart.slice(-7)} {...card('week')} />
-          <KpiCard className="max-md:col-span-2" label={`${monthName} bis heute`} count={it.mtd.count + (data.calendarMonth?.count ?? 0)} revenue={it.mtd.revenue + (data.calendarMonth?.revenue ?? 0)} cur={it.mtd.revenue} prev={it.prevMtd.revenue} hint={`Buchungen zum ${prevName} bis zum gleichen Tag`} sub={<>zum 1.{+today.slice(8) > 1 && `–${+today.slice(8)}.`} {prevName}<br />{data.monthNet ? `uns bleibt ${euro(data.monthNet.mtd.net)}` : `da waren es ${it.prevMtd.count} für ${euro(it.prevMtd.revenue)}`}</>} spark={data.chart.filter(c => c.date.startsWith(data.month.month)).map(c => c.revenue).slice(-10)} {...card('month')} />
+          <KpiCard label="Gebucht in 7 Tagen" count={it.week.count} revenue={it.week.revenue} given={[it.week]} cur={it.week.revenue} prev={it.prevWeek.revenue} hint="Umsatz zu den 7 Tagen davor, bis zur gleichen Uhrzeit" sub={<>zu den 7 Tagen davor<span className="hidden sm:block">da waren es {it.prevWeek.count} für {euro(it.prevWeek.revenue)}</span></>} spark={chart.slice(-7)} {...card('week')} />
+          <KpiCard className="max-md:col-span-2" label={`${monthName} bis heute`} count={it.mtd.count + (data.calendarMonth?.count ?? 0)} revenue={it.mtd.revenue + (data.calendarMonth?.revenue ?? 0)} given={[it.mtd, data.calendarMonth]} cur={it.mtd.revenue} prev={it.prevMtd.revenue} hint={`Buchungen zum ${prevName} bis zum gleichen Tag`} sub={<>zum 1.{+today.slice(8) > 1 && `–${+today.slice(8)}.`} {prevName}<br />{data.monthNet ? `uns bleibt ${euro(data.monthNet.mtd.net)}` : `da waren es ${it.prevMtd.count} für ${euro(it.prevMtd.revenue)}`}</>} spark={data.chart.filter(c => c.date.startsWith(data.month.month)).map(c => c.revenue).slice(-10)} {...card('month')} />
         </div>
         {kpi && (history ? <Explorer view={history} today={today} reloadToken={round} onView={setView} onClose={() => openKpi(HISTORY[kpi] ? null : kpi)} onOpenBooking={onOpenBooking} />
           : kpi === 'today' ? <TodayDetail data={data} now={now} onOpen={onOpenBooking} onHistory={() => setView({ metric: 'revenue', mode: 'booked', range: 14 })} />

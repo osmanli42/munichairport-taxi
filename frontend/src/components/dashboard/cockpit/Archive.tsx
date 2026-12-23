@@ -6,12 +6,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { addDays, Card, dayLabel, hhmm, MONTHS, plural } from '../shared';
+import { addDays, Card, dayLabel, GIVEN_HINT, hhmm, MONTHS, plural, type Agg } from '../shared';
 import { CAL, DayBars, dayValue, showValue, WEB, type DayRow, type Metric } from './DayBars';
 import { euro, money, place, VEHICLE } from './model';
 
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
-type Agg = { count: number; revenue: number };
 type Mode = 'booked' | 'driven';
 type Costs = { km: number | null; driver: number; fuel: number; net: number; counted: number; partner: boolean; no_driver: boolean; fremd: boolean; fremd_names: string[]; drivers: string[] };
 type Net = { revenue: number; driver: number; fuel: number; km: number; net: number; rides: number; partner_rides: number; fremd_rides: number; fremd_revenue: number; fixed?: number; after_fixed?: number };
@@ -43,9 +42,9 @@ const ONLY: Array<{ key: Only; test: (r: Row) => boolean; label: (n: number) => 
   { key: 'nokm', warn: true, test: r => r.price !== null && !r.costs.km && !r.costs.fremd, label: n => `${n} ohne km`, hint: 'Die Strecke ist nicht bekannt, deshalb fehlt hier der Diesel.' },
   { key: 'nodriver', test: r => r.costs.no_driver, label: n => `${n} ohne Fahrer`, hint: 'Kein Fahrer eingetragen. Gerechnet wird mit dem normalen Fahreranteil.' },
   { key: 'estimated', test: r => r.estimated, label: n => `${n} geschätzt`, hint: 'Kein Preis im Termin, mit dem Website-Tarif geschätzt.' },
-  { key: 'fremd', test: r => r.costs.fremd_names.length > 0, label: n => `${n} Fremdfirma`, hint: 'Ganz oder zum Teil von einer Fremdfirma gefahren. Dieser Teil zählt im Umsatz, aber nicht in „Uns bleibt“.' },
+  { key: 'fremd', test: r => r.costs.fremd_names.length > 0, label: n => `${n} Fremdfirma`, hint: 'Ganz oder zum Teil von einer Fremdfirma gefahren. Dieser Teil zählt weder im Umsatz noch in „Uns bleibt“.' },
 ];
-const COLOR = { net: '#047857', driver: '#2a66aa', fuel: '#d97706', fremd: '#9ca3af' };
+const COLOR = { net: '#047857', driver: '#2a66aa', fuel: '#d97706' };
 const HEAT = ['', 'bg-primary-50', 'bg-primary-100', 'bg-primary-200', 'bg-primary-400 text-white', 'bg-primary-600 text-white'];
 const LIST = 8, GROUPS = 6;
 
@@ -78,17 +77,19 @@ function rowsOf(d: Data): Row[] {
     })),
   ];
 }
-const sum = (rows: Row[]) => rows.reduce((a, r) => ({ count: a.count + 1, revenue: a.revenue + (r.price || 0), driver: a.driver + r.costs.driver, net: a.net + r.costs.net }), { count: 0, revenue: 0, driver: 0, net: 0 });
+/** Teil vom Preis, der an eine Fremdfirma ging */
+const givenOf = (r: { price: number | null; costs: Costs }) => (r.price || 0) - r.costs.counted;
+const sum = (rows: Row[]) => rows.reduce((a, r) => ({ count: a.count + 1, revenue: a.revenue + r.costs.counted, given: a.given + givenOf(r), driver: a.driver + r.costs.driver, net: a.net + r.costs.net }), { count: 0, revenue: 0, given: 0, driver: 0, net: 0 });
 
 /** Excel-Datei (CSV, deutsch) aus den gezeigten Fahrten */
 function exportCsv(rows: Row[], name: string) {
   const n = (v: number | null) => (v === null ? '' : v.toFixed(2).replace('.', ','));
   // Führendes = + - @ würde Excel als Formel ausführen
   const cell = (v: string | null) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; };
-  const lines = [['Eingang', 'Fahrt', 'Buchung', 'Name', 'Firma', 'Von', 'Nach', 'Herkunft', 'Zahlung', 'Fahrer', 'km gefahren', 'Umsatz', 'Fahreranteil', 'Diesel', 'Uns bleibt', 'Hinweis'].join(';')];
+  const lines = [['Eingang', 'Fahrt', 'Buchung', 'Name', 'Firma', 'Von', 'Nach', 'Herkunft', 'Zahlung', 'Fahrer', 'km gefahren', 'Umsatz', 'Abgegeben', 'Fahreranteil', 'Diesel', 'Uns bleibt', 'Hinweis'].join(';')];
   for (const r of rows) lines.push([
     ...[r.booked.replace('T', ' '), r.ride.replace('T', ' '), r.no, r.name, r.company, r.from, r.to, r.source, r.pay, r.driver].map(cell),
-    r.costs.km === null ? '' : num(r.costs.km, 1).replace(/\./g, ''), n(r.price), n(r.costs.driver), n(r.costs.fuel), n(r.costs.net),
+    r.costs.km === null ? '' : num(r.costs.km, 1).replace(/\./g, ''), n(r.price === null ? null : r.costs.counted), n(r.price === null ? null : givenOf(r)), n(r.costs.driver), n(r.costs.fuel), n(r.costs.net),
     cell(ONLY.filter(o => o.test(r)).map(o => o.label(1).slice(2)).join(', ')),
   ].join(';'));
   const url = URL.createObjectURL(new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' }));
@@ -174,8 +175,8 @@ export default function Archive({ today, reloadToken, onOpenBooking }: { today: 
     for (const r of rows) m.set(plain(r[by]), [...(m.get(plain(r[by])) || []), r]);
     return Array.from(m.values()).map(rs => ({
       value: rs[0][by], ...sum(rs),
-      noShare: rs.every(r => r.costs.fremd) ? 'Fremdfirma' : rs.every(r => r.costs.partner || r.costs.fremd || r.price === null) ? 'ohne Anteil' : null,
-    })).sort((a, b) => b.revenue - a.revenue || b.count - a.count);
+      noShare: rs.every(r => r.costs.fremd) ? 'abgegeben' : rs.every(r => r.costs.partner || r.costs.fremd || r.price === null) ? 'ohne Anteil' : null,
+    })).sort((a, b) => b.revenue - a.revenue || b.given - a.given || b.count - a.count);
   }, [rows, by]);
 
   const seg = <T extends string>(options: Array<[T, string]>, on: T, set: (v: T) => void, label: string) => (
@@ -251,12 +252,12 @@ export default function Archive({ today, reloadToken, onOpenBooking }: { today: 
               {rows.length > 0 ? (
                 <div className="mt-6 border-t border-gray-100 pt-5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="mr-auto text-sm text-gray-600"><b className="text-[15px] text-gray-900">{plural(list.length, 'Fahrt', 'Fahrten')}</b>{narrowed && <>, {money(listSum.revenue)}, uns bleibt {money(listSum.net)}
+                    <p className="mr-auto text-sm text-gray-600"><b className="text-[15px] text-gray-900">{plural(list.length, 'Fahrt', 'Fahrten')}</b>{narrowed && <>, {money(listSum.revenue)}{listSum.given > 0.004 && <span title={GIVEN_HINT}> (abgegeben {money(listSum.given)})</span>}, uns bleibt {money(listSum.net)}
                       <button type="button" onClick={() => { setFilter(null); setText(''); }} className="ml-2 inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-200">{filter ? ('only' in filter ? ONLY.find(o => o.key === filter.only)!.label(listSum.count).replace(/^\d+ /, '') : filter.value) : 'Suche'}<X size={12} aria-label="Filter entfernen" /></button></>}</p>
                     <label className="relative"><span className="sr-only">Fahrten durchsuchen</span><Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden />
                       <input value={text} onChange={e => { setText(e.target.value); setAll(false); }} placeholder="Name, Straße, Nummer" className="h-9 w-40 rounded-lg pl-8 pr-2 text-[13px] ring-1 ring-inset ring-gray-200 placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500" /></label>
                     <label><span className="sr-only">Sortieren</span><select value={sort} onChange={e => setSort(e.target.value as Sort)} className="h-9 w-32 rounded-lg bg-white px-2 text-[13px] font-medium text-gray-700 ring-1 ring-inset ring-gray-200 focus:outline-none focus:ring-2 focus:ring-primary-500">
-                      <option value="time">Nach Uhrzeit</option><option value="price">Nach Umsatz</option><option value="net">Nach „Uns bleibt“</option></select></label>
+                      <option value="time">Nach Uhrzeit</option><option value="price">Nach Preis</option><option value="net">Nach „Uns bleibt“</option></select></label>
                     <button type="button" onClick={() => exportCsv(list, `Tagesarchiv_${from}${single ? '' : `_${to}`}`)} title="Gezeigte Fahrten als Excel-Tabelle (CSV) speichern" className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3 text-[13px] font-semibold text-gray-700 ring-1 ring-inset ring-gray-200 hover:bg-gray-50"><Download size={14} aria-hidden /> Excel</button>
                   </div>
                   {list.length ? <ul className="mt-2 divide-y divide-gray-100">{shown.map(r => <RideRow key={r.key} r={r} mode={mode} single={single} cs={data.cost_settings} open={open === r.key} onToggle={() => setOpen(open === r.key ? null : r.key)} onOpenBooking={onOpenBooking} />)}</ul>
@@ -311,12 +312,11 @@ function Month({ month, days, from, to, today, last, pick, onMonth, onDay, arrow
 function Money({ data }: { data: Data }) {
   const [hot, setHot] = useState<string | null>(null);
   const n = data.total.net, cs = data.cost_settings, revenue = data.total.revenue, share = (v: number) => (revenue > 0 ? Math.round((v / revenue) * 100) : 0);
-  const given = [...data.web.items, ...data.calendar.items].filter(i => (i.price || 0) - i.costs.counted > 0.004).length;
+  const { given = 0, given_count = 0 } = data.total;
   const parts = [
-    { key: 'fremd', label: 'Fremdfirma', value: n.fremd_revenue, note: `${plural(given, 'Fahrt', 'Fahrten')} ganz oder zum Teil abgegeben` },
     { key: 'driver', label: 'Fahreranteil', value: n.driver, note: `${num(cs.driver_pct, 1)} % vom Preis${n.partner_rides ? `, ${cs.partners[0] || 'Partner'} ohne Anteil (${plural(n.partner_rides, 'Fahrt', 'Fahrten')})` : ''}` },
     { key: 'fuel', label: 'Diesel', value: n.fuel, note: `${num(n.km)} km mit Leerfahrt, ${num(cs.l_per_100km, 2)}\u00a0L/100\u00a0km, ${num(cs.eur_per_l, 3)}\u00a0€/L` },
-  ].filter(p => p.value > 0 || p.key !== 'fremd');
+  ];
   const line = (key: string, label: string, value: string, note: React.ReactNode, strong?: boolean) => (
     <tr key={key} onPointerEnter={() => setHot(key)} onPointerLeave={() => setHot(null)} className={cn('align-baseline', hot === key && 'bg-gray-50')}>
       <th scope="row" className={cn('whitespace-nowrap py-1.5 pr-3 text-left', strong ? 'font-bold text-gray-900' : 'font-medium text-gray-700')}><span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: COLOR[key as keyof typeof COLOR] || 'transparent' }} aria-hidden />{label}{note && <span className="ml-[18px] block whitespace-normal text-xs font-normal text-gray-600 sm:hidden">{note}</span>}</th>
@@ -330,11 +330,12 @@ function Money({ data }: { data: Data }) {
       <dl className="flex flex-wrap items-end gap-x-6 gap-y-3 sm:gap-x-8">
         <div><dt className="text-[13px] text-gray-600">Umsatz</dt><dd className="text-2xl font-bold tabular-nums tracking-tight sm:text-3xl text-gray-900">{money(revenue)}</dd></div>
         <div><dt className="text-[13px] text-gray-600">Uns bleibt</dt><dd className={cn('text-2xl font-bold tabular-nums tracking-tight sm:text-3xl', n.net < 0 ? 'text-red-700' : 'text-emerald-700')}>{money(n.net)}</dd></div>
-        <div className="text-[13px] leading-snug text-gray-600">{plural(data.total.count, 'Fahrt', 'Fahrten')}{n.rides > 0 && <><br />je Fahrt bleiben {money(n.net / n.rides)}</>}</div>
+        {given > 0 && <div title={GIVEN_HINT}><dt className="text-[13px] text-gray-600">Abgegeben</dt><dd className="text-2xl font-bold tabular-nums tracking-tight text-gray-500 sm:text-3xl">{money(given)}</dd></div>}
+        <div className="text-[13px] leading-snug text-gray-600">{plural(data.total.count, 'Fahrt', 'Fahrten')}{given_count > 0 && `, ${given_count} davon abgegeben`}{n.rides > 0 && <><br />je Fahrt bleiben {money(n.net / n.rides)}</>}</div>
       </dl>
       {revenue > 0 && (
         <div className="mt-4 flex h-9 gap-[2px] overflow-hidden rounded-lg" role="img" aria-label={bar.map(p => `${p.label} ${share(p.value)} %`).join(', ')}>
-          {bar.filter(p => p.value > 0).map(p => <span key={p.key} onPointerEnter={() => setHot(p.key)} onPointerLeave={() => setHot(null)} title={`${p.label}: ${money(p.value)}`} className={cn('flex min-w-[3px] items-center justify-center overflow-hidden text-xs font-bold tabular-nums transition-opacity', p.key === 'fuel' || p.key === 'fremd' ? 'text-gray-950' : 'text-white', hot && hot !== p.key && 'opacity-40')} style={{ flex: `${p.value} 1 0`, background: COLOR[p.key as keyof typeof COLOR] }}>{share(p.value) >= 8 && `${share(p.value)} %`}</span>)}
+          {bar.filter(p => p.value > 0).map(p => <span key={p.key} onPointerEnter={() => setHot(p.key)} onPointerLeave={() => setHot(null)} title={`${p.label}: ${money(p.value)}`} className={cn('flex min-w-[3px] items-center justify-center overflow-hidden text-xs font-bold tabular-nums transition-opacity', p.key === 'fuel' ? 'text-gray-950' : 'text-white', hot && hot !== p.key && 'opacity-40')} style={{ flex: `${p.value} 1 0`, background: COLOR[p.key as keyof typeof COLOR] }}>{share(p.value) >= 8 && `${share(p.value)} %`}</span>)}
         </div>
       )}
       <table className="mt-3 w-full text-sm">
@@ -362,7 +363,7 @@ function Compare({ data, onDay, onRange }: { data: Data; onDay: (d: string) => v
   ] : prev ? [
     { label: 'Umsatz', was: prev.total.revenue, now: total.revenue, count: prev.total.count, show: euro },
     { label: 'Uns bleibt', was: prev.total.net, now: total.net.net, count: 0, show: euro },
-    { label: 'Je Fahrt', sub: 'Umsatz', was: prev.total.count ? prev.total.revenue / prev.total.count : 0, now: total.count ? total.revenue / total.count : 0, count: 0, show: euro },
+    { label: 'Je Fahrt', sub: 'Preis', was: prev.total.count ? (prev.total.revenue + (prev.total.given || 0)) / prev.total.count : 0, now: total.count ? (total.revenue + (total.given || 0)) / total.count : 0, count: 0, show: euro },
   ] : [];
   if (!rows.length) return null;
   return (
@@ -385,7 +386,7 @@ function Compare({ data, onDay, onRange }: { data: Data; onDay: (d: string) => v
 }
 
 /** Aufteilung nach Herkunft, Fahrer oder Zahlung; antippen filtert die Fahrten darunter */
-function Split({ groups, by, active, total, onPick }: { groups: Array<{ value: string; count: number; revenue: number; driver: number; net: number; noShare: string | null }>; by: By; active: string | null; total: number; onPick: (v: string) => void }) {
+function Split({ groups, by, active, total, onPick }: { groups: Array<{ value: string; count: number; revenue: number; given: number; driver: number; net: number; noShare: string | null }>; by: By; active: string | null; total: number; onPick: (v: string) => void }) {
   const [all, setAll] = useState(false);
   const short = !all && groups.length > GROUPS + 1;
   const max = Math.max(1, ...groups.map(g => g.revenue)), cols = 'grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)_64px_96px_110px]';
@@ -399,7 +400,7 @@ function Split({ groups, by, active, total, onPick }: { groups: Array<{ value: s
             <span className="truncate font-medium text-gray-900">{g.value}<span className="ml-1.5 text-xs font-normal text-gray-600 sm:hidden">{g.count}</span></span>
             <span className="hidden h-2.5 sm:block" aria-hidden>{groups.length > 1 && <span className="block h-full rounded-r" style={{ width: `${(g.revenue / max) * 100}%`, background: COLOR.driver }} />}</span>
             <span className="hidden text-right text-gray-700 sm:block">{g.count}</span>
-            <span className="text-right font-semibold text-gray-900" title={total > 0 ? `${Math.round((g.revenue / total) * 100)} % vom Umsatz` : undefined}>{money(g.revenue)}</span>
+            <span className="text-right font-semibold text-gray-900" title={total > 0 ? `${Math.round((g.revenue / total) * 100)} % vom Umsatz` : undefined}>{g.revenue || !g.given ? money(g.revenue) : <span title={GIVEN_HINT} className="font-normal text-gray-500">{money(g.given)}</span>}</span>
             <span className="w-20 text-right text-gray-700 sm:w-auto">{by === 'driver' ? (g.driver > 0 ? money(g.driver) : <span className="text-[13px] text-gray-600">{g.noShare || '–'}</span>) : money(g.net)}</span>
           </button></li>
         ))}
@@ -430,7 +431,7 @@ function RideRow({ r, mode, single, cs, open, onToggle, onOpenBooking }: { r: Ro
         <span className="hidden w-36 shrink-0 text-[13px] text-gray-600 md:block"><span className="block truncate">{r.driver}</span><span className="block truncate">{r.source === 'Kalender' ? 'Kalender' : r.pay}</span></span>
         <span className="w-24 shrink-0 text-right tabular-nums">
           <span className="block text-sm font-bold text-gray-900">{r.price === null ? <span className="text-amber-800">ohne Preis</span> : `${r.estimated ? '~' : ''}${money(r.price)}`}</span>
-          {r.price !== null && <span className={cn('block text-[13px]', c.fremd ? 'text-gray-600' : 'text-emerald-700')}>{c.fremd ? 'Fremdfirma' : `uns ${money(c.net)}`}</span>}
+          {r.price !== null && <span className={cn('block text-[13px]', c.fremd ? 'text-gray-600' : 'text-emerald-700')}>{c.fremd ? 'abgegeben' : `uns ${money(c.net)}`}</span>}
         </span>
         <ChevronDown size={16} className={cn('shrink-0 text-gray-400 transition-transform', open && 'rotate-180')} aria-hidden />
       </button>
@@ -445,7 +446,7 @@ function RideRow({ r, mode, single, cs, open, onToggle, onOpenBooking }: { r: Ro
           </dl>
           <div>
             {calc.length ? <table className="w-full tabular-nums"><tbody>{calc.map(([label, value]) => <tr key={label}><td className="py-0.5 pr-2 text-gray-700">{label}</td><td className="whitespace-nowrap text-right text-gray-900">{value}</td></tr>)}
-              <tr className="border-t border-gray-200 font-bold"><td className="pt-1.5 text-gray-900">{c.fremd ? 'Zählt nicht in „Uns bleibt“' : 'Uns bleibt'}</td><td className="whitespace-nowrap pt-1.5 text-right text-gray-900">{money(c.net)}</td></tr></tbody></table>
+              <tr className="border-t border-gray-200 font-bold"><td className="pt-1.5 text-gray-900">{c.fremd ? 'Abgegeben, zählt nicht im Umsatz' : 'Uns bleibt'}</td><td className="whitespace-nowrap pt-1.5 text-right text-gray-900">{money(c.net)}</td></tr></tbody></table>
               : <p className="text-gray-700">Im Termin steht kein Preis, deshalb zählt die Fahrt weder im Umsatz noch in „Uns bleibt“.</p>}
             {r.id && <button type="button" onClick={() => onOpenBooking(r.id!)} className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-lg bg-white px-3 font-semibold text-primary-700 ring-1 ring-inset ring-gray-200 hover:bg-gray-100"><ExternalLink size={14} aria-hidden /> Buchung öffnen</button>}
           </div>
