@@ -1,250 +1,183 @@
 'use client';
 
 // Dispo: Tagesplan je Fahrzeug. Das System plant alle Fahrten; was der Admin verschiebt, bleibt fest (Schloss) und der
-// Rest wird darum herum neu geplant. Ändert keine Buchung und verschickt nichts.
+// Rest wird darum herum neu geplant. Nachrichten schickt der Admin selbst; Buchung und Kalender ändern sich nur mit „Kabul etti“.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Lock, LockOpen, Plane, RefreshCw } from 'lucide-react';
-import { dispoApi, DispoDay, DispoRide } from '@/lib/api';
-import { minutesToHHMM } from '@/components/discount/format';
+import { ChevronLeft, ChevronRight, Lock, RefreshCw, Settings2, Undo2, Wand2, X } from 'lucide-react';
+import { dispoApi, DispoDay, DispoMove, DispoRide } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import AskCustomers, { Answer } from './dispo/AskCustomers';
+import DispoBoard from './dispo/DispoBoard';
+import DispoLists from './dispo/DispoLists';
+import DispoSettings from './dispo/DispoSettings';
+import RideDrawer from './dispo/RideDrawer';
+import { BTN } from './dispo/parts';
+import { addDays, berlinDate, berlinMinute, dayName, euro, gapOf, OPEN, PARTNER, revenue } from './dispo/plan';
 
-const OPEN = -1, PARTNER = -2;
-const TIGHT = 10; // weniger Minuten Luft = eng
-const berlinDate = (plus: number) => new Date(Date.now() + plus * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
-const clock = (m: number) => minutesToHHMM(((Math.round(m) % 1440) + 1440) % 1440);
-const VEHICLE: Record<string, string> = { kombi: 'Kombi', van: 'Van', grossraumtaxi: 'Großraum' };
+const REFRESH_MS = 2 * 60_000;
+const NOTICE = 90; // Minuten vor der Abholung, ab denen niemand mehr gefragt wird
 
-function Gap({ ride }: { ride: DispoRide }) {
-  if (ride.slack == null) return null;
-  const [cls, text] = ride.late > 0 ? ['bg-red-100 text-red-700', `${ride.late} dk geç kalır`]
-    : ride.slack < TIGHT ? ['bg-amber-100 text-amber-800', `${ride.slack} dk pay, sıkışık`]
-    : ['bg-emerald-50 text-emerald-700', ride.slack >= 120 ? 'rahat yetişir' : `${ride.slack} dk pay`];
-  return <p className="pl-9 text-xs"><span className={cn('inline-block rounded-full px-2 py-0.5 font-semibold', cls)}>↓ {text}{ride.direct ? ' · doğrudan geçer' : ''}</span></p>;
-}
-
-const PLAIN = 'Google’ın trafiksiz süresi, iş saatlerinde %15 uzatılmış';
-function trafficText(t: DispoDay['traffic']): string {
-  if (!t) return `Kapalı. Süreler: ${PLAIN}.`;
-  const used = `Bu ay ${t.asks.toLocaleString('de-DE')} / ${t.limit.toLocaleString('de-DE')} sorgu.`;
-  if (t.known >= t.total) return `Süreler Google’ın o gün ve saat için kötü trafik tahmini. Yol açıksa şoför daha erken varır. ${used}`;
-  return `${t.total} yolun ${t.known} tanesi Google’ın kötü trafik tahmini, kalanı ${PLAIN}. ${used}${t.asks >= t.limit ? ' Bu ayın ücretsiz sorguları bitti, ayın 1’inde yeniden başlar.' : ''}`;
-}
-
-export default function DispoTab() {
+export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number) => void }) {
   const [date, setDate] = useState(berlinDate(0));
+  const [weekFrom, setWeekFrom] = useState(berlinDate(0));
+  const [week, setWeek] = useState<Record<string, number>>({});
   const [day, setDay] = useState<DispoDay | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState('');
+  const [asBooked, setAsBooked] = useState(false); // Plan ohne die vorgeschlagenen Zeiten zeigen
   const [picked, setPicked] = useState<string | null>(null);
-  const [drag, setDrag] = useState<{ key: string; dy: number; lane: number | null } | null>(null);
-  const board = useRef<HTMLDivElement>(null);
-  const request = useRef(0);
+  const [hot, setHot] = useState<string | null>(null);
+  const [settings, setSettings] = useState(false);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void; stay?: boolean } | null>(null);
+  const [now, setNow] = useState(berlinMinute());
+  const request = useRef(0), working = useRef(0);
 
-  // Nur die neueste Antwort zählt
-  const load = useCallback(async (work: () => Promise<DispoDay>) => {
+  // Nur die neueste Antwort zählt (undefined = überholt, null = Fehler); still = Aktualisierung im Hintergrund
+  const load = useCallback(async (work: () => Promise<DispoDay>, still = false): Promise<DispoDay | null | undefined> => {
+    if (still && working.current) return undefined;
     const id = ++request.current;
-    setBusy(true);
-    setNote('');
+    if (!still) { working.current++; setBusy(true); }
     try {
       const d = await work();
-      if (id === request.current) { setDay(d); setErr(''); return d; }
+      if (id !== request.current) return undefined;
+      setDay(d);
+      if (!still) setErr('');
+      return d;
     } catch (e: any) {
-      if (id === request.current) setErr(e?.response?.data?.error || 'Plan yüklenemedi');
+      if (id !== request.current) return undefined;
+      if (!still) setErr(e?.response?.data?.error || 'Sunucuya ulaşılamadı, tekrar dene.');
+      return null;
     } finally {
-      if (id === request.current) setBusy(false);
+      if (!still && !--working.current) setBusy(false);
     }
-    return null;
   }, []);
-  useEffect(() => { setDay(null); setPicked(null); void load(() => dispoApi.day(date)); }, [date, load]);
+  useEffect(() => { setDay(null); setPicked(null); setToast(null); setErr(''); setAsBooked(false); void load(() => dispoApi.day(date)); }, [date, load]);
+  useEffect(() => { dispoApi.week(weekFrom).then(days => setWeek(w => ({ ...w, ...Object.fromEntries(days.map(d => [d.date, d.rides])) }))).catch(() => {}); }, [weekFrom]);
+  useEffect(() => {
+    const minute = setInterval(() => setNow(berlinMinute()), 20_000);
+    const refresh = setInterval(() => { if (!document.hidden) void load(() => dispoApi.day(date), true); }, REFRESH_MS);
+    return () => { clearInterval(minute); clearInterval(refresh); };
+  }, [date, load]);
+  useEffect(() => { if (!err || !day) return; const t = setTimeout(() => setErr(''), 8000); return () => clearTimeout(t); }, [err, day]);
+  useEffect(() => { if (!toast || toast.stay) return; const t = setTimeout(() => setToast(null), 8000); return () => clearTimeout(t); }, [toast]);
 
-  const rides = day?.rides || [];
-  const cars = day?.cars || [];
-  const numberOf = new Map(rides.map((r, i) => [r.key, i + 1]));
-  const inLane = (lane: number) => rides.filter(r => r.lane === lane);
-  const laneName = (l: number) => (l === PARTNER ? 'Partner' : l === OPEN ? 'Açıkta' : cars[l]);
-  const move = (key: string, lane: number | null) => void load(() => dispoApi.move(date, key, lane));
+  const goTo = (d: string) => { setDate(d); if (d < weekFrom || d > addDays(weekFrom, 6)) setWeekFrom(d); };
+  const close = useCallback(() => setPicked(p => { if (p) requestAnimationFrame(() => document.getElementById(`ride-${p}`)?.focus({ preventScroll: true })); return null; }), []);
+
+  const base = day?.rides || [];
+  const offered = !!day?.offer && !asBooked;
+  const rides = offered ? day!.offer!.map((r, i) => ({ ...base[i], ...r })) : base;
+  const numberOf = new Map(base.map((r, i) => [r.key, i + 1]));
+  const isToday = date === berlinDate(0), minute = isToday ? now : null;
+
+  /** Fahrten umsetzen: sofort zeigen, der Server plant den Rest neu. */
+  const move = async (moves: DispoMove[], text: string, undoable = true) => {
+    const old = day!, to = new Map(moves.map(m => [m.key, m.lane]));
+    const before = moves.map(m => { const r = base.find(b => b.key === m.key)!; return { key: m.key, lane: r.fixed ? r.lane : null }; });
+    const put = (r: DispoRide) => { const lane = to.get(r.key); return lane == null ? r : { ...r, lane, fixed: true }; };
+    setDay({ ...old, rides: old.rides.map(put), offer: old.offer && old.offer.map(put) });
+    const d = await load(() => dispoApi.move(date, moves));
+    if (d) setToast({ text, undo: undoable ? () => void move(before, 'Geri alındı.', false) : undefined });
+    else if (d === null) { setDay(cur => (cur && cur.date === old.date ? old : cur)); void load(() => dispoApi.day(date), true); }
+  };
+  const label = (key: string) => `${numberOf.get(key)} numara`;
+  const toLane = (key: string, lane: number | null) => void move([{ key, lane }], lane === null ? `${label(key)} otomatik planlanıyor.` : lane === PARTNER ? `${label(key)} partnere verildi.` : `${label(key)} ${day!.cars[lane]} için kilitlendi.`);
   const suggest = async () => {
-    const before = new Map(rides.map(r => [r.key, r.lane]));
+    const before = new Map(base.map(r => [r.key, r.lane])), locks = base.filter(r => r.fixed && r.lane >= 0).map(r => ({ key: r.key, lane: r.lane }));
     const d = await load(() => dispoApi.unlock(date));
     if (!d) return;
     const changed = d.rides.filter(r => before.get(r.key) !== r.lane).length;
-    setNote(changed ? `${changed} fahrtın yeri değişti.` : 'Plan aynı kaldı, bu dağılım zaten en iyisi.');
+    setToast({ text: changed ? `${changed} fahrtın yeri değişti.` : 'Plan aynı kaldı, bu dağılım zaten en iyisi.', undo: locks.length ? () => void move(locks, 'Kilitler geri geldi.', false) : undefined });
+  };
+  const lock = async () => {
+    const free = base.filter(r => r.lane >= 0 && !r.fixed).map(r => ({ key: r.key, lane: null }));
+    if (await load(() => dispoApi.lock(date))) setToast({ text: 'Plan kilitlendi. Yeni sipariş gelirse bu fahrtlar yerinde kalır.', undo: free.length ? () => void move(free, 'Kilitler açıldı.', false) : undefined });
+  };
+  const answer: Answer = async (r, to) => {
+    const d = await load(() => dispoApi.answer(date, r.key, r.pickup - r.by, to));
+    if (d?.note) setToast({ text: d.note, stay: true, undo: to === null ? undefined : () => void answer(r, null) });
   };
 
-  const open = inLane(OPEN), late = rides.filter(r => r.late > 0), tight = rides.filter(r => r.slack != null && r.late === 0 && r.slack < TIGHT);
-  const partner = inLane(PARTNER);
-  const from = Math.floor(Math.min(...rides.map(r => r.start), 24 * 60) / 60) * 60;
-  const to = Math.max(from + 360, Math.ceil(Math.max(...rides.map(r => r.end), 0) / 60) * 60);
-  const pct = (m: number) => `${((m - from) / (to - from)) * 100}%`;
-  const step = [1, 2, 3, 4, 6].find(h => (to - from) / 60 / h <= 8)! * 60;
-  const ticks = Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
+  const own = rides.filter(r => r.lane >= 0), out = rides.filter(r => r.lane < 0), open = rides.filter(r => r.lane === OPEN).length;
+  const late = own.filter(r => gapOf(r)?.tone === 'bad').length, tight = own.filter(r => gapOf(r)?.tone === 'tight').length;
+  const slacks = own.flatMap(r => (r.slack === null ? [] : [r.slack]));
+  const openNow = base.filter(r => r.lane === OPEN).length, openThen = day?.offer?.filter(r => r.lane === OPEN).length ?? openNow;
+  const tiles: { label: string; value: string; hint: string; bad?: boolean }[] = [
+    { label: 'Kendi araçlarımızda', value: `${own.length} / ${rides.length}`, hint: `fahrt, ${day?.cars.length} araç` },
+    { label: 'Dışarı giden', value: String(out.length), hint: out.length ? `${open ? `${open} tanesi açıkta` : 'hepsi partnerde'}` : 'hepsi bizde', bad: open > 0 },
+    { label: 'Bizde kalan ciro', value: euro(revenue(own)), hint: out.length ? `dışarı giden ${euro(revenue(out))}` : 'günün tamamı' },
+    { label: 'En dar geçiş', value: late ? 'geç kalınır' : slacks.length ? `${Math.min(...slacks)} dk` : 'yok', hint: late ? `${late} müşteri bekler` : tight ? `${tight} sıkışık geçiş` : 'herkes zamanında alınır', bad: late > 0 },
+  ];
 
-  const laneAt = (y: number): number | null => {
-    for (const el of Array.from(board.current?.querySelectorAll<HTMLElement>('[data-lane]') || [])) {
-      const r = el.getBoundingClientRect();
-      if (y >= r.top && y <= r.bottom) return Number(el.dataset.lane);
-    }
-    return null;
-  };
-  // Am window, damit das Loslassen außerhalb des Balkens ankommt
-  const startDrag = (ride: DispoRide, e: React.PointerEvent) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    const y0 = e.clientY, id = e.pointerId;
-    let moved = false;
-    const onMove = (ev: PointerEvent) => {
-      if (ev.pointerId !== id) return;
-      if (Math.abs(ev.clientY - y0) > 5) moved = true;
-      if (moved) setDrag({ key: ride.key, dy: ev.clientY - y0, lane: laneAt(ev.clientY) });
-    };
-    const onEnd = (ev: PointerEvent) => {
-      if (ev.pointerId !== id) return;
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onEnd);
-      window.removeEventListener('pointercancel', onEnd);
-      setDrag(null);
-      if (ev.type === 'pointercancel') return;
-      if (!moved) { setPicked(p => (p === ride.key ? null : ride.key)); return; }
-      const lane = laneAt(ev.clientY);
-      if (lane != null && lane !== OPEN && lane !== ride.lane) move(ride.key, lane);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onEnd);
-    window.addEventListener('pointercancel', onEnd);
-  };
+  const ride = picked ? rides.find(r => r.key === picked) : undefined;
+  const step = (by: number) => setPicked(rides[(rides.findIndex(r => r.key === picked) + by + rides.length) % rides.length].key);
+  const canAsk = !!ride && !ride.fromAir && !ride.answer && ride.lane !== PARTNER && (date > berlinDate(0) || (isToday && ride.pickup >= now + NOTICE));
 
-  const rename = (i: number, name: string) => {
-    if (name.trim() === cars[i]) return;
-    const names = cars.map((c, k) => (k === i ? name.trim() : c === `Araç ${k + 1}` ? '' : c));
-    void load(() => dispoApi.rename(date, names));
-  };
-
-  const laneRow = (lane: number) => (
-    <div key={lane}>
-      <p className={cn('text-xs font-semibold mb-0.5', lane === OPEN ? 'text-red-700' : lane === PARTNER ? 'text-violet-700' : 'text-gray-600')}>{lane === OPEN ? 'Açıkta: araç yok, partner bul' : laneName(lane)}</p>
-      <div data-lane={lane} className={cn('relative h-10 rounded-lg', lane === OPEN ? 'bg-red-50 ring-1 ring-inset ring-red-300' : lane === PARTNER ? 'bg-violet-50' : 'bg-gray-100',
-        drag && drag.lane === lane && lane !== OPEN && 'ring-2 ring-inset ring-blue-500')}>
-        {day?.now != null && day.now >= from && day.now <= to && <div className="absolute inset-y-0 w-px bg-blue-500 pointer-events-none" style={{ left: pct(day.now) }} />}
-        {inLane(lane).map((r, i, row) => {
-          // Offene und Partner-Fahrten dürfen sich zeitlich überschneiden → versetzt zeichnen
-          const overlap = lane < 0 ? row.slice(0, i).filter(x => x.end > r.start).length % 2 : 0;
-          const wide = r.end - r.start >= (to - from) / 12;
-          return (
-            <button type="button" key={r.key} onPointerDown={e => startDrag(r, e)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPicked(r.key); } }}
-              aria-label={`${numberOf.get(r.key)} numara, ${clock(r.pickup)}, ${laneName(lane)}`} title={`Alış ${clock(r.pickup)} · ${r.from || ''} → ${r.to || ''}`}
-              style={{ left: pct(r.start), width: `calc(${pct(r.end)} - ${pct(r.start)})`, transform: drag?.key === r.key ? `translateY(${drag.dy}px)` : undefined }}
-              className={cn('absolute rounded-md flex items-center justify-center gap-0.5 overflow-hidden whitespace-nowrap text-[11px] font-bold text-white tabular-nums cursor-grab touch-none select-none border border-white',
-                lane < 0 && row.length > 1 ? (overlap ? 'top-1/2 bottom-0.5' : 'top-0.5 bottom-1/2') : 'top-1 bottom-1',
-                r.late > 0 || lane === OPEN ? 'bg-red-500' : lane === PARTNER ? 'bg-violet-500' : r.slack != null && r.slack < TIGHT ? 'bg-amber-600' : 'bg-slate-600',
-                picked === r.key && 'ring-2 ring-amber-400', drag?.key === r.key && 'z-10 shadow-lg opacity-90')}>
-              {numberOf.get(r.key)}{wide && <span className="hidden sm:inline font-normal text-[10px]">&nbsp;{clock(r.pickup)}</span>}{r.fixed && lane >= 0 && <Lock size={9} className={cn('flex-shrink-0', !wide && 'hidden sm:block')} aria-hidden />}
-            </button>
-          );
-        })}
-      </div>
-    </div>
+  const tools = day && (
+    <>
+      {day.offer ? (
+        <div role="radiogroup" aria-label="Hangi plan" className="flex rounded-lg bg-gray-100 p-1">{[
+          { on: offered, set: false, text: 'Müşteriler kabul ederse', n: openThen }, { on: !offered, set: true, text: 'Şimdiki saatlerle', n: openNow },
+        ].map(o => (
+          <button key={o.text} type="button" role="radio" aria-checked={o.on} onClick={() => setAsBooked(o.set)} className={cn('min-h-[36px] rounded-md px-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500', o.on ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900')}>{o.text} <span className="font-medium text-gray-500">{o.n} açıkta</span></button>
+        ))}</div>
+      ) : <h3 className="px-1 font-bold text-gray-900">Günün planı</h3>}
+      <button type="button" disabled={busy} onClick={() => void suggest()} title="Araç kilitlerini açar ve baştan planlar, partnerdekiler partnerde kalır" className={BTN.main}><Wand2 size={15} aria-hidden /> En iyi planı öner</button>
+      {!offered && <button type="button" disabled={busy} onClick={() => void lock()} className={BTN.plain}><Lock size={15} aria-hidden /> Bu planı kilitle</button>}
+    </>
   );
 
-  const rideCard = (r: DispoRide) => (
-    <li key={r.key}>
-      <Gap ride={r} />
-      <div className={cn('flex items-start gap-3 rounded-lg px-2 py-2', picked === r.key && 'bg-amber-50 ring-1 ring-amber-300')}>
-        <span className={cn('flex-shrink-0 w-6 h-6 rounded-md text-white text-xs font-bold flex items-center justify-center tabular-nums', r.late > 0 || r.lane === OPEN ? 'bg-red-500' : r.lane === PARTNER ? 'bg-violet-500' : 'bg-slate-600')}>{numberOf.get(r.key)}</span>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-gray-900">{clock(r.pickup)} <span className="font-normal text-gray-500">→ varış ~{clock(r.arrive)}</span>
-            {r.flight && <span className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700"><Plane size={11} aria-hidden />{r.flight}</span>}</p>
-          <p className="text-xs text-gray-600 break-words">{r.from || 'Alış adresi yok'} → {r.to || 'varış adresi yok'}</p>
-          <p className="text-xs text-gray-500">{[r.name, r.vehicle && (VEHICLE[r.vehicle] || r.vehicle), r.passengers && `${r.passengers} kişi`, r.km && `${Math.round(r.km)} km`, r.price && `${Math.round(r.price)} €`, r.ref || 'Takvim', !r.real && 'varsayılan süre'].filter(Boolean).join(' · ')}</p>
-          {r.wrongCar && <p className="text-xs text-amber-700 mt-0.5">Bu fahrt Van istiyor, {laneName(r.lane)} Kombi.</p>}
-          {r.alternative && <p className="text-xs text-red-700 mt-0.5">{laneName(r.alternative.lane)} alırsa: {r.alternative.late >= 1 ? `bu müşteri ${Math.round(r.alternative.late)} dk` : 'bu müşteri beklemez'}{r.alternative.others >= 1 ? `, aynı araçta bir diğeri ${Math.round(r.alternative.others)} dk` : ''}{r.alternative.late >= 1 || r.alternative.others >= 1 ? ' bekler' : ''}</p>}
-        </div>
-        <select aria-label={`${numberOf.get(r.key)} numaralı fahrtı kim yapacak`} value={r.fixed ? r.lane : 'auto'} disabled={busy}
-          onChange={e => move(r.key, e.target.value === 'auto' ? null : Number(e.target.value))}
-          className="flex-shrink-0 max-w-[7.5rem] border border-gray-200 rounded-lg px-1.5 py-1 text-xs bg-white">
-          <option value="auto">Otomatik</option>
-          {cars.map((c, i) => <option key={i} value={i}>🔒 {c}</option>)}
-          <option value={PARTNER}>Partner</option>
-        </select>
-      </div>
-    </li>
-  );
-
-  // Von der ersten Anfahrt bis zurück in München
-  const shift = (lane: number) => {
-    const row = inLane(lane);
-    if (lane < 0 || !row.length) return '';
-    const a = Math.min(...row.map(r => r.start)), b = Math.max(...row.map(r => r.end));
-    return ` · ${clock(a)}–${clock(b)}, ${Math.round((b - a) / 60)} saat`;
-  };
-  const empty = (lane: number) => (lane < 0 ? 'Fahrt yok' : open.length ? 'Fahrt yok: açıktaki fahrtlar Van istiyor' : 'Fahrt yok: diğer araçlar yetiyor');
-
-  const group = (lane: number, title: React.ReactNode, cls: string, hint?: string) => (
-    <section key={lane} className={cn('rounded-xl border bg-white p-3', cls)}>
-      <div className="flex items-center justify-between gap-2 mb-1">{title}<span className="flex-shrink-0 text-right text-xs text-gray-500">{inLane(lane).length} fahrt{shift(lane)}</span></div>
-      {hint && <p className="text-xs text-gray-600 mb-1">{hint}</p>}
-      {inLane(lane).length ? <ul className="space-y-1">{inLane(lane).map(rideCard)}</ul> : <p className="text-xs text-gray-400 py-2">{empty(lane)}</p>}
-    </section>
-  );
-
-  return (
+  return (<>
     <div className="space-y-4">
-      <div>
-        <h2 className="text-xl font-bold text-gray-900">Dispo</h2>
-        <p className="text-sm text-gray-500">Hangi fahrtı kim yapacak? Siparişi değiştirmez, kimseye mesaj göndermez.</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {['Bugün', 'Yarın', 'Öbür gün'].map((l, i) => (
-          <button key={l} type="button" onClick={() => setDate(berlinDate(i))}
-            className={cn('text-sm font-semibold px-3 py-1.5 rounded-lg border', date === berlinDate(i) ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-500 border-gray-200')}>{l}</button>
-        ))}
-        <input type="date" aria-label="Dispo tarihi" value={date} min={berlinDate(-31)} max={berlinDate(365)} onChange={e => e.target.value && setDate(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white" />
-        <button type="button" onClick={() => void load(() => dispoApi.day(date))} aria-label="Yenile" className="p-2 rounded-lg border border-gray-200 bg-white text-gray-500"><RefreshCw size={15} className={cn(busy && 'animate-spin')} /></button>
-      </div>
-
-      {err && <p role="alert" className="text-sm text-red-600">{err}</p>}
-      {!day && !err && <p className="text-sm text-gray-500">Plan hesaplanıyor…</p>}
-      {day && rides.length === 0 && <p className="text-sm text-gray-500">Bu gün için fahrt yok.</p>}
-      {day && rides.length > 0 && (
-        <div className={cn('space-y-4 transition-opacity', busy && 'opacity-60')}>
-          <div aria-live="polite" className={cn('rounded-xl border px-4 py-3', open.length || late.length ? 'bg-red-50 border-red-200 text-red-800' : tight.length ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-emerald-50 border-emerald-200 text-emerald-900')}>
-            <p className="font-bold flex items-center gap-2">{(open.length > 0 || late.length > 0) && <AlertTriangle size={16} aria-hidden />}
-              {open.length ? `${open.length} fahrt için araç yok, partner bul` : late.length ? `${late.length} fahrta geç kalınır` : tight.length ? 'Plan tutuyor, ama sıkışık yer var' : 'Plan tutuyor, herkes zamanında alınır'}</p>
-            <p className="text-sm">{rides.length} fahrt, {cars.length} araç{partner.length ? `, ${partner.length} partnerde` : ''}{open.length && late.length ? `, ${late.length} fahrta geç kalınır` : ''}{tight.length ? `, ${tight.length} sıkışık geçiş` : ''}.</p>
-          </div>
-
-          <div className="rounded-xl border border-gray-200 bg-white p-3">
-            <div ref={board} className="space-y-1.5">
-              {cars.map((_, i) => laneRow(i))}
-              {laneRow(PARTNER)}
-              {open.length > 0 && laneRow(OPEN)}
-            </div>
-            <div className="relative h-4 mt-1 text-[10px] text-gray-400">{ticks.map((t, i) => <span key={t} className={cn('absolute', i === 0 ? '' : t === to ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: pct(t) }}>{clock(t)}</span>)}</div>
-            <p className="text-xs text-gray-500 mt-2">Fahrtı yukarı ya da aşağı sürükle: o araca kilitlenir, kalanı yeniden planlanır. Kutu, şoför Münih’ten çıkınca başlar, dönünce biter.</p>
-            <div className="flex flex-wrap gap-2 mt-3">
-              <button type="button" disabled={busy} onClick={() => void suggest()} className="inline-flex items-center gap-1.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 px-3 py-2 rounded-lg"><LockOpen size={14} aria-hidden /> En iyi planı öner</button>
-              <button type="button" disabled={busy} onClick={() => void load(() => dispoApi.lock(date))} className="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 disabled:opacity-60 px-3 py-2 rounded-lg"><Lock size={14} aria-hidden /> Bu planı kilitle</button>
-            </div>
-            <p className="text-xs text-gray-500 mt-1">„En iyi planı öner“ araç kilitlerini açar, partnerdekiler partnerde kalır.</p>
-            <p role="status" className={cn('text-sm font-semibold text-gray-800', note && 'mt-2')}>{note}</p>
-          </div>
-
-          {open.length > 0 && group(OPEN, <h3 className="font-bold text-red-700">Açıkta: araç yok</h3>, 'border-red-300', 'Bu saatlerde uygun araçlar dolu. Günün toplam kazancı en yüksek kalsın diye bu fahrtlar seçildi.')}
-          <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-            {cars.map((c, i) => group(i, <div className="flex flex-wrap items-center gap-2 min-w-0"><input key={`${i}-${c}`} defaultValue={c} maxLength={30} aria-label={`${i + 1}. aracın adı`} onBlur={e => rename(i, e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} className="font-bold text-gray-900 bg-transparent border-b border-dashed border-gray-300 focus:border-blue-500 outline-none min-w-0 w-32" />
-              <select aria-label={`${c} hangi fahrtları yapar`} value={day.vans[i] ? 'van' : 'kombi'} disabled={busy} onChange={e => void load(() => dispoApi.carTypes(date, day.vans.map((v, k) => (k === i ? e.target.value === 'van' : v))))}
-                className="border border-gray-200 rounded-lg px-1.5 py-1 text-xs bg-white text-gray-700"><option value="van">Van: her fahrt</option><option value="kombi">Kombi: Van işi almaz</option></select></div>, 'border-gray-200'))}
-            {group(PARTNER, <h3 className="font-bold text-violet-700">Partner</h3>, 'border-violet-200')}
-          </div>
-          <div className="rounded-xl border border-gray-200 bg-white px-4 py-3">
-            <label className="flex items-center gap-2 text-sm font-semibold text-gray-900 cursor-pointer">
-              <input type="checkbox" checked={!!day.traffic} disabled={busy} onChange={e => void load(() => dispoApi.traffic(date, e.target.checked))} className="w-4 h-4 accent-blue-600" /> Google trafik tahminini kullan
-            </label>
-            <p className="text-xs text-gray-500 mt-1">{trafficText(day.traffic)}</p>
-          </div>
-          <p className="text-xs text-gray-400">İki fahrt arasındaki yol doğrudan ölçülür, Münih’e dönüş sayılmaz. Bir şoförün günü 10 saati geçmesin diye fahrtlar mümkünse araçlara bölünür. Uçakla gelen müşteri için alış saatinden sonra 30 dakika pay var. Gidiş dönüşte ücret iki yola bölünür.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="text-xl font-bold text-gray-900">Dispo</h2><p className="text-sm text-gray-600">{dayName(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div>
+        <div className="flex items-center gap-2">
+          <input type="date" aria-label="Dispo tarihi" value={date} min={berlinDate(-31)} max={berlinDate(365)} onChange={e => e.target.value && goTo(e.target.value)} className="min-h-[40px] rounded-lg border border-gray-200 bg-white px-3 text-sm" />
+          <button type="button" onClick={() => void load(() => dispoApi.day(date))} aria-label="Yenile" title="Yenile" className={BTN.icon}><RefreshCw size={16} className={cn(busy && 'animate-spin motion-reduce:animate-none')} /></button>
+          <button type="button" onClick={() => setSettings(s => !s)} aria-expanded={settings} aria-controls="dispo-settings" aria-label="Ayarlar" title="Ayarlar" className={cn(BTN.icon, settings && 'border-primary-600 text-primary-600')}><Settings2 size={16} /></button>
         </div>
-      )}
+      </div>
+
+      <nav aria-label="Gün seç" className="flex items-stretch gap-1.5">
+        <button type="button" onClick={() => setWeekFrom(addDays(weekFrom, -7))} disabled={weekFrom <= berlinDate(-24)} aria-label="Önceki hafta" className={cn(BTN.icon, 'h-auto w-9')}><ChevronLeft size={16} /></button>
+        <div className="flex flex-1 gap-1.5 overflow-x-auto [scrollbar-width:none]">{Array.from({ length: 7 }, (_, i) => addDays(weekFrom, i)).map(d => (
+          <button key={d} type="button" onClick={() => setDate(d)} aria-current={d === date ? 'date' : undefined}
+            className={cn('min-w-[88px] flex-1 whitespace-nowrap rounded-lg border px-2 py-1.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500', d === date ? 'border-primary-600 bg-primary-600 text-white' : 'border-gray-200 bg-white text-gray-900 hover:bg-gray-50')}>
+            <span className={cn('block text-xs font-semibold', d === date ? 'text-primary-100' : 'text-gray-500')}>{d === berlinDate(0) ? 'Bugün' : d === berlinDate(1) ? 'Yarın' : dayName(d, { weekday: 'short' })} {dayName(d, { day: 'numeric' })}</span>
+            <span className="block text-sm font-bold">{week[d] === undefined ? '…' : week[d] ? `${week[d]} fahrt` : 'boş'}</span>
+          </button>
+        ))}</div>
+        <button type="button" onClick={() => setWeekFrom(addDays(weekFrom, 7))} disabled={weekFrom >= berlinDate(358)} aria-label="Sonraki hafta" className={cn(BTN.icon, 'h-auto w-9')}><ChevronRight size={16} /></button>
+      </nav>
+
+      {err && !day && <p role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{err}<button type="button" onClick={() => void load(() => dispoApi.day(date))} className={BTN.plain}>Tekrar dene</button></p>}
+      {settings && day && <DispoSettings day={day} busy={busy} onNames={names => void load(() => dispoApi.rename(date, names))} onVans={vans => void load(() => dispoApi.carTypes(date, vans))}
+        onShiftMax={m => void load(() => dispoApi.shiftMax(date, m))} onTraffic={on => void load(() => dispoApi.traffic(date, on))} />}
+      {!day && (!err || busy) && <div aria-busy className="space-y-4"><p className="text-sm text-gray-600">Plan hesaplanıyor…</p><div className="h-24 animate-pulse rounded-xl bg-gray-200 motion-reduce:animate-none" /><div className="h-72 animate-pulse rounded-xl bg-gray-200 motion-reduce:animate-none" /></div>}
+      {day && !rides.length && <p className="rounded-xl border border-gray-200 bg-white px-4 py-10 text-center text-sm text-gray-600">Bu gün için fahrt yok.</p>}
+      {day && rides.length > 0 && <>
+        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">{tiles.map(t => (
+          <div key={t.label} className={cn('rounded-xl border bg-white px-4 py-3', t.bad ? 'border-red-300' : 'border-gray-200')}>
+            <dt className="text-xs font-semibold text-gray-600">{t.label}</dt>
+            <dd className={cn('text-2xl font-bold', t.bad ? 'text-red-700' : 'text-gray-900')}>{t.value}</dd>
+            <dd className="text-xs text-gray-600">{t.hint}</dd>
+          </div>
+        ))}</dl>
+        <AskCustomers day={day} numberOf={numberOf} busy={busy} onAnswer={answer} onPick={setPicked} />
+        <DispoBoard day={day} rides={rides} numberOf={numberOf} now={minute} picked={picked} hot={hot} onPick={k => setPicked(p => (p === k ? null : k))} onHot={setHot} onMove={toLane} tools={tools} />
+        <DispoLists day={day} rides={rides} numberOf={numberOf} busy={busy} picked={picked} hot={hot} onPick={setPicked} onHot={setHot} onMove={(m, t) => void move(m, t)} />
+      </>}
     </div>
-  );
+    {day && ride && <RideDrawer ride={ride} number={numberOf.get(ride.key)!} day={day} busy={busy} canAsk={canAsk} onClose={close} onStep={step} onLane={lane => toLane(ride.key, lane)} onAnswer={answer} onOpenBooking={onOpenBooking} />}
+    <div role="status" className={`pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4 ${picked ? 'top-3 sm:top-auto sm:bottom-4' : 'bottom-4'}`}>
+      {err && day ? <div className="pointer-events-auto flex max-w-lg items-center gap-3 rounded-xl bg-red-700 py-2 pl-4 pr-2 text-sm font-semibold text-white shadow-xl">
+        <span className="min-w-0">{err}</span>
+        <button type="button" onClick={() => setErr('')} aria-label="Hatayı kapat" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg hover:bg-white/10"><X size={16} /></button>
+      </div> : toast && <div className="pointer-events-auto flex max-w-lg items-center gap-3 rounded-xl bg-primary-900 py-2 pl-4 pr-2 text-sm font-medium text-white shadow-xl">
+        <span className="min-w-0">{toast.text}</span>
+        {toast.undo && <button type="button" onClick={() => { const undo = toast.undo!; setToast(null); undo(); }} className="inline-flex min-h-[36px] flex-shrink-0 items-center gap-1 rounded-lg px-2 font-bold text-gold-400 hover:bg-white/10"><Undo2 size={14} aria-hidden /> Geri al</button>}
+        <button type="button" onClick={() => setToast(null)} aria-label="Mesajı kapat" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-white/80 hover:bg-white/10"><X size={16} /></button>
+      </div>}
+    </div>
+  </>);
 }

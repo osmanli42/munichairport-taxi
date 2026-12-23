@@ -343,7 +343,7 @@ function jobOf(s: DemandSettings, date: string, r: { minute: number; km: number 
   const latest = r.minute + (dir.fromAir ? FLIGHT_EXIT_MIN : 0);
   return { pickup: r.minute, latest, arrive: latest + STOP_MIN + t.ride, ...t, ...dir };
 }
-const shift = (j: Job, by: number): Job => ({ ...j, pickup: j.pickup + by, latest: j.latest + by, arrive: j.arrive + by });
+export const shift = (j: Job, by: number): Job => ({ ...j, pickup: j.pickup + by, latest: j.latest + by, arrive: j.arrive + by });
 
 /** Eigene Fahrten rund um ein Datum (ohne die beim Partner; mit partner = true nur diese); Vor- und Folgetag zählen mit (Fahrten über Mitternacht). */
 async function planAround(s: DemandSettings, date: string, partner = false): Promise<{ job: Job; ride: Ride }[]> {

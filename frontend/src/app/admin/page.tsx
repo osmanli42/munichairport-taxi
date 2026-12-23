@@ -1055,7 +1055,7 @@ export default function AdminPage() {
         {activeTab === 'fahrer' && <DriversTab />}
 
         {/* Dispo: Tagesplan je Fahrzeug */}
-        {activeTab === 'dispo' && <DispoTab />}
+        {activeTab === 'dispo' && <DispoTab onOpenBooking={openBookingById} />}
 
         {/* Dashboard */}
         {activeTab === 'dashboard' && (

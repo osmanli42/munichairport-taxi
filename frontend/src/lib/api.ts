@@ -589,22 +589,38 @@ export interface AutopilotReport {
   net: { gain: number | null; avgNet: number | null; extraBookings: number | null; discount: number; confidence: 'low' | 'uncertain' | 'reliable' };
 }
 
-/** Dispo-Tab: lane 0… = Fahrzeug, −1 = kein Fahrzeug frei, −2 = Partner; slack/late in Minuten */
+/** Dispo-Tab: lane 0… = Fahrzeug, −1 = kein Fahrzeug frei, −2 = Partner; Zeiten in Minuten des Tages */
 export interface DispoRide {
-  key: string; ref: string | null; from: string | null; to: string | null; km: number | null; real: boolean;
-  name: string | null; vehicle: string | null; passengers: number | null; flight: string | null; price: number | null;
-  lane: number; fixed: boolean; wrongCar: boolean; pickup: number; arrive: number; start: number; end: number;
-  slack: number | null; late: number; direct: boolean; alternative: { lane: number; late: number; others: number } | null;
+  key: string; ref: string | null; from: string | null; to: string | null; km: number | null; real: boolean; fromAir: boolean; toAir: boolean;
+  name: string | null; phone: string | null; lang: string | null; vehicle: string | null; passengers: number | null; luggage: number | null; childSeat: string | null;
+  flight: string | null; sign: string | null; stop: string | null; notes: string | null; payment: string | null;
+  price: number | null; total: number | null; // Anteil dieser Fahrt; Gesamtpreis nur bei Hin- und Rückfahrt
+  lane: number; fixed: boolean; wrongCar: boolean;
+  start: number; empty: number; pickup: number; arrive: number; end: number; // Wagen belegt von start bis end, davor empty Minuten Leerfahrt
+  slack: number | null; late: number; direct: boolean;
+  fits: { late: number; others: number; slack: number | null; van: boolean }[]; // je Wagen: wenn er diese Fahrt übernimmt und sonst alles bleibt
+  by: number; // im Vorschlag um so viele Minuten verschoben
+  answer?: { from: number; to: number } | null; inCalendar?: number | null; // nur im jetzigen Plan; inCalendar = andere Zeit im Kalender
+  alone?: boolean; // nur im Vorschlag: hilft auch, wenn die anderen Gäste ablehnen
 }
-export interface DispoDay { date: string; cars: string[]; vans: boolean[]; now: number | null; traffic: { known: number; total: number; asks: number; limit: number } | null; rides: DispoRide[] }
+/** offer = Plan, wenn alle gefragten Gäste zusagen; note = Hinweis zur letzten Änderung */
+export interface DispoDay {
+  date: string; cars: string[]; vans: boolean[]; now: number | null; traffic: { known: number; total: number; asks: number; limit: number } | null; shiftMax: number;
+  rides: DispoRide[]; offer: DispoRide[] | null; note?: string;
+}
+export interface DispoMove { key: string; lane: number | null } // null = wieder automatisch planen
 export const dispoApi = {
   day: async (date: string): Promise<DispoDay> => (await api.get('/admin/dispo', { params: { date } })).data,
-  move: async (date: string, key: string, lane: number | null): Promise<DispoDay> => (await api.put('/admin/dispo/ride', { date, key, lane })).data,
+  week: async (from: string): Promise<{ date: string; rides: number }[]> => (await api.get('/admin/dispo/week', { params: { from } })).data,
+  move: async (date: string, moves: DispoMove[]): Promise<DispoDay> => (await api.put('/admin/dispo/ride', { date, moves })).data,
   lock: async (date: string): Promise<DispoDay> => (await api.post('/admin/dispo/lock', { date })).data,
   unlock: async (date: string): Promise<DispoDay> => (await api.post('/admin/dispo/unlock', { date })).data,
   rename: async (date: string, names: string[]): Promise<DispoDay> => (await api.put('/admin/dispo/cars', { date, names })).data,
   carTypes: async (date: string, vans: boolean[]): Promise<DispoDay> => (await api.put('/admin/dispo/cars', { date, vans })).data,
   traffic: async (date: string, on: boolean): Promise<DispoDay> => (await api.put('/admin/dispo/traffic', { date, on })).data,
+  shiftMax: async (date: string, minutes: number): Promise<DispoDay> => (await api.put('/admin/dispo/shift-max', { date, minutes })).data,
+  /** Antwort des Gasts: to = from heißt abgelehnt, null nimmt die Antwort zurück */
+  answer: async (date: string, key: string, from: number, to: number | null): Promise<DispoDay> => (await api.put('/admin/dispo/shift', { date, key, from, to })).data,
 };
 
 export const autoDiscountsApi = {

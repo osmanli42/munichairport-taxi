@@ -1042,6 +1042,18 @@ export async function initializeDatabase(): Promise<void> {
         KEY idx_dispo_date (ride_date)
       ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
     `);
+    // Dispo-Tab: Antwort des Gasts auf eine andere Abholzeit (Minuten ab 00:00); to_min = from_min heißt abgelehnt
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS dispo_shift (
+        ride_key VARCHAR(60) NOT NULL,
+        ride_date CHAR(10) NOT NULL,
+        from_min INT NOT NULL,
+        to_min INT NOT NULL,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (ride_key),
+        KEY idx_dispo_shift_date (ride_date)
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
     // Dispo-Tab: Fahrzeit mit Verkehrsprognose je Strecke und Abfahrt (Unix-Sekunden, Viertelstunde), services/trafficTimes.ts
     await conn.execute(`
       CREATE TABLE IF NOT EXISTS traffic_cache (

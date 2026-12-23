@@ -2,22 +2,24 @@
 import { Router, Request, Response } from 'express';
 import { authenticateAdmin } from '../middleware/auth';
 import { berlinDateSql } from '../utils/berlinTime';
-import { dispoDay, lockDay, saveCarNames, saveCarVans, saveTraffic, setLane, unlockDay } from '../services/dispo';
+import { answerShift, dispoDay, lockDay, readDay, ridesPerDay, saveCarNames, saveCarVans, saveShiftMax, saveTraffic, setLane, unlockDay } from '../services/dispo';
 import { PARTNER } from '../services/dispoPlan';
+import { SHIFT_CHOICES } from '../services/dispoShift';
 
 const router = Router();
 router.use(authenticateAdmin);
 
-function handle(work: (date: string, req: Request) => Promise<string | void>) {
+/** work meldet einen Fehler als Text oder einen Hinweis für den Admin als { note }. */
+function handle(work: (date: string, req: Request) => Promise<string | { note: string } | void>) {
   return async (req: Request, res: Response): Promise<void> => {
     const date = String(req.query.date || req.body?.date || '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || date < berlinDateSql(-31) || date > berlinDateSql(365)) {
       res.status(400).json({ error: 'Tarih geçersiz' }); return;
     }
     try {
-      const error = await work(date, req);
-      if (error) { res.status(400).json({ error }); return; }
-      res.json(await dispoDay(date));
+      const done = await work(date, req);
+      if (typeof done === 'string') { res.status(400).json({ error: done }); return; }
+      res.json({ ...await dispoDay(date), ...done });
     } catch (e) {
       console.error('dispo failed:', e);
       res.status(500).json({ error: 'Plan hesaplanamadı' });
@@ -26,12 +28,22 @@ function handle(work: (date: string, req: Request) => Promise<string | void>) {
 }
 
 router.get('/', handle(async () => {}));
+router.get('/week', async (req: Request, res: Response): Promise<void> => {
+  const from = Date.parse(`${req.query.from}T12:00:00Z`);
+  if (Number.isNaN(from)) { res.status(400).json({ error: 'Tarih geçersiz' }); return; }
+  try {
+    res.json(await ridesPerDay(Array.from({ length: 7 }, (_, i) => new Date(from + i * 86_400_000).toISOString().slice(0, 10))));
+  } catch (e) {
+    console.error('dispo week failed:', e);
+    res.status(500).json({ error: 'Hafta yüklenemedi' });
+  }
+});
 router.put('/ride', handle(async (date, req) => {
-  const { key, lane } = req.body || {};
-  const day = await dispoDay(date);
-  if (!day.rides.some(r => r.key === key)) return 'Fahrt bu günde bulunamadı, sayfayı yenile';
-  if (lane !== null && lane !== PARTNER && !(Number.isInteger(lane) && lane >= 0 && lane < day.cars.length)) return 'Araç geçersiz';
-  await setLane(date, key, lane);
+  const moves: { key?: unknown; lane?: unknown }[] = Array.isArray(req.body?.moves) ? req.body.moves : [];
+  const { rides, day } = await readDay(date);
+  if (!moves.length || moves.some(m => !rides.some(r => r.info.key === m?.key))) return 'Fahrt bu günde bulunamadı, sayfayı yenile';
+  if (moves.some(({ lane }) => lane !== null && lane !== PARTNER && !(Number.isInteger(lane) && Number(lane) >= 0 && Number(lane) < day.vanCar.length))) return 'Araç geçersiz';
+  for (const { key, lane } of moves) await setLane(date, String(key), lane as number | null);
 }));
 router.post('/lock', handle(date => lockDay(date)));
 router.post('/unlock', handle(date => unlockDay(date)));
@@ -45,6 +57,18 @@ router.put('/cars', handle(async (_date, req) => {
 router.put('/traffic', handle(async (_date, req) => {
   if (typeof req.body?.on !== 'boolean') return 'Ayar geçersiz';
   await saveTraffic(req.body.on);
+}));
+// Antwort des Gasts auf eine andere Abholzeit; Zusage ändert Buchung und Kalender, to = null nimmt sie zurück
+router.put('/shift', handle(async (date, req) => {
+  const { key, from, to } = req.body || {};
+  const minute = (m: unknown): m is number => typeof m === 'number' && Number.isInteger(m) && m >= 0 && m < 1440;
+  if (typeof key !== 'string' || date < berlinDateSql(0) || !(to === null || (minute(from) && minute(to) && Math.abs(to - from) <= 60))) return 'Saat geçersiz';
+  const done = await answerShift(date, key, from, to);
+  return 'error' in done ? done.error : done;
+}));
+router.put('/shift-max', handle(async (_date, req) => {
+  if (!SHIFT_CHOICES.includes(req.body?.minutes)) return 'Ayar geçersiz';
+  await saveShiftMax(req.body.minutes);
 }));
 
 export default router;
