@@ -1072,6 +1072,22 @@ export async function initializeDatabase(): Promise<void> {
         KEY idx_traffic_asked (asked_at)
       ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
     `);
+    // 0 = bis 23.12.2026 für schlechten Verkehr gefragt, wird nicht mehr benutzt (zählt aber für das Monatslimit)
+    try { await conn.execute(`ALTER TABLE traffic_cache ADD COLUMN usual TINYINT(1) NOT NULL DEFAULT 0`); } catch { /* exists */ }
+    // Landung in München je Flug und Tag (Ortszeit HH:MM), damit jeder Flug nur einmal abgefragt wird; NULL = nicht gefunden
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS flight_landings (
+        flight VARCHAR(8) NOT NULL,
+        flight_date CHAR(10) NOT NULL,
+        landing CHAR(5) DEFAULT NULL,
+        airport CHAR(3) DEFAULT NULL,
+        country CHAR(2) DEFAULT NULL,
+        label VARCHAR(160) DEFAULT NULL,
+        tries TINYINT NOT NULL DEFAULT 1,
+        asked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (flight, flight_date)
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
     // Dashboard „Handlungsbedarf“: vom Admin ausgeblendete Einträge (nur die Liste, die Buchung bleibt unverändert)
     await conn.execute(`
       CREATE TABLE IF NOT EXISTS attention_dismissed (

@@ -4,6 +4,7 @@
 // basic tier is rate-limited and billed per call, so results are cached per flight+date
 // for 15 minutes and callers only ask for rides close to pickup (see driverTracking.ts).
 
+import { run } from '../db';
 import { flightApiAllowed, recordFlightApiResponse } from './flightQuota';
 
 const AERODATABOX_API_KEY = process.env.AERODATABOX_API_KEY || '';
@@ -39,7 +40,23 @@ export function normalizeFlightNumber(raw: string | null | undefined): string | 
   return /^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(cleaned) ? cleaned : null;
 }
 
-export async function getFlightStatus(rawFlight: string | null | undefined, date: string): Promise<FlightStatus | null> {
+const isMuc = (leg: any) => leg?.arrival?.airport?.iata === 'MUC' || leg?.arrival?.airport?.icao === 'EDDM';
+/** Merkt jede Antwort der API für den Dispo-Tab (services/flightLanding.ts), auch die der Buchungsseite: So wird ein Flug nicht zweimal abgefragt. legs = null: nicht gefunden. */
+export async function rememberFlight(flight: string, date: string, legs: unknown): Promise<void> {
+  try {
+    const leg = Array.isArray(legs) ? legs.find(isMuc) : null, arr = leg?.arrival, dep = leg?.departure?.airport;
+    // Landung: tatsächlich > erwartet > Plan
+    const at = hhmm(arr?.runwayTime?.local || arr?.actualTime?.local || arr?.revisedTime?.local || arr?.predictedTime?.local || arr?.estimatedTime?.local || arr?.scheduledTime?.local || arr?.scheduledTimeLocal);
+    const values = at ? [at, dep?.iata?.slice(0, 3) || null, dep?.countryCode?.slice(0, 2).toUpperCase() || null, [leg.airline?.name, originOf(dep)].filter(Boolean).join(' · ').slice(0, 160)] : [null, null, null, null];
+    await run(`INSERT INTO flight_landings (flight, flight_date, landing, airport, country, label) VALUES (?, ?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE ${['landing', 'airport', 'country', 'label'].map(c => `${c} = COALESCE(VALUES(${c}), ${c})`).join(', ')}, tries = tries + 1, asked_at = NOW()`, [flight, date, ...values]);
+  } catch (e: any) { // stört nie die Buchungsseite
+    console.error('[flightStatus] flight_landings:', e?.message || e);
+  }
+}
+const originOf = (dep: any): string | null => (dep ? `${dep.municipalityName || dep.name || ''}${dep.iata ? ` (${dep.iata})` : ''}`.trim() || null : null);
+
+export async function getFlightStatus(rawFlight: string | null | undefined, date: string, dispo = false): Promise<FlightStatus | null> {
   const flight = normalizeFlightNumber(rawFlight);
   if (!flight || !AERODATABOX_API_KEY || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
 
@@ -50,17 +67,17 @@ export async function getFlightStatus(rawFlight: string | null | undefined, date
   // Near the monthly limit: keep the rest for the booking page, and don't cache "no data"
   if (!(await flightApiAllowed('live'))) return hit?.data ?? null;
 
-  let data: FlightStatus | null = null;
+  let data: FlightStatus | null = null, legs: any = null;
   try {
     const res = await fetch(`https://${AERODATABOX_HOST}/flights/number/${encodeURIComponent(flight)}/${date}`, {
       headers: { 'x-rapidapi-key': AERODATABOX_API_KEY, 'x-rapidapi-host': AERODATABOX_HOST },
       signal: AbortSignal.timeout(8000),
     });
-    await recordFlightApiResponse(res, 'live');
+    await recordFlightApiResponse(res, 'live', dispo);
     if (res.ok && res.status !== 204) {
-      const legs = await res.json() as any[];
+      legs = await res.json();
       const leg = Array.isArray(legs)
-        ? legs.find((l) => l?.arrival?.airport?.iata === 'MUC' || l?.arrival?.airport?.icao === 'EDDM') || legs[0]
+        ? legs.find(isMuc) || legs[0]
         : null;
       if (leg) {
         const arr = leg.arrival || {};
@@ -77,7 +94,7 @@ export async function getFlightStatus(rawFlight: string | null | undefined, date
           expected: hhmm(expectedLocal),
           actual: hhmm(actualLocal),
           terminal: arr.terminal ? String(arr.terminal).replace(/^T/i, '') : null,
-          origin: dep ? `${dep.municipalityName || dep.name || ''}${dep.iata ? ` (${dep.iata})` : ''}`.trim() || null : null,
+          origin: originOf(dep),
           delay_minutes: s != null && e != null ? Math.round(e - s) : null,
         };
       }
@@ -85,6 +102,8 @@ export async function getFlightStatus(rawFlight: string | null | undefined, date
   } catch {
     data = null;
   }
+
+  await rememberFlight(flight, date, legs);
 
   if (cache.size >= CACHE_MAX) {
     const oldest = cache.keys().next().value;

@@ -597,6 +597,8 @@ export interface DispoRide {
   price: number | null; total: number | null; // Anteil dieser Fahrt; Gesamtpreis nur bei Hin- und Rückfahrt
   lane: number; fixed: boolean; wrongCar: boolean;
   start: number; empty: number; pickup: number; arrive: number; end: number; // Wagen belegt von start bis end, davor empty Minuten Leerfahrt
+  landing: { at: number; schengen: boolean; label: string; odd: boolean } | null; // Landung in München, wenn bekannt; odd = passt nicht zur Abholzeit
+  exit: number; drive: number; // Warten auf den Fluggast ab der Abholzeit, reine Fahrzeit
   slack: number | null; late: number; direct: boolean;
   fits: { late: number; others: number; slack: number | null; van: boolean }[]; // je Wagen: wenn er diese Fahrt übernimmt und sonst alles bleibt
   by: number; // im Vorschlag um so viele Minuten verschoben
@@ -608,7 +610,7 @@ export interface DispoRide {
 }
 /** offer = Plan, wenn alle gefragten Gäste zusagen; note = Hinweis zur letzten Änderung */
 export interface DispoDay {
-  date: string; cars: string[]; vans: boolean[]; now: number | null; traffic: { known: number; total: number; asks: number; limit: number } | null; shiftMax: number; byCalendar: boolean; connected: boolean; // connected = Zusagen ändern auch Buchung und Kalender
+  date: string; cars: string[]; vans: boolean[]; now: number | null; traffic: { known: number; total: number; asks: number; limit: number } | null; flights: { on: boolean; quota: { dispo: number; other: number; customer: number; left: number; free: number; resetAt: string } | null }; shiftMax: number; byCalendar: boolean; connected: boolean; // connected = Zusagen ändern auch Buchung und Kalender
   names: { cars: string[][]; out: string[] }; // wen man in den Kalender eintragen kann: je Wagen, für Partner-Fahrten
   rides: DispoRide[]; offer: DispoRide[] | null; note?: string;
 }
@@ -623,6 +625,7 @@ export const dispoApi = {
   rename: async (date: string, names: string[]): Promise<DispoDay> => (await api.put('/admin/dispo/cars', { date, names })).data,
   carTypes: async (date: string, vans: boolean[]): Promise<DispoDay> => (await api.put('/admin/dispo/cars', { date, vans })).data,
   traffic: async (date: string, on: boolean): Promise<DispoDay> => (await api.put('/admin/dispo/traffic', { date, on })).data,
+  flights: async (date: string, on: boolean): Promise<DispoDay> => (await api.put('/admin/dispo/flights', { date, on })).data,
   calendarDrivers: async (date: string, on: boolean): Promise<DispoDay> => (await api.put('/admin/dispo/calendar-drivers', { date, on })).data,
   shiftMax: async (date: string, minutes: number): Promise<DispoDay> => (await api.put('/admin/dispo/shift-max', { date, minutes })).data,
   /** Zusage, die nur im Dispo-Tab gilt, in Buchung und Kalender eintragen */

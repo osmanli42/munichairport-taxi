@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Lock, ZoomIn, ZoomOut } from 'lucide-react';
 import type { DispoDay, DispoRide } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { clock, doing, driverDays, dur, euro, fitOf, gapOf, isSecondCar, LONG_DAY, OPEN, PARTNER, revenue, route, seats, span } from './plan';
+import { clock, doing, driverDays, dur, euro, fitOf, gapOf, isSecondCar, LONG_DAY, OPEN, PARTNER, revenue, route, seats, span, timeParts } from './plan';
 import { BTN, Num, Pill } from './parts';
 
 const AXIS = 24, CARD = 56, CHIP = 28, PAD = 6, GAP = 6;
@@ -144,7 +144,7 @@ export default function DispoBoard({ day, rides, numberOf, now, picked, hot, onP
     const name = nameOn(r), quiet = chosen !== null && (r.driver ?? '') !== chosen && !(chosen === '' && !r.driver);
     const badge = p.w >= 104; // schmaler: die verschobene Uhrzeit selbst ist gelb
     const time = <b className={cn('tabular-nums', !badge && r.by !== 0 && 'rounded bg-gold-400 px-0.5 text-primary-900')}>{clock(r.pickup)}</b>;
-    const seg = own ? [[r.start, r.pickup - r.empty, 'bg-gray-200'], [r.pickup - r.empty, r.pickup, 'bg-primary-200'], [r.pickup, r.arrive, 'bg-primary-500'], [r.arrive, r.end, 'bg-primary-200']] as const : [];
+    const seg = own ? [[r.start, r.pickup - r.empty, 'bg-gray-200'], [r.pickup - r.empty, r.pickup, 'bg-primary-200'], [r.pickup, r.pickup + r.exit, 'bg-gray-200'], [r.pickup + r.exit, r.arrive, 'bg-primary-500'], [r.arrive, r.end, 'bg-primary-200']] as const : [];
     return (
       <button type="button" key={r.key} id={`ride-${r.key}`} aria-pressed={picked === r.key}
         aria-label={`${numberOf.get(r.key)} numara, ${clock(r.pickup)}, ${route(r)}, ${own ? day.cars[r.lane] : r.lane === PARTNER ? 'partnerde' : 'araç yok'}${r.driver ? `, takvimde ${r.driver}` : named ? ', takvimde şoför yok' : ''}${own && gap ? `, ${gap.text}` : ''}`}
@@ -216,6 +216,7 @@ export default function DispoBoard({ day, rides, numberOf, now, picked, hot, onP
           style={{ left: Math.max(8, Math.min(tip.at.left, window.innerWidth - 296)), ...(tip.at.bottom + 150 > window.innerHeight ? { bottom: window.innerHeight - tip.at.top + 8 } : { top: tip.at.bottom + 8 }) }}>
           <p className="text-sm font-bold tabular-nums">{clock(shown.pickup)} → ~{clock(shown.arrive)}{shown.by !== 0 && <span className="ml-2 font-semibold text-gold-400">{Math.abs(shown.by)} dk {shown.by < 0 ? 'önce' : 'sonra'} alınırsa</span>}</p>
           <p className="mt-0.5 font-semibold">{route(shown)}</p>
+          <p className="tabular-nums text-primary-100">{timeParts(shown)}</p>
           {(shown.driver || shown.unknown || named) && <p className="text-gold-400">{shown.driver ? `Takvimde ${shown.driver}${isSecondCar(shown) ? ', ikinci araç' : ''}${shown.away ? `, ${day.cars[shown.lane]} aracıyla` : ''}` : shown.unknown ? `Takvimde „${shown.unknown}“ yazıyor` : 'Takvimde şoför yok'}</p>}
           <p className="text-primary-100">{[shown.name, seats(shown), shown.price && euro(shown.price)].filter(Boolean).join(' · ')}</p>
           {shown.lane >= 0 && gapOf(shown) && <Pill tone={gapOf(shown)!.tone} className="mt-1.5">{gapOf(shown)!.text}</Pill>}

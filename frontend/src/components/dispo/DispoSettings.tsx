@@ -1,21 +1,45 @@
 'use client';
 
 // Dispo-Tab: Einstellungen, die für alle Tage gelten.
-import { CalendarCheck2, CalendarOff } from 'lucide-react';
+import { CalendarCheck2, CalendarOff, PlaneLanding } from 'lucide-react';
 import type { DispoDay } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { BTN } from './parts';
 
-const PLAIN = 'Google’ın trafiksiz süresi, iş saatlerinde %15 uzatılmış';
+const PLAIN = 'Google’ın trafiksiz süresi, iş saatlerinde %5 uzatılmış';
 function trafficText(t: DispoDay['traffic']): string {
   if (!t) return `Kapalı. Süreler: ${PLAIN}.`;
   const used = `Bu ay ${t.asks.toLocaleString('de-DE')} / ${t.limit.toLocaleString('de-DE')} sorgu.`;
-  if (t.known >= t.total) return `Süreler Google’ın o gün ve saat için kötü trafik tahmini. Yol açıksa şoför daha erken varır. ${used}`;
-  return `${t.total} yolun ${t.known} tanesi Google’ın kötü trafik tahmini, kalanı ${PLAIN}. ${used}${t.asks >= t.limit ? ' Bu ayın ücretsiz sorguları bitti, ayın 1’inde yeniden başlar.' : ''}`;
+  if (t.known >= t.total) return `Süreler Google’ın o gün ve saat için normal trafik tahmini. ${used}`;
+  return `${t.total} yolun ${t.known} tanesi Google’ın o saat için trafik tahmini, kalanı ${PLAIN}. ${used}${t.asks >= t.limit ? ' Bu ayın ücretsiz sorguları bitti, ayın 1’inde yeniden başlar.' : ''}`;
 }
 
-export default function DispoSettings({ day, busy, onNames, onVans, onCalendar, onConnect, onShiftMax, onTraffic }: {
-  day: DispoDay; busy: boolean; onNames: (names: string[]) => void; onVans: (vans: boolean[]) => void; onCalendar: (on: boolean) => void; onConnect: (on: boolean) => void; onShiftMax: (minutes: number) => void; onTraffic: (on: boolean) => void;
+/** Flug-API an/aus mit Zähler. */
+function Flights({ flights: { on, quota }, busy, onFlights }: { flights: DispoDay['flights']; busy: boolean; onFlights: (on: boolean) => void }) {
+  const reset = quota && new Date(quota.resetAt).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', timeZone: 'Europe/Berlin' });
+  return (
+    <div className={cn('rounded-lg border px-4 py-3 lg:col-span-3', on ? 'border-emerald-300 bg-emerald-50' : 'border-gray-200 bg-gray-50')}>
+      <div className="flex flex-wrap items-center gap-3">
+        <PlaneLanding size={20} className={cn('flex-shrink-0', on ? 'text-emerald-700' : 'text-gray-500')} aria-hidden />
+        <div className="min-w-0 flex-1 basis-60">
+          <h3 className="text-sm font-bold text-gray-900">Uçuş sorgulama {on ? 'açık' : 'kapalı'}</h3>
+          <p className="text-xs text-gray-700">{on ? 'Sadece bugünün ve yarının uçuşları sorulur, o da siparişte iniş saati yoksa. Bulunan uçuş bir daha sorulmaz, bulunamayan en çok 2 kez sorulur: bir gün önce ve fahrt günü.' : 'Yeni sorgu yapılmaz. Bilinen iniş saatleri kullanılır, yoksa alış saati geçerli.'}</p>
+        </div>
+        <button type="button" disabled={busy} onClick={() => onFlights(!on)} className={on ? BTN.plain : BTN.main}>{on ? 'Sorgulamayı kapat' : 'Sorgulamayı aç'}</button>
+      </div>
+      {quota
+        ? <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-2 border-t border-gray-900/10 pt-3">
+          {([['Dispo’nun sorguları', quota.dispo], ['Dashboard ve şoför takibi', quota.other], ['Sitedeki müşteriler', quota.customer], ['Kalan sorgu', quota.left]] as const).map(([label, n]) => (
+            <div key={label}><dt className="text-xs text-gray-600">{label}</dt><dd className="text-lg font-bold tabular-nums text-gray-900">{n.toLocaleString('de-DE')}</dd></div>))}
+        </dl>
+        : <p className="mt-2 text-xs text-gray-600">Sorgu sayısı ilk sorgudan sonra görünür.</p>}
+      {quota && <p className="mt-1 text-xs text-gray-600">{quota.free > 0 ? `Kalanın ${quota.free.toLocaleString('de-DE')} tanesini Dispo kullanabilir, gerisi sitedeki müşterilere ayrılı.` : 'Kalan sorgular sitedeki müşterilere ayrılı, Dispo şu an sormaz.'} Sayaç {reset} günü sıfırlanır.</p>}
+    </div>
+  );
+}
+
+export default function DispoSettings({ day, busy, onNames, onVans, onCalendar, onConnect, onShiftMax, onTraffic, onFlights }: {
+  day: DispoDay; busy: boolean; onNames: (names: string[]) => void; onVans: (vans: boolean[]) => void; onCalendar: (on: boolean) => void; onConnect: (on: boolean) => void; onShiftMax: (minutes: number) => void; onTraffic: (on: boolean) => void; onFlights: (on: boolean) => void;
 }) {
   const rename = (i: number, name: string) => {
     if (name.trim() !== day.cars[i]) onNames(day.cars.map((c, k) => (k === i ? name.trim() : c === `Araç ${k + 1}` ? '' : c)));
@@ -31,6 +55,7 @@ export default function DispoSettings({ day, busy, onNames, onVans, onCalendar, 
         </div>
         <button type="button" disabled={busy} onClick={() => onConnect(!day.connected)} className={day.connected ? BTN.plain : BTN.main}>{day.connected ? 'Bağlantıyı kes' : 'Takvime bağla'}</button>
       </div>
+      <Flights flights={day.flights} busy={busy} onFlights={onFlights} />
       <div>
         <h3 className="mb-2 text-sm font-bold text-gray-900">Araçlar</h3>
         <ul className="space-y-2">{day.cars.map((c, i) => (
@@ -57,7 +82,8 @@ export default function DispoSettings({ day, busy, onNames, onVans, onCalendar, 
         <h3 className="mb-2 text-sm font-bold text-gray-900">Yol süreleri</h3>
         <label className="flex min-h-[40px] cursor-pointer items-center gap-2 text-sm font-semibold text-gray-900"><input type="checkbox" checked={!!day.traffic} disabled={busy} onChange={e => onTraffic(e.target.checked)} className="h-4 w-4 accent-primary-600" /> Google trafik tahminini kullan</label>
         <p className="mt-1 text-xs text-gray-600">{trafficText(day.traffic)}</p>
-        <p className="mt-2 text-xs text-gray-600">İki fahrt arasındaki yol doğrudan ölçülür. Uçakla gelen müşteri için alış saatinden sonra 30 dakika pay var. Bir şoförün günü 10 saati geçmesin diye fahrtlar mümkünse araçlara bölünür.</p>
+        <p className="mt-2 text-xs text-gray-600">İki fahrt arasındaki yol doğrudan ölçülür, her fahrta 5 dakika biniş eklenir. Bir şoförün günü 10 saati geçmesin diye fahrtlar mümkünse araçlara bölünür.</p>
+        <p className="mt-2 text-xs text-gray-600">Havalimanında müşterinin verdiği alış saati geçerli. Alış, inişten sonra Schengen uçuşunda 20, diğerlerinde 45 dakikadan erkense aradaki fark eklenir.</p>
       </div>
     </section>
   );

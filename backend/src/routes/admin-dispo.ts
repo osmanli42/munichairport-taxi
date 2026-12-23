@@ -5,6 +5,7 @@ import { berlinDateSql } from '../utils/berlinTime';
 import { answerShift, dispoDay, lockDay, readDay, rereadCalendar, ridesPerDay, saveCalendarConnected, saveCalendarDrivers, saveCarNames, saveCarVans, saveShiftMax, saveTraffic, setLane, unlockDay, writeDrivers, writeShift } from '../services/dispo';
 import { PARTNER } from '../services/dispoPlan';
 import { SHIFT_CHOICES } from '../services/dispoShift';
+import { saveFlightApi } from '../services/flightLanding';
 
 const router = Router();
 router.use(authenticateAdmin);
@@ -64,6 +65,10 @@ router.put('/cars', handle(async (_date, req) => {
 router.put('/traffic', handle(async (_date, req) => {
   if (typeof req.body?.on !== 'boolean') return 'Ayar geçersiz';
   await saveTraffic(req.body.on);
+}));
+router.put('/flights', handle(async (_date, req) => {
+  if (typeof req.body?.on !== 'boolean') return 'Ayar geçersiz';
+  await saveFlightApi(req.body.on);
 }));
 router.put('/calendar-drivers', handle(async (_date, req) => {
   if (typeof req.body?.on !== 'boolean') return 'Ayar geçersiz';

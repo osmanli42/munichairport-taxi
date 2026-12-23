@@ -5,13 +5,14 @@ import { query, run } from '../db';
 import { berlinDateSql } from '../utils/berlinTime';
 import { stopLegs } from '../utils/stopLeg';
 import { syncCalendarRides } from './calendarRides';
-import { calendarRideKey, demandSettings, forgetDay, plannedRides, rideMinutesOn, shift, trafficAt } from './demandPace';
+import { calendarRideKey, demandSettings, directionOf, forgetDay, plannedRides, rideMinutesOn, shift, trafficAt } from './demandPace';
 import { calendarOf, Crew, crewReader, Driver, keyOf, NO_CREW } from './dispoDrivers';
 import { Bound, Day, driveRow, fit, PARTNER, Plan, planDay, transferBounds } from './dispoPlan';
 import { answersOf, askFrom, minuteNow, movesOf, saveAnswer, SHIFT_DEFAULT, undoAnswer, validAnswer, writeAnswer } from './dispoShift';
 import { unwriteDriver, writeDriver, writeNames } from './dispoWrite';
 import { BASE, pairMinutes } from './driveTimes';
 import { Job } from './fleetPlan';
+import { flightApiState } from './flightLanding';
 import { loadCostSettings } from './netEarnings';
 import { asksThisMonth, Count, MONTH_LIMIT, trafficMinutes } from './trafficTimes';
 
@@ -27,7 +28,7 @@ async function detailsOf(date: string, keys: string[]): Promise<Map<string, Deta
   const out = new Map<string, Detail>();
   const ids = [...new Set(keys.filter(k => k.startsWith('b')).map(k => Number(k.slice(1).split(':')[0])))];
   const [rows, calendar] = await Promise.all([
-    ids.length ? query<any>(`SELECT id, name, phone, phone_e164, language, vehicle_type, passengers, luggage_count, child_seat, child_seat_details, flight_number, return_flight_number, pickup_sign,
+    ids.length ? query<any>(`SELECT id, name, phone, phone_e164, language, vehicle_type, passengers, luggage_count, child_seat, child_seat_details, flight_number, flight_info, return_flight_number, pickup_address, pickup_sign,
       zwischenstopp_address, zwischenstopp_leg, notes, payment_method, trip_type, price, return_price FROM bookings WHERE id IN (${ids.map(() => '?').join(',')})`, ids) : [],
     keys.some(k => k.startsWith('c')) ? query<{ uid: string; price: string | null; guest_name: string | null }>(`SELECT uid, price, guest_name FROM calendar_rides WHERE kind = 'ride' AND LEFT(ride_time, 10) = ?`, [date]) : [],
   ]);
@@ -38,7 +39,7 @@ async function detailsOf(date: string, keys: string[]): Promise<Map<string, Deta
       name: r.name, phone: r.phone_e164 || r.phone || null, lang: r.language, vehicle: r.vehicle_type, passengers: r.passengers, luggage: r.luggage_count,
       childSeat: Number(r.child_seat) > 0 ? r.child_seat_details || 'Kindersitz' : null, sign: r.pickup_sign || null, notes: r.notes || null, payment: r.payment_method, total: both ? total : null,
     };
-    out.set(`b${r.id}:out`, { ...d, flight: r.flight_number || null, stop: stop.hin ? r.zwischenstopp_address : null, price: total && total - (back ?? 0) });
+    out.set(`b${r.id}:out`, { ...d, flight: both && r.flight_info?.includes('→ MUC') && !directionOf(r.pickup_address, null).fromAir ? null : r.flight_number || null, stop: stop.hin ? r.zwischenstopp_address : null, price: total && total - (back ?? 0) });
     out.set(`b${r.id}:back`, { ...d, flight: r.return_flight_number || null, stop: stop.rueck ? r.zwischenstopp_address : null, price: back });
   }
   for (const c of calendar) out.set(calendarRideKey(c.uid, date), { ...NOBODY, name: c.guest_name, price: Number(c.price) || null });
@@ -170,10 +171,12 @@ function show({ rides, who, day: booked, locked }: Input, { lanes, by }: Plan) {
     const free = Math.max(s?.free ?? j.arrive, j.arrive + late), usual = !d || usualLane(d, lanes[i]);
     return {
       key: r.info.key, ref: r.info.ref, from: r.info.from, to: r.info.to, km: r.km, real: r.real, ...who[i],
+      flight: who[i].flight ?? r.flight, landing: r.landing && { at: r.landing.at, schengen: r.landing.schengen, label: r.landing.label, odd: !!r.landing.odd },
       driver: d?.name ?? null, out: !!d?.out, unknown: r.unknown, shared: r.shared, // Name im Kalender; clash = von Hand anders geplant, away = sein Wagen ist belegt
       clash: !usual && locked.has(i), away: !usual && !locked.has(i),
       lane: lanes[i], fixed: locked.has(i), wrongCar: lanes[i] >= 0 && day.van[i] && !day.vanCar[lanes[i]],
       pickup: j.pickup, arrive: free, by: by[i], fromAir: j.fromAir, toAir: j.toAir,
+      exit: Math.round(j.latest - j.pickup), drive: Math.round(j.ride), // davon Warten am Ausgang und reine Fahrzeit; der Rest ist Ein- und Aussteigen
       start: before >= 0 ? stops.get(before)!.free : j.pickup - j.approach,
       end: next >= 0 && stops.get(next)!.direct ? free : free + j.back,
       empty: Math.round(before >= 0 ? day.go[before][i] : j.approach), // Leerfahrt bis zum Abholort
@@ -185,7 +188,7 @@ function show({ rides, who, day: booked, locked }: Input, { lanes, by }: Plan) {
 }
 
 export async function dispoDay(date: string) {
-  const [input, connected] = await Promise.all([readDay(date), calendarConnected()]);
+  const [input, connected] = await Promise.all([readDay(date), calendarConnected()]), flights = await flightApiState();
   const { rides, day, fixed, count, shiftMax, names, byCalendar, reader, open, wrote } = input;
   const plan = planDay(day, fixed), writable = await writeNames(reader, day.vanCar.length);
   // Vorschlag für den Kalender: wer zu der Zeit frei ist, dann wer den Wagen zur nächstgelegenen Zeit fährt, dann wer nur zu ihm gehört
@@ -210,7 +213,7 @@ export async function dispoDay(date: string) {
   const alone = (i: number) => planDay(day, fixed, moves.map((m, k) => (k === i ? m.filter(x => !x.by || x.by === better!.by[i]) : []))).by[i] !== 0;
   return {
     date, cars: Array.from({ length: day.vanCar.length }, (_, i) => String(names[i] || `Araç ${i + 1}`)), vans: day.vanCar, now: date === berlinDateSql(0) ? minuteNow() : null,
-    traffic: count && { ...count, asks: await asksThisMonth(), limit: MONTH_LIMIT }, shiftMax, byCalendar, connected, names: writable,
+    traffic: count && { ...count, asks: await asksThisMonth(), limit: MONTH_LIMIT }, flights, shiftMax, byCalendar, connected, names: writable,
     rides: show(input, plan).map((r, i) => ({ ...r, answer: rides[i].answer, inCalendar: r.fromAir ? null : rides[i].inCalendar, entry: rides[i].entries.length > 0, write: write[i], wrote: wrote[i] })),
     offer: better?.by.some(b => b) ? show(input, better).map((r, i) => ({ ...r, alone: r.by !== 0 && alone(i) })) : null,
   };

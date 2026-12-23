@@ -2,13 +2,13 @@
 
 // Dispo-Tab: alles zu einer Fahrt und wer sie fährt. Rechts neben der Zeitachse, auf dem Handy von unten.
 import { useEffect, useRef } from 'react';
-import { AlertTriangle, Baby, CalendarCheck2, ChevronLeft, ChevronRight, CreditCard, ExternalLink, Luggage, MapPin, Phone, Plane, Signpost, StickyNote, UserRound, X } from 'lucide-react';
+import { AlertTriangle, Baby, CalendarCheck2, CheckCircle, ChevronLeft, ChevronRight, CreditCard, ExternalLink, Luggage, MapPin, Phone, Plane, Signpost, StickyNote, UserRound, X } from 'lucide-react';
 import type { DispoDay, DispoRide } from '@/lib/api';
 import { telLink } from '@/lib/tracking';
 import { cn } from '@/lib/utils';
 import { acceptText, Answer, AskTime } from './AskCustomers';
 import { driverText } from './messages';
-import { bookedAt, clock, dur, euro, fitOf, gapOf, isSecondCar, OPEN, PARTNER, stillBooked, TONE, VEHICLE } from './plan';
+import { bookedAt, clock, dur, euro, fitOf, gapOf, isSecondCar, OPEN, PARTNER, stillBooked, timeParts, TONE, VEHICLE } from './plan';
 import { BTN, CopyButton, Num, Pill, WhatsAppLink } from './parts';
 import { RideDriver, WriteDriver } from './WriteDrivers';
 
@@ -68,7 +68,12 @@ export default function RideDrawer({ ride: r, number, day, busy, canAsk, onClose
                 <span className="text-gray-900"><span className="mr-1 text-gray-500">{i === 0 ? 'Alış' : i === 1 ? 'Ara durak' : 'Varış'}</span>{address || 'adres yok'}</span></p>
             ))}
             {r.flight && <p className="flex items-center gap-2.5"><Plane size={16} className="flex-shrink-0 text-gray-400" aria-hidden /><a href={`https://www.google.com/search?q=${encodeURIComponent(`flight ${r.flight}`)}`} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary-600 underline underline-offset-2">{r.flight}</a></p>}
-            <p className="pl-[26px] text-xs text-gray-500">{[r.km && `${Math.round(r.km)} km`, `müşteriyle ${dur(r.arrive - r.pickup)}`, r.empty > 0 && `öncesinde ${dur(r.empty)} boş yol`, !r.real && 'süre tahmini'].filter(Boolean).join(' · ')}</p>
+            {r.fromAir && r.flight && (r.landing
+              ? <div className={cn('ml-[26px] flex items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs', r.landing.odd ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-green-200 bg-green-50 text-green-800')}>
+                {r.landing.odd ? <AlertTriangle size={13} className="mt-0.5 flex-shrink-0" aria-hidden /> : <CheckCircle size={13} className="mt-0.5 flex-shrink-0" aria-hidden />}
+                <span>{r.landing.odd ? 'Uçuş bu saate uymuyor, müşteriye sor' : 'Uçuş onaylandı'}: {[r.landing.label && `${r.landing.label} → MUC`, `iniş ${clock(r.landing.at)}`, !r.landing.schengen && 'pasaport kontrolü var'].filter(Boolean).join(' · ')}</span></div>
+              : <p className="pl-[26px] text-xs text-gray-600">Bu uçuşun iniş saati bilinmiyor, alış saati geçerli.</p>)}
+            <p className="pl-[26px] text-xs text-gray-500">{[r.km && `${Math.round(r.km)} km`, timeParts(r), r.empty > 0 && `öncesinde ${dur(r.empty)} boş yol`, !r.real && 'süre tahmini'].filter(Boolean).join(' · ')}</p>
             {gap && <p className="pl-[26px]"><Pill tone={gap.tone}>{gap.text}{r.direct ? ', doğrudan geçer' : ''}</Pill></p>}
             {r.inCalendar != null && !r.answer?.local && <p className="flex gap-2 rounded-lg bg-red-50 px-3 py-2 text-red-800"><AlertTriangle size={16} className="mt-0.5 flex-shrink-0" aria-hidden />Takvimde {clock(r.inCalendar)}, siparişte {clock(bookedAt(r))} yazıyor. Hangisi doğruysa diğerini düzelt.</p>}
             {r.answer?.local && <div className="space-y-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-900"><p>Müşteri {clock(r.answer.to)} için kabul etti, ama bu sadece Dispo’da. {stillBooked(r)}</p><button type="button" disabled={busy} onClick={() => onWrite(r)} className={BTN.main}><CalendarCheck2 size={15} aria-hidden /> Takvime yaz</button></div>}

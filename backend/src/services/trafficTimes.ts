@@ -31,7 +31,7 @@ async function ask([from, to]: Pair, departs: number): Promise<number | null | u
     const url = new URL('https://maps.googleapis.com/maps/api/distancematrix/json');
     url.search = new URLSearchParams({
       origins: distanceAddress(from), destinations: distanceAddress(to), mode: 'driving', region: 'de',
-      traffic_model: 'pessimistic', // Googles normale Prognose liegt meist unter „ohne Verkehr + 15 %“; geplant wird für schlechten Verkehr
+      traffic_model: 'best_guess', // „pessimistic“ liegt im Mittel 20 % darüber, im Berufsverkehr bis 56 %; damit galten Anschlüsse als unmöglich, die die Fahrer schaffen
       departure_time: String(Math.max(departs, Math.floor(Date.now() / 1000) + 60)), key,
     }).toString();
     const data = await (await fetch(url, { signal: AbortSignal.timeout(6000) })).json() as { status: string; rows?: { elements: { status: string; duration_in_traffic?: { value: number } }[] }[] };
@@ -56,7 +56,7 @@ export async function trafficMinutes(date: string, legs: Leg[], count: Count): P
   const all = [...want.values()];
   const rows = await query<{ pair_key: string; departs: number; minutes: number | null; fresh: number }>(
     `SELECT pair_key, departs, minutes, asked_at > NOW() - INTERVAL ${FRESH_DAYS} DAY AS fresh FROM traffic_cache
-      WHERE departs BETWEEN ? AND ? AND pair_key IN (${all.map(() => '?').join(',')})`,
+      WHERE usual = 1 AND departs BETWEEN ? AND ? AND pair_key IN (${all.map(() => '?').join(',')})`,
     [Math.min(...all.map(w => w.departs)), Math.max(...all.map(w => w.departs)), ...all.map(w => w.hash)]);
   const known = new Map(rows.map(r => [`${r.pair_key}@${r.departs}`, r]));
   const minutes = new Map([...known].map(([id, r]) => [id, r.minutes]));
@@ -68,8 +68,8 @@ export async function trafficMinutes(date: string, legs: Leg[], count: Count): P
       const m = await ask(w.pair, w.departs);
       if (m === undefined) { pausedUntil = Date.now() + PAUSE_MS; return; }
       minutes.set(id, m);
-      await run(`INSERT INTO traffic_cache (pair_key, departs, minutes) VALUES (?, ?, ?)
-        ON DUPLICATE KEY UPDATE minutes = VALUES(minutes), asks = asks + 1, asked_at = NOW()`, [w.hash, w.departs, m]);
+      await run(`INSERT INTO traffic_cache (pair_key, departs, minutes, usual) VALUES (?, ?, ?, 1)
+        ON DUPLICATE KEY UPDATE minutes = VALUES(minutes), usual = 1, asks = asks + 1, asked_at = NOW()`, [w.hash, w.departs, m]);
     }));
   }
   return ids.map(id => {

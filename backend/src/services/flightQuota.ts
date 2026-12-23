@@ -17,7 +17,7 @@ export interface FlightQuotaState {
   remaining: number;
   resetAt: string;  // ISO
   at: string;       // ISO, last response
-  calls: Record<FlightApiUser, number>; // since the last reset
+  calls: Record<FlightApiUser, number> & { dispo?: number }; // since the last reset; dispo = part of live
 }
 
 let state: FlightQuotaState | null = null;
@@ -46,7 +46,7 @@ export async function flightApiAllowed(user: FlightApiUser): Promise<boolean> {
   return user === 'customer' || q.remaining > FLIGHT_QUOTA_CUSTOMER_RESERVE;
 }
 
-export async function recordFlightApiResponse(res: Response, user: FlightApiUser): Promise<void> {
+export async function recordFlightApiResponse(res: Response, user: FlightApiUser, dispo = false): Promise<void> {
   const num = (h: string) => {
     const v = res.headers.get(h);
     return v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v);
@@ -57,8 +57,9 @@ export async function recordFlightApiResponse(res: Response, user: FlightApiUser
   if (limit == null || remaining == null || resetIn == null) return;
   const prev = await flightQuota();
   const resetAt = new Date(Date.now() + resetIn * 1000).toISOString();
-  const calls = { customer: prev?.calls?.customer || 0, live: prev?.calls?.live || 0 };
+  const calls = { customer: prev?.calls?.customer || 0, live: prev?.calls?.live || 0, dispo: prev?.calls?.dispo || 0 };
   calls[user]++;
+  if (dispo) calls.dispo++;
   state = { limit, remaining, resetAt, at: new Date().toISOString(), calls };
   query(
     'INSERT INTO settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',

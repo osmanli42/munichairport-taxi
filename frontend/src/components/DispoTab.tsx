@@ -178,7 +178,7 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
 
       {err && !day && <p role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{err}<button type="button" onClick={() => void load(() => dispoApi.day(date))} className={BTN.plain}>Tekrar dene</button></p>}
       {settings && day && <DispoSettings day={day} busy={busy} onNames={names => void load(() => dispoApi.rename(date, names))} onVans={vans => void load(() => dispoApi.carTypes(date, vans))} onCalendar={on => void load(() => dispoApi.calendarDrivers(date, on))} onConnect={on => void connect(on)}
-        onShiftMax={m => void load(() => dispoApi.shiftMax(date, m))} onTraffic={on => void load(() => dispoApi.traffic(date, on))} />}
+        onShiftMax={m => void load(() => dispoApi.shiftMax(date, m))} onTraffic={on => void load(() => dispoApi.traffic(date, on))} onFlights={on => void load(() => dispoApi.flights(date, on))} />}
       {!day && (!err || busy) && <div aria-busy className="space-y-4"><p className="text-sm text-gray-600">Plan hesaplanıyor…</p><div className="h-24 animate-pulse rounded-xl bg-gray-200 motion-reduce:animate-none" /><div className="h-72 animate-pulse rounded-xl bg-gray-200 motion-reduce:animate-none" /></div>}
       {day && !rides.length && <p className="rounded-xl border border-gray-200 bg-white px-4 py-10 text-center text-sm text-gray-600">Bu gün için fahrt yok.</p>}
       {day && rides.length > 0 && <>

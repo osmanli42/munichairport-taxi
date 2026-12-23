@@ -4,7 +4,6 @@ import { minutesToHHMM } from '@/components/discount/format';
 
 export const OPEN = -1, PARTNER = -2;
 export const TIGHT = 10; // weniger Minuten Luft = eng
-const FLIGHT_EXIT = 30; // Minuten vom gebuchten Termin am Flughafen, bis der Gast draußen ist (wie im Backend)
 export const VEHICLE: Record<string, string> = { kombi: 'Kombi', van: 'Van', grossraumtaxi: 'Großraum' };
 
 export const clock = (m: number) => minutesToHHMM(((Math.round(m) % 1440) + 1440) % 1440);
@@ -28,6 +27,11 @@ export const bookedAt = (r: DispoRide) => (r.answer?.local ? r.answer.from : r.p
 /** Zusage nur im Dispo-Tab: was in Buchung und Kalender noch steht. */
 export const stillBooked = (r: DispoRide) => (r.inCalendar != null ? `Siparişte ${clock(bookedAt(r))}, takvimde ${clock(r.inCalendar)} yazıyor.` : `Siparişte ve takvimde hâlâ ${clock(bookedAt(r))} yazıyor.`);
 export const route = (r: DispoRide) => `${place(r, 'from')} → ${place(r, 'to')}`;
+/** Woraus die Zeit bis zur Ankunft besteht: „yol 1 sa 20 dk + 5 dk biniş“. */
+export function timeParts(r: DispoRide): string {
+  const board = Math.round(r.arrive - r.late - r.pickup) - r.exit - r.drive;
+  return [`yol ${dur(r.drive)}`, r.exit > 0 && `${r.exit} dk uçuş beklemesi`, board > 0 && `${board} dk biniş`, r.late > 0 && `${r.late} dk gecikme`].filter(Boolean).join(' + ');
+}
 /** Fahrzeug und Personen in einem Wort: „Van · 4 kişi“. */
 export const seats = (r: DispoRide) => [r.vehicle && (VEHICLE[r.vehicle] || r.vehicle), r.passengers && `${r.passengers} kişi`].filter(Boolean).join(' · ');
 
@@ -59,7 +63,7 @@ export function leastWait(r: DispoRide): number | null {
 
 /** Engste Stelle des Tages: so viele Gäste brauchen gleichzeitig einen Wagen (Partner zählt nicht). Fluggäste erst, wenn sie herauskommen. */
 export function rush(rides: DispoRide[]): { at: number; count: number } {
-  const busy = rides.filter(r => r.lane !== PARTNER).map(r => ({ from: r.pickup + (r.fromAir ? FLIGHT_EXIT : 0), to: r.arrive - r.late }));
+  const busy = rides.filter(r => r.lane !== PARTNER).map(r => ({ from: r.pickup + r.exit, to: r.arrive - r.late }));
   return busy.map(r => ({ at: r.from, count: busy.filter(x => x.from <= r.from && x.to > r.from).length })).reduce((a, b) => (b.count > a.count ? b : a), { at: 0, count: 0 });
 }
 

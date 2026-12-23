@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { flightApiAllowed, recordFlightApiResponse } from '../services/flightQuota';
+import { rememberFlight } from '../services/flightStatus';
 
 const router = Router();
 
@@ -131,6 +132,7 @@ router.get('/validate', async (req: Request, res: Response): Promise<void> => {
     if (response.status === 204 || response.status === 404) {
       const result: FlightValidationResult = { available: true, found: false };
       setCache(cacheKey, result);
+      void rememberFlight(flight, date, null);
       res.json(result);
       return;
     }
@@ -143,6 +145,7 @@ router.get('/validate', async (req: Request, res: Response): Promise<void> => {
     const data = await response.json();
     const result = parseAeroDataBoxResponse(data);
     setCache(cacheKey, result);
+    void rememberFlight(flight, date, data);
     res.json(result);
   } catch (error) {
     console.error('Flight validation error:', error);
