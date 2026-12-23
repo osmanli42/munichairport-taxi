@@ -16,7 +16,7 @@ import CustomersView from './CustomersView';
 import FilterBar from './FilterBar';
 import MonthView from './MonthView';
 import OverviewHead from './Overview';
-import { apiParams, completeEffects, dayFilter, download, Filters, fromSaved, group, LegKind, legOf, Overview, Row, SavedView, StepKey, tidy, toCsv, toSaved } from './model';
+import { apiParams, autoSendAt, type AutoVia, completeEffects, dayFilter, download, Filters, fromSaved, group, LegKind, legOf, Overview, Row, SavedView, StepKey, tidy, toCsv, toSaved } from './model';
 import { FOCUS, Toasts, useToasts } from './parts';
 
 export type Props = {
@@ -24,13 +24,13 @@ export type Props = {
   shell: { search: string }; onShellSearchTaken: () => void;
   /** Ändert sich, wenn außerhalb etwas an Buchungen geändert wurde. */
   changed: unknown; tick: number;
-  autoInvoice: (b: Booking) => boolean; onCharge: (id: number) => Promise<void>;
+  autoInvoice: (b: Booking) => AutoVia; onInvoice: (b: Booking, mode: 'rechnung' | 'proforma') => void; onCharge: (id: number) => Promise<void>;
   onFull: (b: Booking) => void; onEdit: (b: Booking) => void; onCancel: (b: Booking) => void; onDelete: (id: number) => void;
   onNew: () => void; onCopy: (b: Booking, swap: boolean) => void; onClassic: () => void;
 };
 type View = 'list' | 'month' | 'customers';
 const PAGE = 50, SESSION = 'bookings_board', SAVED = 'bookings_saved_views', DENSE = 'bookings_dense', SEEN = 'bookings_seen';
-const MODAL = '.fixed.inset-0.z-50, .fixed.inset-0.z-\\[60\\], .fixed.inset-0.z-\\[70\\], .fixed.inset-0.z-\\[80\\]';
+const MODAL = '.fixed.inset-0.z-50, .fixed.inset-0.z-\\[60\\], .fixed.inset-0.z-\\[70\\], .fixed.inset-0.z-\\[80\\], .fixed.inset-0.z-\\[100\\]';
 const read = <T,>(s: () => Storage, key: string, or: T): T => { try { return JSON.parse(s().getItem(key) || '') ?? or; } catch { return or; } };
 const write = (s: () => Storage, key: string, v: unknown) => { try { s().setItem(key, JSON.stringify(v)); } catch { /* privates Fenster */ } };
 const session = () => sessionStorage, local = () => localStorage;
@@ -124,7 +124,7 @@ export default function BookingsBoard(props: Props) {
   const calShown = useMemo(() => { const w = (filters.q || '').toLowerCase().split(/\s+/).filter(Boolean); return cals.filter(l => { const hay = [l.summary, l.location, l.guest, l.from, l.to].join(' ').toLowerCase(); return w.every(x => hay.includes(x)); }); }, [cals, filters.q]);
 
   const idKey = rows.map(b => b.id).join(',');
-  useEffect(() => { if (!idKey) return; let live = true; adminApi.getBoardDrivers(idKey.split(',').map(Number)).then(d => { if (live) setDrivers(o => ({ ...o, ...d })); }, () => undefined); return () => { live = false; }; }, [idKey, localTick]);
+  useEffect(() => { if (!idKey) return; let live = true; const ids = idKey.split(',').map(Number); adminApi.getBoardDrivers(ids).then(d => { if (live) setDrivers(o => ({ ...o, ...Object.fromEntries(ids.map(id => [id, d[id] || []])) })); }, () => undefined); return () => { live = false; }; }, [idKey, localTick]);
 
   // ---- Auswahl und Bewegung ----------------------------------------------------------
 
@@ -214,6 +214,11 @@ export default function BookingsBoard(props: Props) {
       } catch (e) { say('bad', why(e, 'Der Stand der Abbuchung ist unklar. Bitte in den Details nachsehen.')); }
       finally { setBusyId(null); void refresh(); }
     },
+    stripeDate: (b, day) => work(b, async () => { const v = day ? `${day}T12:00:00` : null; await adminApi.setStripeDate(b.id, v); return { stripe_payment_date: v }; }, day ? `${b.name}: Stripe-Zahlungsdatum gespeichert` : `${b.name}: Stripe-Zahlungsdatum entfernt`),
+    changed: () => void refresh(),
+    invoice: props.onInvoice,
+    autoInvoice: (b, on, address) => work(b, async () => { const x = (await adminApi.setRechnungVormerken(b.id, on, address)).booking as Row; return { rechnung_required: x.rechnung_required, rechnung_adresse: x.rechnung_adresse, rechnung_attempts: x.rechnung_attempts, rechnung_error: x.rechnung_error }; },
+      `${b.name}: ${!on ? 'Vormerkung für die Rechnung aufgehoben' : (autoSendAt(b) || '9') <= now ? 'Rechnung geht gleich raus' : 'Rechnung geht nach der Fahrt raus'}`),
     edit: props.onEdit, full: props.onFull, cancel: props.onCancel, remove: b => props.onDelete(b.id), copy: props.onCopy,
     customer: b => { setOpen(null); window.scrollTo({ top: 0 }); change({ same_as: String(b.id), same_as_label: b.name }); }, open: id => void showId(id, 'hin'),
   };

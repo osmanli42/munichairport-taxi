@@ -6,6 +6,7 @@
 // Backend: routes/promotions.ts (/admin/personal…), şablon: services/bookingEmailTemplates.ts → customerGutscheinEmail.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Gift, Plus, Copy, Check, Send, Ban, X, Loader2 } from 'lucide-react';
 import { personalGutscheinApi, PersonalGutschein, PersonalGutscheinInput, GutscheinReason } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -252,7 +253,7 @@ export function GutscheinButton({ prefill }: { prefill: GutscheinPrefill }) {
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 px-2.5 py-1.5 rounded-lg">
         <Gift size={14} /> Gutschein
       </button>
-      {open && (
+      {open && createPortal(
         <div className="fixed inset-0 z-[100] bg-black/40 flex items-start justify-center overflow-y-auto p-4" onClick={() => setOpen(false)}>
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-5xl my-6 p-5" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
@@ -261,7 +262,8 @@ export function GutscheinButton({ prefill }: { prefill: GutscheinPrefill }) {
             </div>
             <PersonalGutscheinForm prefill={prefill} onDone={() => {}} onCancel={() => setOpen(false)} />
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

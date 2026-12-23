@@ -4,6 +4,7 @@
 // A correction is not a resend: that stays with "Rechnung senden", which cancels and re-issues.
 
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Send, X } from 'lucide-react';
 import { adminApi } from '@/lib/api';
 
@@ -38,7 +39,7 @@ export default function RechnungResendButton({ booking, rechnungNumber, onResult
         <Send size={15} /> Rechnung erneut senden ({rechnungNumber})
       </button>
 
-      {open && (
+      {open && createPortal(
         <div className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4" onClick={() => { if (!busy) setOpen(false); }}>
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between px-5 py-4 border-b">
@@ -79,7 +80,8 @@ export default function RechnungResendButton({ booking, rechnungNumber, onResult
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

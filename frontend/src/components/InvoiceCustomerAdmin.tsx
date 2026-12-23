@@ -161,9 +161,9 @@ export function InvoiceCustomerBookingCard({ bookingId, isCompany }: { bookingId
           </button>
         </div>
       ) : (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Landmark size={16} className="text-gray-500 shrink-0" />
-          <div className="flex-1 min-w-0 text-xs text-gray-600">
+          <div className="flex-1 min-w-[190px] text-xs text-gray-600">
             {customer
               ? 'Freischaltung für Überweisung ist pausiert.'
               : 'Zuverlässiger Kunde? Bei der nächsten Buchung „Überweisung“ anbieten.'}

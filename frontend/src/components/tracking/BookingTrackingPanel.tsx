@@ -58,7 +58,7 @@ function customerMessage(lang: string, b: BookingLite, link: string): string {
   return `Hallo ${b.name}, hier können Sie Ihren Fahrer am Tag Ihrer Fahrt (${date}, ${time} Uhr) live verfolgen: ${link}`;
 }
 
-export default function BookingTrackingPanel({ booking }: { booking: BookingLite }) {
+export default function BookingTrackingPanel({ booking, onChanged }: { booking: BookingLite; onChanged?: () => void }) {
   const [panel, setPanel] = useState<BookingTrackingPanelData | null>(null);
   const [drivers, setDrivers] = useState<AdminDriver[]>([]);
   const [busy, setBusy] = useState('');
@@ -96,7 +96,7 @@ export default function BookingTrackingPanel({ booking }: { booking: BookingLite
     setError('');
     try {
       const r = await fn();
-      if (r) setPanel(r);
+      if (r) { setPanel(r); onChanged?.(); }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Aktion fehlgeschlagen');
     } finally {

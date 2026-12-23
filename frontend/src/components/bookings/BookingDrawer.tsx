@@ -5,36 +5,30 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeftRight, Baby, Building2, CalendarClock, Check, ChevronLeft, ChevronRight, CopyPlus, FileText, Languages, Luggage, MapPin, Maximize2, Navigation, Pencil, Phone, Plane, RefreshCw, Signpost, StickyNote, Tag as TagIcon, Trash2, UserRound, X, XCircle } from 'lucide-react';
 import FinalConfirmButton from '@/components/booking/FinalConfirmButton';
+import ResendAdminMailButton from '@/components/booking/ResendAdminMailButton';
+import { GutscheinButton } from '@/components/discount/PersonalLinkPanel';
+import BookingTrackingPanel from '@/components/tracking/BookingTrackingPanel';
 import { adminApi } from '@/lib/api';
+import { parsePhone } from '@/lib/phone';
 import { telLink } from '@/lib/tracking';
 import { cn, formatPrice } from '@/lib/utils';
 import { BTN, WhatsAppLink } from '../dispo/parts';
 import { CopyText } from '../dashboard/cockpit/RidePanel';
 import { driverText, guestText, mapsLink, money, place, TEMPLATES, VEHICLE } from '../dashboard/cockpit/model';
 import { dayLabel, fmtDuration, hhmm, plural, wall, wallMinutes } from '../dashboard/shared';
-import { askFlightText, berlin, canCharge, completeEffects, CustomerOf, flightLeg, isTransfer, LegKind, nextStep, payLabel, QUEUE, rideOf, Row, routeOf, Stage, stages, STATUS, STEP, StepKey } from './model';
-import { Badges, FOCUS, StageIcon, StatusTag } from './parts';
+import { askFlightText, askInvoiceText, type AutoVia, berlin, canCharge, completeEffects, CustomerOf, flightLeg, isTransfer, LegKind, nextStep, payLabel, QUEUE, rideOf, Row, routeOf, Stage, stages, STATUS, STEP, StepKey } from './model';
+import InvoiceSection from './InvoiceSection';
+import { Ask, Badges, FOCUS, StageIcon, StatusTag } from './parts';
 
 export type Actions = {
   status: (b: Row, status: 'confirmed' | 'completed') => Promise<void>; tax: (b: Row, rate: 7 | 19) => Promise<void>; transfer: (b: Row, paid: boolean) => Promise<void>;
   flight: (b: Row, no: string, leg: LegKind) => Promise<void>; charge: (b: Row) => Promise<void>; mail: (b: Row) => Promise<void>; sentConfirm: (b: Row, at: string) => void;
-  edit: (b: Row) => void; full: (b: Row) => void; cancel: (b: Row) => void; remove: (b: Row) => void; copy: (b: Row, swap: boolean) => void; customer: (b: Row) => void; open: (id: number) => void;
+  stripeDate: (b: Row, day: string | null) => Promise<void>; changed: () => void;
+  edit: (b: Row) => void; full: (b: Row) => void;
+  invoice: (b: Row, mode: 'rechnung' | 'proforma') => void; autoInvoice: (b: Row, on: boolean, address: string) => Promise<void>; cancel: (b: Row) => void; remove: (b: Row) => void; copy: (b: Row, swap: boolean) => void; customer: (b: Row) => void; open: (id: number) => void;
 };
 type Text = { key: string; value: string };
 const h4 = 'mb-2 text-sm font-bold text-gray-900', section = 'border-t border-gray-100 pt-4';
-
-/** Knopf mit Rückfrage an Ort und Stelle, für alles, was Geld bewegt oder eine Mail auslöst */
-function Ask({ label, question, notes = [], yes, busy, onYes, className = BTN.main }: { label: string; question: string; notes?: string[]; yes: string; busy: boolean; onYes: () => void; className?: string }) {
-  const [ask, setAsk] = useState(false);
-  if (!ask) return <button type="button" disabled={busy} onClick={() => setAsk(true)} className={className}>{busy ? <RefreshCw size={15} className="animate-spin" aria-hidden /> : null}{label}</button>;
-  return (
-    <div role="group" aria-label={question} className="space-y-2">
-      <p className="text-sm font-semibold text-gray-900">{question}</p>
-      {notes.length > 0 && <ul className="space-y-1 text-sm text-amber-900">{notes.map(n => <li key={n} className="flex gap-1.5"><AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden />{n}</li>)}</ul>}
-      <div className="flex flex-wrap gap-2"><button type="button" autoFocus disabled={busy} onClick={() => { setAsk(false); onYes(); }} className={BTN.main}>{yes}</button><button type="button" onClick={() => setAsk(false)} className={BTN.plain}>Abbrechen</button></div>
-    </div>
-  );
-}
 
 function StepCard({ b, step, now, hint, busy, act, onText }: { b: Row; step: StepKey; now: string; hint: string; busy: boolean; act: Actions; onText: (t: Text) => void }) {
   const [flight, setFlight] = useState(''), bad = step === 'mail' || step === 'invoice' || (step === 'charge' && b.charge_status === 'failed'), effects = completeEffects(b, now);
@@ -42,10 +36,10 @@ function StepCard({ b, step, now, hint, busy, act, onText }: { b: Row; step: Ste
     confirm: <button type="button" disabled={busy} onClick={() => act.status(b, 'confirmed')} className={BTN.main}><Check size={15} aria-hidden />Bestätigen</button>,
     confirm_mail: <FinalConfirmButton booking={b} onSent={at => act.sentConfirm(b, at)} />,
     charge: canCharge(b) ? <Ask label={b.charge_status === 'failed' ? 'Erneut abbuchen' : `${formatPrice(b.price)} abbuchen`} question={`${formatPrice(b.price)} jetzt von der Karte${b.card_last4 ? ` ···· ${b.card_last4}` : ''} abbuchen?`} yes="Ja, abbuchen" busy={busy} onYes={() => act.charge(b)} /> : <button type="button" onClick={() => act.full(b)} className={BTN.plain}><Maximize2 size={15} aria-hidden />Kartendaten in den Details</button>,
-    transfer: <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => act.transfer(b, true)} className={BTN.yes}><Check size={15} aria-hidden />{formatPrice(b.price)} ist da</button><button type="button" onClick={() => act.full(b)} className={BTN.plain}><FileText size={15} aria-hidden />Proforma</button></div>,
+    transfer: <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => act.transfer(b, true)} className={BTN.yes}><Check size={15} aria-hidden />{formatPrice(b.price)} ist da</button><button type="button" onClick={() => act.invoice(b, 'proforma')} className={BTN.plain}><FileText size={15} aria-hidden />Proforma</button></div>,
     complete: effects.length ? <Ask label="Abschließen" question="Fahrt abschließen?" notes={effects} yes="Ja, abschließen" busy={busy} onYes={() => act.status(b, 'completed')} /> : <button type="button" disabled={busy} onClick={() => act.status(b, 'completed')} className={BTN.main}><Check size={15} aria-hidden />Abschließen</button>,
     mail: <><p className="mb-2 text-sm text-gray-700">{b.mail_last_error || `An ${b.email}`}</p><Ask label="Erneut senden" question={`Buchungs-E-Mail noch einmal an ${b.email} senden?`} yes="Ja, senden" busy={busy} onYes={() => act.mail(b)} /></>,
-    invoice: <><p className="mb-2 text-sm text-gray-700">{b.rechnung_error || 'Kein Grund gespeichert.'}</p><button type="button" onClick={() => act.full(b)} className={BTN.main}><FileText size={15} aria-hidden />Rechnung öffnen</button></>,
+    invoice: <><p className="mb-2 text-sm text-gray-700">{b.rechnung_error || 'Kein Grund gespeichert.'}</p><button type="button" onClick={() => act.invoice(b, 'rechnung')} className={BTN.main}><FileText size={15} aria-hidden />Rechnung senden</button></>,
     flight: <div className="space-y-2">
       <form onSubmit={e => { e.preventDefault(); if (flight.trim()) void act.flight(b, flight.trim().toUpperCase(), flightLeg(b, now) || 'hin'); }} className="flex gap-2">
         <input value={flight} onChange={e => setFlight(e.target.value)} aria-label="Flugnummer" placeholder="z. B. LH1871" maxLength={10} className="h-10 min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 text-sm uppercase placeholder:normal-case focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500" />
@@ -89,16 +83,16 @@ function Leg({ b, leg, label }: { b: Row; leg: LegKind; label?: string }) {
 }
 
 export default function BookingDrawer({ b, leg, now, queue, drivers, autoInvoice, busy, act, onClose, onNav }: {
-  b: Row; leg: LegKind; now: string; queue?: string; drivers: string[]; autoInvoice: boolean; busy: boolean; act: Actions; onClose: () => void; onNav: ((by: number) => void) | null;
+  b: Row; leg: LegKind; now: string; queue?: string; drivers: string[]; autoInvoice: AutoVia; busy: boolean; act: Actions; onClose: () => void; onNav: ((by: number) => void) | null;
 }) {
   const panel = useRef<HTMLDivElement>(null), msg = useRef<HTMLDivElement>(null);
   const [text, setText] = useState<Text | null>(null), [past, setPast] = useState<CustomerOf | null>(null);
   useEffect(() => { panel.current?.focus({ preventScroll: true }); setText(null); }, [b.id]);
   useEffect(() => { let live = true; setPast(null); adminApi.getBoardCustomer(b.id).then(d => { if (live) setPast(d); }, () => undefined); return () => { live = false; }; }, [b.id]);
-  useEffect(() => { if (text?.key === 'flight') msg.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [text?.key]);
+  useEffect(() => { if (text?.key === 'flight' || text?.key === 'invoice') msg.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [text?.key]);
 
   const time = wall(leg === 'rueck' ? b.return_datetime : b.pickup_datetime), mins = wallMinutes(time) - wallMinutes(now), off = b.status === 'cancelled', round = b.trip_type === 'roundtrip' && !!b.return_datetime;
-  const step = nextStep(b, now, queue), list = stages(b, now, autoInvoice), ride = rideOf(b, leg), forDriver = driverText([ride], ride.date);
+  const step = nextStep(b, now, queue), list = stages(b, now, !!autoInvoice), ride = rideOf(b, leg), forDriver = driverText([ride], ride.date);
   const facts = ([
     [UserRound, [plural(b.passengers, 'Person', 'Personen'), VEHICLE[b.vehicle_type] || b.vehicle_type]],
     [Luggage, [b.luggage_count > 0 && `${b.luggage_count} Gepäck`, b.fahrrad_count ? plural(b.fahrrad_count, 'Fahrrad', 'Fahrräder') : null]],
@@ -108,23 +102,32 @@ export default function BookingDrawer({ b, leg, now, queue, drivers, autoInvoice
     [TagIcon, [b.promo_code && `Code ${b.promo_code}`, Number(b.discount_amount) > 0 && `${money(Number(b.discount_amount))} Rabatt`]],
     [Languages, [b.language && b.language !== 'de' && `Sprache: ${b.language.toUpperCase()}`]],
     [StickyNote, [b.notes]],
+    [FileText, [(b.rechnung_number || off) && b.rechnung_adresse && `Rechnung an:\n${b.rechnung_adresse}`]],
     [CalendarClock, [`gebucht ${dayLabel(berlin(b.created_at).slice(0, 10), { day: '2-digit', month: '2-digit', year: 'numeric' })} um ${hhmm(berlin(b.created_at))}`]],
   ] as const).map(([Icon, parts]) => ({ Icon, text: parts.filter(Boolean).join(' · ') })).filter(f => f.text);
+  const warn = [
+    b.phone && !parsePhone(b.phone_e164 || b.phone).ok && 'Telefonnummer nicht prüfbar, bitte vor der Fahrt bestätigen.',
+    b.phone && b.phone_line_type && b.phone_line_type !== 'mobile' && `Kein Handy (${b.phone_line_type}), WhatsApp kommt eventuell nicht an.`,
+    b.flight_number && b.flight_validated !== '1' && `Flug ${b.flight_number} ist nicht verifiziert.`,
+    b.calendar_auto && !b.email && 'Keine E-Mail-Adresse, Bestätigung und Rechnung gehen so nicht raus.',
+    b.calendar_price_estimated && 'Preis geschätzt, im Kalender stand keiner.',
+  ].filter((x): x is string => !!x);
   const others = past?.bookings.filter(o => o.id !== b.id) || [], c = past?.customer;
 
   const line: Record<Stage['key'], ReactNode> = {
     confirm: b.status === 'new' && step !== 'confirm' ? <button type="button" disabled={busy} onClick={() => act.status(b, 'confirmed')} className={cn(BTN.plain, 'min-h-[36px]')}>Bestätigen</button> : null,
     pay: isTransfer(b) ? (b.ueberweisung_paid_at ? <button type="button" disabled={busy} onClick={() => act.transfer(b, false)} className="text-xs font-semibold text-gray-600 hover:underline">doch nicht</button> : step !== 'transfer' ? <button type="button" disabled={busy} onClick={() => act.transfer(b, true)} className={cn(BTN.plain, 'min-h-[36px]')}>Eingegangen</button> : null)
       : canCharge(b) && step !== 'charge' ? <Ask label="Abbuchen" question={`${formatPrice(b.price)} jetzt abbuchen?`} yes="Ja, abbuchen" busy={busy} onYes={() => act.charge(b)} className={cn(BTN.plain, 'min-h-[36px]')} /> : null,
-    ride: b.status === 'confirmed' && step !== 'complete' ? <Ask label="Abschließen" question="Fahrt abschließen?" notes={completeEffects(b, now)} yes="Ja, abschließen" busy={busy} onYes={() => act.status(b, 'completed')} className={cn(BTN.plain, 'min-h-[36px]')} /> : null,
-    invoice: <button type="button" onClick={() => act.full(b)} className={cn('rounded text-sm font-semibold text-primary-600 hover:underline', FOCUS)}>{list.find(s => s.key === 'invoice')!.state === 'none' ? 'erstellen' : 'öffnen'}</button>,
+    ride: b.status === 'confirmed' && step !== 'complete' ? <Ask label="Abschließen" question="Fahrt abschließen?" notes={completeEffects(b, now)} yes="Ja, abschließen" busy={busy} onYes={() => act.status(b, 'completed')} className={cn(BTN.plain, 'min-h-[36px]')} />
+      : b.status === 'completed' ? <button type="button" disabled={busy} onClick={() => act.status(b, 'confirmed')} className="text-xs font-semibold text-gray-600 hover:underline">wieder öffnen</button> : null,
+    invoice: null,
   };
 
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-black/40 sm:hidden" onClick={onClose} aria-hidden />
+      <div className="fixed inset-0 z-[43] bg-black/40 sm:hidden" onClick={onClose} aria-hidden />
       <div ref={panel} tabIndex={-1} role="dialog" aria-label={`Buchung ${b.booking_number}, ${b.name}`}
-        className="cockpit fixed inset-x-0 bottom-0 z-40 flex max-h-[88vh] animate-slide-up flex-col rounded-t-2xl bg-white shadow-2xl outline-none motion-reduce:animate-none sm:inset-x-auto sm:bottom-0 sm:right-0 sm:top-16 sm:max-h-none sm:w-[420px] sm:animate-none sm:rounded-none sm:border-l sm:border-gray-200">
+        className="cockpit fixed inset-x-0 bottom-0 z-[43] flex max-h-[88vh] animate-slide-up flex-col rounded-t-2xl bg-white shadow-2xl outline-none motion-reduce:animate-none sm:inset-x-auto sm:bottom-0 sm:right-0 sm:top-16 sm:max-h-none sm:w-[420px] sm:animate-none sm:rounded-none sm:border-l sm:border-gray-200">
         <header className="flex items-start gap-2 border-b border-gray-100 px-4 py-3">
           <div className="min-w-0 flex-1 leading-tight">
             <p className="flex flex-wrap items-center gap-2"><span className="text-2xl font-bold tabular-nums text-gray-900">{hhmm(time)}</span><StatusTag status={b.status} />
@@ -153,9 +156,16 @@ export default function BookingDrawer({ b, leg, now, queue, drivers, autoInvoice
             {b.phone && <WhatsAppLink text="" phone={b.phone_e164 || b.phone}>WhatsApp</WhatsAppLink>}
             <button type="button" onClick={() => act.edit(b)} className={BTN.plain}><Pencil size={15} aria-hidden />Bearbeiten</button>
             <button type="button" onClick={() => act.full(b)} className={BTN.plain}><Maximize2 size={15} aria-hidden />Alle Details</button>
+            <span className="col-span-2 flex flex-wrap items-center justify-end gap-2"><ResendAdminMailButton key={`am${b.id}`} bookingId={b.id} /><GutscheinButton key={`gs${b.id}`} prefill={{ name: b.name, email: b.email, lang: b.language }} /></span>
           </div>
+          {warn.length > 0 && !off && <ul className="space-y-1.5 rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">{warn.map(w => <li key={w} className="flex gap-2"><AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden />{w}</li>)}</ul>}
 
           <div className={cn(section, 'space-y-4')}><Leg b={b} leg="hin" label={round ? 'Hinfahrt' : undefined} />{round && <Leg b={b} leg="rueck" label="Rückfahrt" />}</div>
+
+          {!off && <div className={cn(section, 'space-y-3')}>
+            <BookingTrackingPanel key={b.id} booking={b} onChanged={act.changed} />
+            <div className="flex flex-wrap items-center gap-2"><WhatsAppLink text={forDriver}>Fahrtdaten an Fahrer</WhatsAppLink><CopyText text={forDriver} />{drivers.length > 0 && <span className="text-sm text-gray-600">Eingeteilt: <b className="font-semibold text-gray-900">{drivers.join(' & ')}</b></span>}</div>
+          </div>}
 
           {!off && (
             <div className={section}>
@@ -164,9 +174,17 @@ export default function BookingDrawer({ b, leg, now, queue, drivers, autoInvoice
                 {b.confirmed_email_sent_at && <li><FinalConfirmButton key={b.id} booking={b} onSent={at => act.sentConfirm(b, at)} /></li>}
                 {list.filter(s => s.key !== 'confirm' || !b.confirmed_email_sent_at).map(s => <li key={s.key} className="flex flex-wrap items-center gap-2.5 text-sm"><StageIcon stage={s} /><span className="min-w-0 flex-1 basis-[150px] text-gray-900">{s.text}</span>{line[s.key]}</li>)}
                 {step !== 'tax' && <li className="flex items-center gap-2.5 text-sm"><span className={cn('inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold', b.steuersatz ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900')} aria-hidden>%</span><span className="flex-1 text-gray-900">{b.steuersatz ? 'MwSt' : 'MwSt fehlt'}</span><TaxButtons b={b} busy={busy} act={act} /></li>}
+                {b.payment_method === 'card' && <li className="flex items-center gap-2.5 text-sm"><span className={cn('inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg', b.stripe_payment_date ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-500')} aria-hidden><CalendarClock size={15} /></span><label htmlFor={`stripe${b.id}`} className="flex-1 text-gray-900">Stripe-Zahlungsdatum</label>
+                  <input key={`${b.id}${b.stripe_payment_date || ''}`} id={`stripe${b.id}`} type="date" disabled={busy} defaultValue={(b.stripe_payment_date || '').slice(0, 10)} onChange={e => { const v = e.target.value; if (!v || Number(v.slice(0, 4)) >= 2020) void act.stripeDate(b, v || null); }} className="h-9 rounded-lg border border-gray-300 bg-white px-2 text-sm text-gray-900 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500 disabled:opacity-50" /></li>}
               </ol>
+              {b.calendar_auto ? <p className="mt-3 text-xs leading-relaxed text-gray-600">Aus dem Google Kalender übernommen. {b.calendar_locked ? 'Hier geändert, deshalb werden Änderungen im Kalender nicht mehr übernommen.' : 'Änderungen im Kalender werden automatisch übernommen, bis Sie die Fahrt hier ändern.'}</p> : null}
             </div>
           )}
+
+          <div className={section}>
+            <h4 className={h4}>Rechnung</h4>
+            <InvoiceSection b={b} now={now} via={autoInvoice} busy={busy} act={act} onAskAddress={b.phone && !off ? () => setText({ key: 'invoice', value: askInvoiceText(b) }) : null} />
+          </div>
 
           <ul className={cn(section, 'space-y-2 text-sm text-gray-800')}>{facts.map(({ Icon, text: t }) => <li key={t} className="flex gap-2.5"><Icon size={16} className="mt-0.5 shrink-0 text-gray-400" aria-hidden /><span className="min-w-0 whitespace-pre-line break-words">{t}</span></li>)}
             {b.email && <li className="pl-[26px]"><a href={`mailto:${b.email}`} className="break-all text-primary-600 hover:underline">{b.email}</a></li>}</ul>
@@ -176,7 +194,7 @@ export default function BookingDrawer({ b, leg, now, queue, drivers, autoInvoice
               <h4 className={h4}>Nachricht an den Gast</h4>
               <p className="-mt-1 mb-2 text-xs text-gray-600">Auf {ride.lang === 'de' ? 'Deutsch' : 'Englisch'}, änderbar. Gesendet wird erst in WhatsApp.</p>
               <div className="flex flex-wrap gap-1.5">
-                {[...TEMPLATES.map(([key, label]) => [key, label, () => guestText(ride, key)] as const), ...(ride.fromAir ? [['flight', 'Flugnummer?', () => askFlightText(b, leg)] as const] : [])].map(([key, label, make]) => <button key={key} type="button" aria-pressed={text?.key === key} onClick={() => setText(text?.key === key ? null : { key, value: make() })}
+                {[...TEMPLATES.map(([key, label]) => [key, label, () => guestText(ride, key)] as const), ...(ride.fromAir ? [['flight', 'Flugnummer?', () => askFlightText(b, leg)] as const] : []), ...(b.rechnung_number ? [] : [['invoice', 'Rechnungsadresse?', () => askInvoiceText(b)] as const])].map(([key, label, make]) => <button key={key} type="button" aria-pressed={text?.key === key} onClick={() => setText(text?.key === key ? null : { key, value: make() })}
                   className={cn('min-h-[36px] rounded-full border px-3 text-xs font-semibold', FOCUS, text?.key === key ? 'border-primary-600 bg-primary-50 text-primary-700' : 'border-gray-300 text-gray-700 hover:bg-gray-50')}>{label}</button>)}
               </div>
               {text && <div className="mt-2 space-y-2">
@@ -185,12 +203,6 @@ export default function BookingDrawer({ b, leg, now, queue, drivers, autoInvoice
               </div>}
             </div>
           )}
-
-          {!off && <div className={section}>
-            <h4 className={h4}>Fahrer</h4>
-            <p className="-mt-1 mb-2 text-sm text-gray-700">{drivers.length ? <><b className="font-semibold text-gray-900">{drivers.join(' & ')}</b> fährt.</> : 'Noch niemand eingeteilt (Dispo oder Google Kalender).'}</p>
-            <div className="flex flex-wrap gap-2"><WhatsAppLink text={forDriver}>Fahrtdaten senden</WhatsAppLink><CopyText text={forDriver} /></div>
-          </div>}
 
           <div className={section}>
             <h4 className={h4}>Kunde</h4>

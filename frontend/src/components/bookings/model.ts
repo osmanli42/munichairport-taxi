@@ -180,6 +180,14 @@ export function nextStep(b: Row, now: string, queue?: string): StepKey | null {
 }
 
 export type Stage = { key: 'confirm' | 'pay' | 'ride' | 'invoice'; label: string; state: 'done' | 'open' | 'bad' | 'none'; text: string };
+/** Zahlungsart-Automatik (Tab Rechnung), falls sie für diese Fahrt gilt */
+export type AutoVia = 'card' | 'cash' | null;
+/** Wie autoRechnungJob.ts: Abholung + Fahrzeit + 15 Minuten, höchstens drei Versuche */
+export const MAX_INVOICE_TRIES = 3;
+export function autoSendAt(b: Row): string | null {
+  const d = new Date(`${wall(b.pickup_datetime)}:00Z`);
+  return Number.isNaN(d.getTime()) ? null : new Date(d.getTime() + ((Number(b.duration_minutes) || 0) + 15) * 60000).toISOString().slice(0, 16);
+}
 /** Die vier Stationen einer Buchung */
 export function stages(b: Row, now: string, autoInvoice: boolean): Stage[] {
   const over = isOver(b, now), done = b.status === 'completed';
@@ -194,7 +202,7 @@ export function stages(b: Row, now: string, autoInvoice: boolean): Stage[] {
   const ride: Stage = { key: 'ride', label: 'Gefahren', ...(done ? { state: 'done', text: 'Fahrt abgeschlossen' } : { state: over ? 'open' : 'none', text: over ? 'Fahrt vorbei, noch nicht abgeschlossen' : 'Fahrt steht noch an' }) };
   const invoice: Stage = { key: 'invoice', label: 'Rechnung', ...(b.rechnung_number ? { state: 'done', text: `Rechnung ${b.rechnung_number} gesendet` }
     : (b.rechnung_attempts || 0) > 0 || b.rechnung_error ? { state: 'bad', text: 'Rechnung fehlgeschlagen' }
-    : b.rechnung_required || autoInvoice ? { state: 'open', text: 'Rechnung geht nach der Fahrt raus' } : { state: 'none', text: 'Keine Rechnung gewünscht' }) };
+    : (b.rechnung_required || autoInvoice) && !b.calendar_auto ? { state: 'open', text: 'Rechnung geht nach der Fahrt raus' } : { state: 'none', text: 'Keine Rechnung gewünscht' }) };
   return ([confirm, pay, ride, invoice] as Stage[]);
 }
 
@@ -278,6 +286,14 @@ export function askFlightText(b: Row, leg: LegKind = 'hin'): string {
   return (b.language || 'de') === 'de'
     ? `Guten Tag ${b.name},\n\nfür Ihre Abholung am Flughafen München am ${date} um ${hhmm(d)} Uhr fehlt uns noch die Flugnummer. Damit sehen wir, wann Sie landen, und Ihr Fahrer ist auch bei Verspätung rechtzeitig da.\n\nBitte schicken Sie uns die Flugnummer kurz als Antwort.\n\nFreundliche Grüße\nFlughafen München Taxi`
     : `Hello ${b.name},\n\nwe are missing the flight number for your pickup at Munich Airport on ${date} at ${hhmm(d)}. With it we can see when you land, and your driver will be there on time even if the flight is delayed.\n\nPlease reply with your flight number.\n\nKind regards\nFlughafen München Taxi`;
+}
+
+/** Bitte um die Rechnungsadresse, wenn der Gast erst später eine Rechnung möchte */
+export function askInvoiceText(b: Row): string {
+  const date = dayLabel(wall(b.pickup_datetime).slice(0, 10), { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return (b.language || 'de') === 'de'
+    ? `Guten Tag ${b.name},\n\ngerne schicken wir Ihnen eine Rechnung für Ihre Fahrt am ${date}. Bitte antworten Sie kurz mit der Rechnungsadresse:\n\nFirma (falls gewünscht)\nVor- und Nachname\nStraße und Hausnummer\nPLZ und Ort\n\nSie bekommen die Rechnung dann per E-Mail.\n\nFreundliche Grüße\nFlughafen München Taxi`
+    : `Hello ${b.name},\n\nwe are happy to send you an invoice for your ride on ${date}. Please reply with the billing address:\n\nCompany (if needed)\nFull name\nStreet and number\nPostcode, city and country\n\nYou will then receive the invoice by email.\n\nKind regards\nFlughafen München Taxi`;
 }
 
 // ---- CSV --------------------------------------------------------------------------------

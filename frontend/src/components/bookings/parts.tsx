@@ -2,9 +2,10 @@
 
 // Buchungen, neue Ansicht: kleine Bausteine, die Liste, Seitenleiste, Monat und Kunden gemeinsam nutzen.
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Building2, CalendarDays, Car, Check, CircleDollarSign, FileText, Info, MailCheck, PawPrint, Repeat, X } from 'lucide-react';
+import { AlertTriangle, Building2, CalendarDays, Car, Check, CircleDollarSign, FileText, Info, MailCheck, PawPrint, RefreshCw, Repeat, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { TONE, type Tone } from '../dashboard/cockpit/model';
+import { BTN } from '../dispo/parts';
 import { STATUS, type Row, type Stage } from './model';
 
 export const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1';
@@ -51,6 +52,19 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
 }
 
 // ---- Meldungen unten links ---------------------------------------------------------------
+
+/** Knopf mit Rückfrage an Ort und Stelle, für alles, was Geld bewegt oder eine Mail auslöst */
+export function Ask({ label, question, notes = [], yes, busy, onYes, className = BTN.main }: { label: string; question: string; notes?: string[]; yes: string; busy: boolean; onYes: () => void; className?: string }) {
+  const [ask, setAsk] = useState(false);
+  if (!ask) return <button type="button" disabled={busy} onClick={() => setAsk(true)} className={className}>{busy ? <RefreshCw size={15} className="animate-spin" aria-hidden /> : null}{label}</button>;
+  return (
+    <div role="group" aria-label={question} className="space-y-2">
+      <p className="text-sm font-semibold text-gray-900">{question}</p>
+      {notes.length > 0 && <ul className="space-y-1 text-sm text-amber-900">{notes.map(n => <li key={n} className="flex gap-1.5"><AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden />{n}</li>)}</ul>}
+      <div className="flex flex-wrap gap-2"><button type="button" autoFocus disabled={busy} onClick={() => { setAsk(false); onYes(); }} className={BTN.main}>{yes}</button><button type="button" onClick={() => setAsk(false)} className={BTN.plain}>Abbrechen</button></div>
+    </div>
+  );
+}
 
 export type Toast = { id: number; tone: 'good' | 'bad' | 'info'; text: string; action?: { label: string; run: () => void } };
 export function useToasts() {

@@ -511,6 +511,24 @@ export default function AdminPage() {
     }
   };
 
+  // Neues Buchungen-Panel: nur der Dialog „Rechnung/Proforma erstellen“, ohne das Detailfenster dahinter.
+  // Vorbelegung wie bei den Knöpfen im Detailfenster.
+  const [rechnungOnly, setRechnungOnly] = useState(false);
+  const openRechnungDialog = (b: Booking, mode: 'rechnung' | 'proforma') => {
+    setSelectedBooking(b); setRechnungOnly(true); setRechnungMode(mode); setRechnungsnummer('');
+    setRechnungMwst(b.steuersatz === 7 || b.steuersatz === 19 || b.steuersatz === 0 ? b.steuersatz : 19);
+    setRechnungSprache(b.language === 'en' ? 'en' : 'de');
+    setRechnungEmpfaenger((mode === 'proforma' && b.proforma_adresse) || b.rechnung_adresse || b.name + (b.email ? '\n' + b.email : ''));
+    setEditingEmpfaenger(false);
+    setRechnungZahlungsart(mode === 'proforma' || b.payment_method === 'ueberweisung' ? 'ueberweisung' : b.payment_method === 'card' ? 'kreditkarte' : 'bar');
+    setRechnungSuccess(false); setRechnungError(''); setShowRechnungModal(true);
+    (mode === 'proforma' ? adminApi.getNextProformaNummer().then((r) => r.proformanummer) : adminApi.getNextRechnungsnummer().then((r) => r.rechnungsnummer))
+      .then(setRechnungsnummer).catch(() => {});
+  };
+  useEffect(() => {
+    if (rechnungOnly && !showRechnungModal) { setRechnungOnly(false); setSelectedBooking(null); }
+  }, [rechnungOnly, showRechnungModal]);
+
   // Seed the address field whenever a different booking is opened, so the existing
   // detail-modal open handlers stay untouched.
   useEffect(() => {
@@ -1097,7 +1115,7 @@ export default function AdminPage() {
           <BookingsBoard
             shell={filters} onShellSearchTaken={() => setFilters(p => ({ ...p, search: '' }))}
             changed={bookings} tick={dashboardTick}
-            autoInvoice={(b) => !!autoRechnungViaZahlungsart(b, settings)}
+            autoInvoice={(b) => autoRechnungViaZahlungsart(b, settings)} onInvoice={openRechnungDialog}
             onCharge={handleChargeSavedCard}
             onFull={(b) => { setSelectedBooking(b); setShowCardPopup(false); }}
             onEdit={openEditModal} onCancel={setCancelTarget} onDelete={deleteBooking}
@@ -3086,7 +3104,7 @@ export default function AdminPage() {
       )}
 
       {/* Booking Detail Modal */}
-      {selectedBooking && (
+      {selectedBooking && !rechnungOnly && (
         <div
           className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
           onClick={(e) => { if (e.target === e.currentTarget) setSelectedBooking(null); }}

@@ -9,12 +9,12 @@ import { BTN } from '../dispo/parts';
 import { WhatsAppGlyph } from './WhatsAppGlyph';
 import { dayLabel, fmtDuration, hhmm, wall, wallMinutes } from '../dashboard/shared';
 import { money, place, VEHICLE } from '../dashboard/cockpit/model';
-import { berlin, Filters, Group, isCard, isPickupSort, Item, nextStep, payLabel, relDay, Row, routeOf, stages, STEP, StepKey } from './model';
+import { type AutoVia, berlin, Filters, Group, isCard, isPickupSort, Item, nextStep, payLabel, relDay, Row, routeOf, stages, STEP, StepKey } from './model';
 import { Badges, FOCUS, Stages, StatusTag } from './parts';
 
 type Props = {
   groups: Group[]; filters: Filters; now: string; narrow: boolean; dense: boolean; activeId: number | null; openId: number | null; isNew: (b: Row) => boolean; drivers: Record<string, string[]>; busyId: number | null;
-  picked: Set<number>; onPick: (ids: number[], on: boolean) => void; autoInvoice: (b: Row) => boolean;
+  picked: Set<number>; onPick: (ids: number[], on: boolean) => void; autoInvoice: (b: Row) => AutoVia;
   onOpen: (b: Row, leg: 'hin' | 'rueck') => void; onStep: (b: Row, step: StepKey) => void; onCustomer: (b: Row) => void;
 };
 
@@ -59,7 +59,7 @@ function Line({ b, leg, time, p, onCheck }: { b: Row; leg: 'hin' | 'rueck'; time
         {step && <div className="mt-2 max-w-[200px] sm:hidden"><StepButton b={b} step={step} p={p} /></div>}
       </div>
 
-      {!narrow && <span className="hidden shrink-0 xl:block">{!off && <Stages list={stages(b, now, p.autoInvoice(b))} />}</span>}
+      {!narrow && <span className="hidden shrink-0 xl:block">{!off && <Stages list={stages(b, now, !!p.autoInvoice(b))} />}</span>}
 
       <div className={cn('absolute right-3 top-2.5 w-[92px] shrink-0 text-right sm:static', off && 'opacity-60')}>
         <span className={cn('block whitespace-nowrap text-[15px] font-bold tabular-nums text-gray-900', off && 'line-through')} title={b.calendar_price_estimated ? 'Geschätzt, im Kalender stand kein Preis' : undefined}>{b.calendar_price_estimated ? '~' : ''}{formatPrice(b.price)}</span>
