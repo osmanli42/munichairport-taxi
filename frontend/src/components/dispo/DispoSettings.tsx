@@ -12,8 +12,8 @@ function trafficText(t: DispoDay['traffic']): string {
   return `${t.total} yolun ${t.known} tanesi Google’ın kötü trafik tahmini, kalanı ${PLAIN}. ${used}${t.asks >= t.limit ? ' Bu ayın ücretsiz sorguları bitti, ayın 1’inde yeniden başlar.' : ''}`;
 }
 
-export default function DispoSettings({ day, busy, onNames, onVans, onShiftMax, onTraffic }: {
-  day: DispoDay; busy: boolean; onNames: (names: string[]) => void; onVans: (vans: boolean[]) => void; onShiftMax: (minutes: number) => void; onTraffic: (on: boolean) => void;
+export default function DispoSettings({ day, busy, onNames, onVans, onCalendar, onShiftMax, onTraffic }: {
+  day: DispoDay; busy: boolean; onNames: (names: string[]) => void; onVans: (vans: boolean[]) => void; onCalendar: (on: boolean) => void; onShiftMax: (minutes: number) => void; onTraffic: (on: boolean) => void;
 }) {
   const rename = (i: number, name: string) => {
     if (name.trim() !== day.cars[i]) onNames(day.cars.map((c, k) => (k === i ? name.trim() : c === `Araç ${k + 1}` ? '' : c)));
@@ -30,6 +30,8 @@ export default function DispoSettings({ day, busy, onNames, onVans, onShiftMax, 
             </select>
           </li>
         ))}</ul>
+        <label className="mt-3 flex min-h-[40px] cursor-pointer items-center gap-2 text-sm font-semibold text-gray-900"><input type="checkbox" checked={day.byCalendar} disabled={busy} onChange={e => onCalendar(e.target.checked)} className="h-4 w-4 accent-primary-600" /> Takvimdeki şoförü kullan</label>
+        <p className="mt-1 text-xs text-gray-600">Takvimde şoför yazıyorsa fahrt onun aracına konur. Araç adına şoförlerini yaz, araya / koy. İki araçta adı geçen şoför hangisi uygunsa onu alır. Burada adı olmayan ve bizim şoförümüz olmayanlar Partner satırına gider.</p>
       </div>
       <div>
         <h3 id="dispo-shift" className="mb-2 text-sm font-bold text-gray-900">Müşteri saati en çok ne kadar kayabilir?</h3>

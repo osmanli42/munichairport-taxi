@@ -8,7 +8,7 @@ import { telLink } from '@/lib/tracking';
 import { cn } from '@/lib/utils';
 import { Answer, AskTime } from './AskCustomers';
 import { driverText } from './messages';
-import { clock, dur, euro, fitOf, gapOf, OPEN, PARTNER, TONE, VEHICLE } from './plan';
+import { clock, dur, euro, fitOf, gapOf, isSecondCar, OPEN, PARTNER, TONE, VEHICLE } from './plan';
 import { BTN, CopyButton, Num, Pill, WhatsAppLink } from './parts';
 
 const PAY: Record<string, string> = { cash: 'Nakit', card: 'Kart', invoice: 'Fatura', ueberweisung: 'Havale' };
@@ -79,9 +79,14 @@ export default function RideDrawer({ ride: r, number, day, busy, canAsk, onClose
           </div>
 
           <div className="border-t border-gray-100 pt-4">
-            <h4 id="dispo-who" className="mb-2 text-sm font-bold text-gray-900">Kim yapacak?</h4>
+            <h4 id="dispo-who" className="text-sm font-bold text-gray-900">Kim yapacak?</h4>
+            <p className={cn('mb-2 mt-0.5 text-xs', r.clash ? 'font-semibold text-red-700' : r.unknown || r.away ? 'font-semibold text-amber-800' : 'text-gray-600')}>{
+              r.clash ? `Takvimde hâlâ ${r.driver} yazıyor. Burada böyle kalacaksa takvimi de değiştir.`
+              : r.away ? `Takvimde ${r.driver} yazıyor. Kendi aracını alamaz, o saatte dolu. ${day.cars[r.lane]} aracı boş.`
+              : r.driver ? `Takvimde ${r.driver} yazıyor${isSecondCar(r) ? ', bu ikinci araç' : ''}.${r.out ? ' Bizim şoförümüz değil, o yüzden partnerde.' : ''}`
+              : r.unknown ? `Takvimde „${r.unknown}“ yazıyor, bu ismi tanımıyorum.` : day.byCalendar ? 'Takvimde şoför yazmıyor, aracı plan seçti.' : 'Takvimdeki şoförler ayarlarda kapalı.'}</p>
             <div role="radiogroup" aria-labelledby="dispo-who" className="space-y-1.5">
-              {option(null, 'Otomatik', r.lane === OPEN ? 'araç yok' : r.fixed ? 'kilidi aç, plan seçsin' : `plan: ${r.lane === PARTNER ? 'Partner' : day.cars[r.lane]}`)}
+              {option(null, r.driver ? `Takvimdeki gibi: ${r.driver}` : 'Otomatik', r.lane === OPEN ? 'araç yok' : r.fixed ? (r.driver ? 'kilidi aç' : 'kilidi aç, plan seçsin') : `plan: ${r.lane === PARTNER ? 'Partner' : day.cars[r.lane]}`)}
               {day.cars.map((c, i) => { const f = fitOf(r, i); return option(i, c, f.text, f.tone); })}
               {option(PARTNER, 'Partner', 'dışarı ver')}
             </div>

@@ -45,14 +45,16 @@ export default function AskCustomers({ day, numberOf, busy, onAnswer, onPick }: 
   if (!ask.length && !answered.length) return null;
   const outside = (rides: DispoRide[]) => rides.filter(r => r.lane === OPEN).length;
   const now = outside(day.rides), then = day.offer ? outside(day.offer) : now;
-  const together = ask.length > 1 && ask.some(r => !r.alone);
+  const waits = (rides: DispoRide[]) => rides.filter(r => r.late > 0).length, spared = day.offer ? waits(day.rides) - waits(day.offer) : 0;
+  const gains = [then < now && (then ? `${now} yerine ${then} fahrt açıkta kalır` : 'açıkta fahrt kalmaz'), spared > 0 && `${spared} müşteri daha az bekler`].filter(Boolean).join(', ');
+  const pair = ask.filter(r => !r.alone).map(r => numberOf.get(r.key)); // helfen nur zusammen
   return (
     <section aria-labelledby="dispo-ask" className="overflow-hidden rounded-xl border border-gold-400 bg-white">
       <header className="flex flex-wrap items-start gap-x-3 gap-y-1 bg-gold-50 px-4 py-3">
         <Clock3 size={18} className="mt-0.5 flex-shrink-0 text-gold-800" aria-hidden />
         <div className="min-w-0 flex-1">
           <h3 id="dispo-ask" className="font-bold text-gray-900">{ask.length ? `${ask.length} müşteriye saat sor` : 'Müşteri cevapları'}</h3>
-          {ask.length > 0 && <p className="text-sm text-gray-700">{ask.length > 1 ? 'Hepsi kabul ederse' : 'Kabul ederse'} {then < now ? (then ? `${now} yerine ${then} fahrt açıkta kalır.` : 'açıkta fahrt kalmaz.') : 'geç kalma ya da sıkışık geçiş azalır.'}{together && ' Bu saatler sadece birlikte işe yarar: hepsi evet demeden kaydetme.'}</p>}
+          {ask.length > 0 && <p className="text-sm text-gray-700">{ask.length > 1 ? 'Hepsi kabul ederse' : 'Kabul ederse'} {gains || 'sıkışık geçiş azalır'}.{ask.length > 1 && pair.length > 0 && ` ${pair.length === ask.length ? 'Bu saatler' : `${pair.join(' ve ')} numara`} sadece birlikte işe yarar: ${pair.length === 2 ? 'ikisi de' : 'hepsi'} evet demeden kaydetme.`}</p>}
         </div>
       </header>
       <ul className="divide-y divide-gray-100">

@@ -2,7 +2,7 @@
 import { Router, Request, Response } from 'express';
 import { authenticateAdmin } from '../middleware/auth';
 import { berlinDateSql } from '../utils/berlinTime';
-import { answerShift, dispoDay, lockDay, readDay, ridesPerDay, saveCarNames, saveCarVans, saveShiftMax, saveTraffic, setLane, unlockDay } from '../services/dispo';
+import { answerShift, dispoDay, lockDay, readDay, rereadCalendar, ridesPerDay, saveCalendarDrivers, saveCarNames, saveCarVans, saveShiftMax, saveTraffic, setLane, unlockDay } from '../services/dispo';
 import { PARTNER } from '../services/dispoPlan';
 import { SHIFT_CHOICES } from '../services/dispoShift';
 
@@ -27,7 +27,7 @@ function handle(work: (date: string, req: Request) => Promise<string | { note: s
   };
 }
 
-router.get('/', handle(async () => {}));
+router.get('/', handle(async (date, req) => { if (req.query.fresh === '1') await rereadCalendar(date); }));
 router.get('/week', async (req: Request, res: Response): Promise<void> => {
   const from = Date.parse(`${req.query.from}T12:00:00Z`);
   if (Number.isNaN(from)) { res.status(400).json({ error: 'Tarih geçersiz' }); return; }
@@ -43,7 +43,7 @@ router.put('/ride', handle(async (date, req) => {
   const { rides, day } = await readDay(date);
   if (!moves.length || moves.some(m => !rides.some(r => r.info.key === m?.key))) return 'Fahrt bu günde bulunamadı, sayfayı yenile';
   if (moves.some(({ lane }) => lane !== null && lane !== PARTNER && !(Number.isInteger(lane) && Number(lane) >= 0 && Number(lane) < day.vanCar.length))) return 'Araç geçersiz';
-  for (const { key, lane } of moves) await setLane(date, String(key), lane as number | null);
+  for (const { key, lane } of moves) await setLane(date, rides.find(r => r.info.key === key)!, lane as number | null);
 }));
 router.post('/lock', handle(date => lockDay(date)));
 router.post('/unlock', handle(date => unlockDay(date)));
@@ -57,6 +57,10 @@ router.put('/cars', handle(async (_date, req) => {
 router.put('/traffic', handle(async (_date, req) => {
   if (typeof req.body?.on !== 'boolean') return 'Ayar geçersiz';
   await saveTraffic(req.body.on);
+}));
+router.put('/calendar-drivers', handle(async (_date, req) => {
+  if (typeof req.body?.on !== 'boolean') return 'Ayar geçersiz';
+  await saveCalendarDrivers(req.body.on);
 }));
 // Antwort des Gasts auf eine andere Abholzeit; Zusage ändert Buchung und Kalender, to = null nimmt sie zurück
 router.put('/shift', handle(async (date, req) => {

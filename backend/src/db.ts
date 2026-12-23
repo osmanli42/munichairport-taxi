@@ -1042,6 +1042,8 @@ export async function initializeDatabase(): Promise<void> {
         KEY idx_dispo_date (ride_date)
       ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
     `);
+    // Fahrer, der beim Festlegen im Kalender stand; steht dort inzwischen ein anderer, gilt wieder der Kalender
+    try { await conn.execute(`ALTER TABLE dispo_plan ADD COLUMN driver VARCHAR(120) NOT NULL DEFAULT ''`); } catch { /* exists */ }
     // Dispo-Tab: Antwort des Gasts auf eine andere Abholzeit (Minuten ab 00:00); to_min = from_min heißt abgelehnt
     await conn.execute(`
       CREATE TABLE IF NOT EXISTS dispo_shift (

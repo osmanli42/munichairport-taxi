@@ -71,17 +71,21 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
   const isToday = date === berlinDate(0), minute = isToday ? now : null;
 
   /** Fahrten umsetzen: sofort zeigen, der Server plant den Rest neu. */
-  const move = async (moves: DispoMove[], text: string, undoable = true) => {
+  const move = async (moves: DispoMove[], text: string, undoable = true, say = (_: DispoDay) => text) => {
     const old = day!, to = new Map(moves.map(m => [m.key, m.lane]));
     const before = moves.map(m => { const r = base.find(b => b.key === m.key)!; return { key: m.key, lane: r.fixed ? r.lane : null }; });
     const put = (r: DispoRide) => { const lane = to.get(r.key); return lane == null ? r : { ...r, lane, fixed: true }; };
     setDay({ ...old, rides: old.rides.map(put), offer: old.offer && old.offer.map(put) });
     const d = await load(() => dispoApi.move(date, moves));
-    if (d) setToast({ text, undo: undoable ? () => void move(before, 'Geri alındı.', false) : undefined });
+    if (d) setToast({ text: say(d), undo: undoable ? () => void move(before, 'Geri alındı.', false) : undefined });
     else if (d === null) { setDay(cur => (cur && cur.date === old.date ? old : cur)); void load(() => dispoApi.day(date), true); }
   };
   const label = (key: string) => `${numberOf.get(key)} numara`;
-  const toLane = (key: string, lane: number | null) => void move([{ key, lane }], lane === null ? `${label(key)} otomatik planlanıyor.` : lane === PARTNER ? `${label(key)} partnere verildi.` : `${label(key)} ${day!.cars[lane]} için kilitlendi.`);
+  const toLane = (key: string, lane: number | null) => {
+    const by = day!.rides.find(r => r.key === key)?.driver;
+    const said = lane === null ? (by ? `${label(key)} yine takvimdeki gibi: ${by}.` : `${label(key)} otomatik planlanıyor.`) : lane === PARTNER ? `${label(key)} partnere verildi.` : `${label(key)} ${day!.cars[lane]} için kilitlendi.`;
+    void move([{ key, lane }], said, true, d => { const r = d.rides.find(x => x.key === key); return r?.clash ? `${said} Takvimde hâlâ ${r.driver} yazıyor, orada da değiştir.` : said; });
+  };
   const suggest = async () => {
     const before = new Map(base.map(r => [r.key, r.lane])), locks = base.filter(r => r.fixed && r.lane >= 0).map(r => ({ key: r.key, lane: r.lane }));
     const d = await load(() => dispoApi.unlock(date));
@@ -111,7 +115,7 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
 
   const ride = picked ? rides.find(r => r.key === picked) : undefined;
   const step = (by: number) => setPicked(rides[(rides.findIndex(r => r.key === picked) + by + rides.length) % rides.length].key);
-  const canAsk = !!ride && !ride.fromAir && !ride.answer && ride.lane !== PARTNER && (date > berlinDate(0) || (isToday && ride.pickup >= now + NOTICE));
+  const canAsk = !!ride && !ride.shared && !ride.fromAir && !ride.answer && ride.lane !== PARTNER && (date > berlinDate(0) || (isToday && ride.pickup >= now + NOTICE));
 
   const tools = day && (
     <>
@@ -122,7 +126,7 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
           <button key={o.text} type="button" role="radio" aria-checked={o.on} onClick={() => setAsBooked(o.set)} className={cn('min-h-[36px] rounded-md px-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500', o.on ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900')}>{o.text} <span className="font-medium text-gray-500">{o.n} açıkta</span></button>
         ))}</div>
       ) : <h3 className="px-1 font-bold text-gray-900">Günün planı</h3>}
-      <button type="button" disabled={busy} onClick={() => void suggest()} title="Araç kilitlerini açar ve baştan planlar, partnerdekiler partnerde kalır" className={BTN.main}><Wand2 size={15} aria-hidden /> En iyi planı öner</button>
+      <button type="button" disabled={busy} onClick={() => void suggest()} title="Araç kilitlerini açar ve baştan planlar. Partnerdekiler partnerde, takvimde şoförü yazanlar o şoförde kalır" className={BTN.main}><Wand2 size={15} aria-hidden /> En iyi planı öner</button>
       {!offered && <button type="button" disabled={busy} onClick={() => void lock()} className={BTN.plain}><Lock size={15} aria-hidden /> Bu planı kilitle</button>}
     </>
   );
@@ -133,7 +137,7 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
         <div><h2 className="text-xl font-bold text-gray-900">Dispo</h2><p className="text-sm text-gray-600">{dayName(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div>
         <div className="flex items-center gap-2">
           <input type="date" aria-label="Dispo tarihi" value={date} min={berlinDate(-31)} max={berlinDate(365)} onChange={e => e.target.value && goTo(e.target.value)} className="min-h-[40px] rounded-lg border border-gray-200 bg-white px-3 text-sm" />
-          <button type="button" onClick={() => void load(() => dispoApi.day(date))} aria-label="Yenile" title="Yenile" className={BTN.icon}><RefreshCw size={16} className={cn(busy && 'animate-spin motion-reduce:animate-none')} /></button>
+          <button type="button" onClick={() => void load(() => dispoApi.day(date, true))} aria-label="Yenile" title="Yenile, takvimi de yeniden oku" className={BTN.icon}><RefreshCw size={16} className={cn(busy && 'animate-spin motion-reduce:animate-none')} /></button>
           <button type="button" onClick={() => setSettings(s => !s)} aria-expanded={settings} aria-controls="dispo-settings" aria-label="Ayarlar" title="Ayarlar" className={cn(BTN.icon, settings && 'border-primary-600 text-primary-600')}><Settings2 size={16} /></button>
         </div>
       </div>
@@ -151,7 +155,7 @@ export default function DispoTab({ onOpenBooking }: { onOpenBooking: (id: number
       </nav>
 
       {err && !day && <p role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">{err}<button type="button" onClick={() => void load(() => dispoApi.day(date))} className={BTN.plain}>Tekrar dene</button></p>}
-      {settings && day && <DispoSettings day={day} busy={busy} onNames={names => void load(() => dispoApi.rename(date, names))} onVans={vans => void load(() => dispoApi.carTypes(date, vans))}
+      {settings && day && <DispoSettings day={day} busy={busy} onNames={names => void load(() => dispoApi.rename(date, names))} onVans={vans => void load(() => dispoApi.carTypes(date, vans))} onCalendar={on => void load(() => dispoApi.calendarDrivers(date, on))}
         onShiftMax={m => void load(() => dispoApi.shiftMax(date, m))} onTraffic={on => void load(() => dispoApi.traffic(date, on))} />}
       {!day && (!err || busy) && <div aria-busy className="space-y-4"><p className="text-sm text-gray-600">Plan hesaplanıyor…</p><div className="h-24 animate-pulse rounded-xl bg-gray-200 motion-reduce:animate-none" /><div className="h-72 animate-pulse rounded-xl bg-gray-200 motion-reduce:animate-none" /></div>}
       {day && !rides.length && <p className="rounded-xl border border-gray-200 bg-white px-4 py-10 text-center text-sm text-gray-600">Bu gün için fahrt yok.</p>}

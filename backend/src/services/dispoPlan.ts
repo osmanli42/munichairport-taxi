@@ -12,7 +12,13 @@ export interface Day {
   worth: number[];   // Verdienst je Fahrt in € nach Fahreranteil und Diesel
   van: boolean[];    // Fahrt braucht Van/Großraum
   vanCar: boolean[]; // je Wagen: kann Van-Fahrten übernehmen
+  crew: (Bound | null)[]; // Fahrer laut Kalender; null = noch niemand eingeteilt, die Fahrt darf auch offen bleiben
 }
+/**
+ * Fahrer steht im Kalender: price = Aufpreis je Wagen (Infinity = geht nicht), after = seine Fahrt davor (−1 = keine),
+ * lag = so lange wartet der Gast ohnehin, weil der Fahrer selbst zu spät kommt.
+ */
+export interface Bound { driver: string; price: number[]; after: number; lag: number }
 export interface Stop { slack: number | null; late: number; free: number; direct: boolean }
 
 const LATE = 1e6, LATE_MIN = 1e4;
@@ -24,6 +30,9 @@ const TIGHT = 10;         // darunter gilt der Anschluss als eng (gelb im Tab) u
 const WAIT_MIN = 0.1;    // € je Minute Warten vor Ort (z. B. am Flughafen), statt leer nach München zu fahren
 const SHIFT = 10 * 60;    // so lange darf ein Fahrertag dauern (von der ersten Anfahrt bis zurück in München)
 const SHIFT_MIN = 0.03;  // € je Minute darüber; auch 24 Stunden kosten weniger als eine abgegebene Fahrt
+const SWAP = 15;         // € wenn sich zwei Fahrer einen Wagen unterwegs übergeben statt in München
+const SELF_LATE = 5;     // € je Minute, die ein Gast wartet, weil sein Fahrer aus der Fahrt davor nicht früher kommt
+const CHANGE = 100;      // € wenn ein Fahrer unterwegs den Wagen wechselt, ohne Zeit für den Weg über München
 const shiftCost = (span: number) => Math.max(0, span - SHIFT) * SHIFT_MIN;
 const byPickup = (jobs: Job[]) => (a: number, b: number) => jobs[a].pickup - jobs[b].pickup || a - b;
 
@@ -89,9 +98,10 @@ export function planDay(day: Day, fixed: Map<number, number>, moves?: Move[][]):
  * noch unter `worst` bleiben können. null = nichts Besseres als `worst` gefunden.
  */
 function search(day: Day, fixed: Map<number, number>, moves: Move[][] | undefined, worst: number, maxStates: number): Plan | null {
-  const { jobs, go, worth, vanCar } = day;
+  const { jobs, go, worth, vanCar, crew } = day;
   const order = jobs.map((_, i) => i).filter(i => fixed.get(i) !== PARTNER).sort(byPickup(jobs));
-  const alike = ![...fixed.values()].some(l => l >= 0); // ohne feste Fahrten sind Wagen desselben Typs gleich
+  const must = jobs.map((_, i) => fixed.has(i) || !!crew[i]); // wird gefahren, auch wenn es eng wird
+  const alike = ![...fixed.values()].some(l => l >= 0) && !crew.some(Boolean); // sonst sind Wagen desselben Typs gleich
   const laneAt = vanCar.map((_, c) => c);
   if (alike) laneAt.sort((a, b) => Number(vanCar[b]) - Number(vanCar[a]) || a - b);
   const type = laneAt.map(c => vanCar[c]);
@@ -99,7 +109,11 @@ function search(day: Day, fixed: Map<number, number>, moves: Move[][] | undefine
   const first = options.map(o => Math.min(...o.map(m => m.by))), last = options.map(o => Math.max(...o.map(m => m.by)));
   const air = jobs.map(j => (j.fromAir ? BUFFER_FLIGHT : BUFFER));
   const giveAway = worth.map(w => HANDOVER + Math.max(MIN_WORTH, w));
-  const mayDrive = (i: number, c: number) => (fixed.has(i) ? laneAt[c] === fixed.get(i) : type[c] || !day.van[i]);
+  const extra = (i: number, c: number) => (fixed.has(i) ? 0 : crew[i]?.price[laneAt[c]] ?? 0);
+  const mayDrive = (i: number, c: number) => (fixed.has(i) ? laneAt[c] === fixed.get(i) : crew[i] ? extra(i, c) < Infinity : type[c] || !day.van[i]);
+  // Bleibt der Fahrer nach seiner Fahrt davor im selben Wagen? Sonst braucht er Zeit, um in München umzusteigen
+  const change = jobs.map((j, i) => { const a = crew[i]?.after ?? -1; return a >= 0 && j.latest - jobs[a].arrive < jobs[a].back + j.approach ? CHANGE : 0; });
+  const waiting = (i: number, minutes: number) => { const m = minutes - (crew[i]?.lag ?? 0); return m > 0 ? LATE + m * LATE_MIN : 0; };
   // Wer erst ab hier anfängt, bekommt keinen überlangen Tag mehr (feste Fahrten können sich beliebig verspäten)
   const calm = alike ? Math.max(0, ...jobs.map((j, i) => j.arrive + last[i] + j.back)) - SHIFT : 1e5;
   // home[i][p]: ist der Wagen nach Fahrt i bis dahin frei, spielt sie für die Fahrten ab Stelle p keine Rolle mehr
@@ -147,14 +161,17 @@ function search(day: Day, fixed: Map<number, number>, moves: Move[][] | undefine
         if (by > 0 && room >= air[a]) continue;                          // später bringt nichts
         if (by < 0 && j.arrive <= home[i][p + 1] && room >= 0) continue; // früher frei sein auch nicht
         const slack = room + by;
-        if (slack < 0 && !fixed.has(i)) continue;
+        if (slack < 0 && !must[i]) continue;
         const empty = a < 0 ? j.approach * EMPTY_MIN
           : Math.min((jobs[a].back + j.approach) * EMPTY_MIN, go[a][i] * EMPTY_MIN + Math.max(0, slack) * WAIT_MIN);
         const tight = a < 0 ? 0 : tightness(Math.max(0, slack), jobs[a].fromAir);
+        const swap = a >= 0 && crew[a] && crew[i] && crew[a]!.driver !== crew[i]!.driver && slack < jobs[a].back + j.approach - go[a][i] ? SWAP : 0;
+        const b = crew[i], same = !b || a === b.after;
+        const other = b ? (same ? 0 : change[i]) + Math.max(0, Math.min(b.lag, same ? -slack : b.lag - by)) * SELF_LATE : 0;
         const start = s.start === Infinity ? j.pickup + by - j.approach : s.start;
         const free = j.arrive + by + Math.max(0, -slack);
         const over = shiftCost(free + j.back - start);
-        stands.push({ ride: i, by, free, start, over, before: s, cost: s.cost + empty + tight + asking + over - s.over + (slack < 0 ? LATE - slack * LATE_MIN : 0) });
+        stands.push({ ride: i, by, free, start, over, before: s, cost: s.cost + empty + tight + swap + other + asking + over - s.over + waiting(i, -slack) });
       }
     }
     return stands.length ? carOf(i, stands) : null;
@@ -168,9 +185,9 @@ function search(day: Day, fixed: Map<number, number>, moves: Move[][] | undefine
     if (a < 0) return jobs[i].approach * EMPTY_MIN;
     const room = jobs[i].latest - jobs[a].arrive - go[a][i];
     const most = room + last[i] - first[a], wait = alike ? Math.max(0, room + first[i] - last[a]) : 0;
-    if (most < 0 && !fixed.has(i)) return Infinity;
+    if (most < 0 && !must[i]) return Infinity;
     return Math.min((jobs[a].back + jobs[i].approach) * EMPTY_MIN, go[a][i] * EMPTY_MIN + wait * WAIT_MIN)
-      + tightness(Math.max(0, most), jobs[a].fromAir) + (most < 0 ? LATE - most * LATE_MIN : 0);
+      + tightness(Math.max(0, most), jobs[a].fromAir) + waiting(i, -most);
   };
   const link = worst < Infinity ? [-1, ...jobs.keys()].map(a => jobs.map((_, i) => linkAtLeast(a, i))) : [];
   const bounds = new Map<string, number>();
@@ -180,7 +197,7 @@ function search(day: Day, fixed: Map<number, number>, moves: Move[][] | undefine
     if (known !== undefined) return known;
     if (bounds.size > MAX_BOUNDS) return 0;
     const i = order[p];
-    let least = fixed.has(i) ? Infinity : giveAway[i] + atLeast(p + 1, lasts);
+    let least = must[i] ? Infinity : giveAway[i] + atLeast(p + 1, lasts);
     for (let c = 0; c < lasts.length; c++) {
       if (!mayDrive(i, c) || (alike && c > 0 && type[c] === type[c - 1] && lasts[c] === lasts[c - 1])) continue;
       const cost = link[lasts[c] + 1][i];
@@ -210,11 +227,11 @@ function search(day: Day, fixed: Map<number, number>, moves: Move[][] | undefine
       group.states = [...group.states.filter(r => !beats(s, r)), s];
     };
     for (const s of states) {
-      if (!fixed.has(i)) keep(s.cars, s.open + giveAway[i]);
+      if (!must[i]) keep(s.cars, s.open + giveAway[i]);
       s.cars.forEach((car, c) => {
         if (!mayDrive(i, c) || (alike && c > 0 && car === s.cars[c - 1] && type[c] === type[c - 1])) return;
         const next = once(driven, car, () => drive(car, i, p));
-        if (next) keep(s.cars.map((x, k) => (k === c ? next : x)), s.open);
+        if (next) keep(s.cars.map((x, k) => (k === c ? next : x)), s.open + extra(i, c));
       });
     }
     const costs = new Map([...groups.values()].flatMap(g => g.states.map((s): [State, number] => [s, s.cars.reduce((sum, car) => sum + car.least, s.open + g.rest)])));
@@ -230,7 +247,7 @@ function search(day: Day, fixed: Map<number, number>, moves: Move[][] | undefine
   const end = states.reduce((a, b) => (total(b) < total(a) ? b : a));
   const lanes = jobs.map((_, i) => fixed.get(i) ?? OPEN), by = jobs.map(() => 0);
   end.cars.forEach((car, c) => { for (let s: Stand | null = bestOf(car); s && s.ride >= 0; s = s.before) { lanes[s.ride] = laneAt[c]; by[s.ride] = s.by; } });
-  nameByStart(day, lanes, fixed);
+  if (!crew.some(Boolean)) nameByStart(day, lanes, fixed);
   return { lanes, by, cost: total(end), open: lanes.filter(l => l === OPEN).length };
 }
 

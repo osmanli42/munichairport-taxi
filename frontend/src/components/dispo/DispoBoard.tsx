@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Lock, ZoomIn, ZoomOut } from 'lucide-react';
 import type { DispoDay, DispoRide } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { clock, doing, dur, euro, fitOf, gapOf, OPEN, PARTNER, revenue, route, seats, span } from './plan';
+import { clock, doing, driverDays, dur, euro, fitOf, gapOf, isSecondCar, LONG_DAY, OPEN, PARTNER, revenue, route, seats, span } from './plan';
 import { BTN, Num, Pill } from './parts';
 
 const AXIS = 24, CARD = 56, CHIP = 28, PAD = 6, GAP = 6;
@@ -23,6 +23,7 @@ export default function DispoBoard({ day, rides, numberOf, now, picked, hot, onP
   const [drag, setDrag] = useState<{ key: string; dy: number; lane: number | null } | null>(null);
   const [tip, setTip] = useState<{ key: string; at: DOMRect } | null>(null);
   const dragged = useRef(false);
+  const [who, setWho] = useState<string | null>(null); // nur diesen Fahrer hervorheben; '' = Fahrten ohne Fahrer
 
   useLayoutEffect(() => {
     const el = box.current!;
@@ -104,6 +105,10 @@ export default function DispoBoard({ day, rides, numberOf, now, picked, hot, onP
   };
 
   const lifted = drag && rides.find(r => r.key === drag.key);
+  const drivers = driverDays(rides), nobody = rides.filter(r => !r.driver && r.lane !== PARTNER), named = rides.some(r => r.driver);
+  const chosen = who !== null && (who ? drivers.some(d => d.name === who) : named && nobody.length > 0) ? who : null;
+  /** Name nur, wo er etwas sagt: nicht im Wagen, der schon so heißt. */
+  const nameOn = (r: DispoRide) => r.driver && r.driver !== day.cars[r.lane] ? r.driver : null;
   const shown = tip && !drag ? rides.find(r => r.key === tip.key) : null;
 
   const laneHead = (lane: number, row: DispoRide[]) => {
@@ -136,12 +141,13 @@ export default function DispoBoard({ day, rides, numberOf, now, picked, hot, onP
 
   const card = (r: DispoRide) => {
     const p = place.get(r.key)!, own = r.lane >= 0, up = drag?.key === r.key, gap = gapOf(r), warn = own && gap && gap.tone !== 'good';
+    const name = nameOn(r), quiet = chosen !== null && (r.driver ?? '') !== chosen && !(chosen === '' && !r.driver);
     const badge = p.w >= 104; // schmaler: die verschobene Uhrzeit selbst ist gelb
     const time = <b className={cn('tabular-nums', !badge && r.by !== 0 && 'rounded bg-gold-400 px-0.5 text-primary-900')}>{clock(r.pickup)}</b>;
     const seg = own ? [[r.start, r.pickup - r.empty, 'bg-gray-200'], [r.pickup - r.empty, r.pickup, 'bg-primary-200'], [r.pickup, r.arrive, 'bg-primary-500'], [r.arrive, r.end, 'bg-primary-200']] as const : [];
     return (
       <button type="button" key={r.key} id={`ride-${r.key}`} aria-pressed={picked === r.key}
-        aria-label={`${numberOf.get(r.key)} numara, ${clock(r.pickup)}, ${route(r)}, ${own ? day.cars[r.lane] : r.lane === PARTNER ? 'partnerde' : 'araç yok'}${own && gap ? `, ${gap.text}` : ''}`}
+        aria-label={`${numberOf.get(r.key)} numara, ${clock(r.pickup)}, ${route(r)}, ${own ? day.cars[r.lane] : r.lane === PARTNER ? 'partnerde' : 'araç yok'}${r.driver ? `, takvimde ${r.driver}` : named ? ', takvimde şoför yok' : ''}${own && gap ? `, ${gap.text}` : ''}`}
         onPointerDown={e => startDrag(r, e)} onClick={e => { if (e.detail === 0 || !dragged.current) { setTip(null); onPick(r.key); } }}
         onPointerEnter={e => { if (e.pointerType === 'mouse' && !drag) { onHot(r.key); setTip({ key: r.key, at: e.currentTarget.getBoundingClientRect() }); } }} onPointerLeave={() => { onHot(null); setTip(null); }}
         onFocus={e => { if (e.currentTarget.matches(':focus-visible')) setTip({ key: r.key, at: e.currentTarget.getBoundingClientRect() }); }} onBlur={() => setTip(null)}
@@ -149,7 +155,8 @@ export default function DispoBoard({ day, rides, numberOf, now, picked, hot, onP
         className={cn('absolute left-0 top-0 z-10 cursor-grab select-none overflow-hidden rounded-lg border bg-white text-left text-xs text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
           up ? 'z-30 cursor-grabbing shadow-xl ring-2 ring-primary-500' : 'shadow-sm transition-[transform,width,box-shadow] duration-300 ease-out hover:shadow-md motion-reduce:transition-none',
           own ? (gap?.tone === 'bad' ? 'border-red-500' : warn ? 'border-amber-500' : 'border-gray-300') : r.lane === OPEN ? 'border-l-4 border-red-500' : 'border-l-4 border-violet-500',
-          (picked === r.key || hot === r.key) && !up && 'ring-2 ring-primary-500', isToday && r.end < now && 'opacity-60')}>
+          own && named && !r.driver && 'border-dashed', r.clash && 'border-amber-500',
+          (picked === r.key || hot === r.key) && !up && 'ring-2 ring-primary-500', quiet ? 'opacity-25' : isToday && r.end < now && 'opacity-60')}>
         <span className={cn('flex px-1', own ? 'h-[46px] flex-col justify-center' : 'h-full items-center gap-1')}>
           <span className="flex items-center gap-1 whitespace-nowrap">
             <Num n={numberOf.get(r.key)} lane={r.lane} />
@@ -158,7 +165,7 @@ export default function DispoBoard({ day, rides, numberOf, now, picked, hot, onP
             {warn && <AlertTriangle size={13} className={cn('flex-shrink-0', gap.tone === 'bad' ? 'text-red-600' : 'text-amber-600')} aria-hidden />}
             {r.fixed && own && p.w >= 84 && <Lock size={11} className="flex-shrink-0 text-gray-500" aria-hidden />}
           </span>
-          {own && p.w < WIDE ? p.w >= 42 && <span className="leading-4">{time}</span> : <span className={cn('min-w-0 truncate text-gray-600', own && 'leading-4')}>{route(r)}{!own && !narrow && ` · ${seats(r)}`}</span>}
+          {own && p.w < WIDE ? p.w >= 42 && <span className="leading-4">{time}</span> : <span className={cn('min-w-0 truncate text-gray-600', own && 'leading-4')}>{name && <b className="font-semibold text-gray-900">{name} · </b>}{route(r)}{!own && !narrow && ` · ${seats(r)}`}</span>}
         </span>
         {seg.map(([a, b, color], i) => b > a && <span key={i} aria-hidden className={cn('absolute bottom-0 h-2', color)} style={{ left: (a - r.start) * ppm, width: Math.max(0, (b - a) * ppm - 1) }} />)}
       </button>
@@ -171,6 +178,19 @@ export default function DispoBoard({ day, rides, numberOf, now, picked, hot, onP
         {tools}
         <button type="button" onClick={() => setZoom(z => (z === 1 ? 2 : 1))} aria-pressed={zoom > 1} aria-label={zoom > 1 ? 'Bütün günü sığdır' : 'Yakınlaştır'} title={zoom > 1 ? 'Bütün günü sığdır' : 'Yakınlaştır'} className={cn(BTN.icon, 'ml-auto')}>{zoom > 1 ? <ZoomOut size={16} /> : <ZoomIn size={16} />}</button>
       </div>
+      {named && (
+        <div role="group" aria-label="Takvimdeki şoförler" className="flex items-center gap-1.5 overflow-x-auto border-b border-gray-100 px-3 py-2 [scrollbar-width:none]">
+          <span className="flex-shrink-0 pr-1 text-xs font-semibold text-gray-600">Takvimde</span>
+          {[...drivers.map(d => ({ id: d.name, name: d.name, info: `${d.rides.length} fahrt, ${clock(d.from)}–${clock(d.to)}`, long: d.work > LONG_DAY, late: d.late, title: `${d.name}: ${dur(d.work)} iş${d.work > LONG_DAY ? ', bir şoför için uzun gün' : ''}${d.late ? ', bir müşteriye geç kalır' : ''}` })),
+            ...(nobody.length ? [{ id: '', name: 'Şoförü yok', info: `${nobody.length} fahrt`, long: false, late: false, title: 'Takvimde şoför yazmayan fahrtlar' }] : [])].map(d => (
+            <button key={d.id} type="button" aria-pressed={chosen === d.id} title={d.title} onClick={() => setWho(w => (w === d.id ? null : d.id))}
+              className={cn('inline-flex min-h-[36px] flex-shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500', chosen === d.id ? 'border-primary-600 bg-primary-600 text-white' : cn('bg-white text-gray-600 hover:bg-gray-50', d.id ? 'border-gray-300' : 'border-dashed border-gray-400'))}>
+              <b className={cn('text-sm', chosen === d.id ? 'text-white' : 'text-gray-900')}>{d.name}</b><span className="tabular-nums">{d.info}</span>
+              {(d.late || d.long) && <AlertTriangle size={13} aria-hidden className={cn('flex-shrink-0', chosen === d.id ? 'text-white' : d.late ? 'text-red-600' : 'text-amber-600')} />}
+            </button>
+          ))}
+        </div>
+      )}
       <div ref={box} className="relative overflow-x-auto overscroll-x-contain" onScroll={() => setTip(null)}>
         <div ref={inner} className="relative" style={{ width: width ? right : '100%', height: top }}>
           {width > 0 && <>
@@ -188,6 +208,7 @@ export default function DispoBoard({ day, rides, numberOf, now, picked, hot, onP
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-gray-100 px-3 py-2 text-xs text-gray-600">
         {([['bg-primary-500', 'müşteriyle'], ['bg-primary-200', 'boş yol'], ['bg-gray-200', 'bekleme']] as const).map(([c, t]) => <span key={t} className="inline-flex items-center gap-1.5"><i className={cn('h-2.5 w-4 rounded-sm', c)} aria-hidden />{t}</span>)}
+        {named && nobody.length > 0 && <span className="inline-flex items-center gap-1.5"><i className="h-3 w-4 rounded-sm border border-dashed border-gray-500" aria-hidden />takvimde şoför yok</span>}
         <span>{narrow ? 'Fahrta dokun, aracı seç.' : 'Fahrtı başka araca sürükle: o araca kilitlenir, kalanı yeniden planlanır.'}</span>
       </div>
       {shown && tip && (
@@ -195,6 +216,7 @@ export default function DispoBoard({ day, rides, numberOf, now, picked, hot, onP
           style={{ left: Math.max(8, Math.min(tip.at.left, window.innerWidth - 296)), ...(tip.at.bottom + 150 > window.innerHeight ? { bottom: window.innerHeight - tip.at.top + 8 } : { top: tip.at.bottom + 8 }) }}>
           <p className="text-sm font-bold tabular-nums">{clock(shown.pickup)} → ~{clock(shown.arrive)}{shown.by !== 0 && <span className="ml-2 font-semibold text-gold-400">{Math.abs(shown.by)} dk {shown.by < 0 ? 'önce' : 'sonra'} alınırsa</span>}</p>
           <p className="mt-0.5 font-semibold">{route(shown)}</p>
+          {(shown.driver || shown.unknown || named) && <p className="text-gold-400">{shown.driver ? `Takvimde ${shown.driver}${isSecondCar(shown) ? ', ikinci araç' : ''}${shown.away ? `, ${day.cars[shown.lane]} aracıyla` : ''}` : shown.unknown ? `Takvimde „${shown.unknown}“ yazıyor` : 'Takvimde şoför yok'}</p>}
           <p className="text-primary-100">{[shown.name, seats(shown), shown.price && euro(shown.price)].filter(Boolean).join(' · ')}</p>
           {shown.lane >= 0 && gapOf(shown) && <Pill tone={gapOf(shown)!.tone} className="mt-1.5">{gapOf(shown)!.text}</Pill>}
         </div>

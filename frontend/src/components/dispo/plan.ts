@@ -75,4 +75,23 @@ export function doing(row: DispoRide[], now: number): string {
   return row.length ? 'bugünkü fahrtlar bitti' : 'boşta';
 }
 
+/** Zweiter Wagen derselben Fahrt („M.Ali & Saban“). */
+export const isSecondCar = (r: DispoRide) => /\+\d+$/.test(r.key);
+
+/** Arbeitszeit eines Fahrers: erste Anfahrt bis zurück, ohne Pausen ab drei Stunden (zwei Schichten am selben Tag). */
+export function workTime(row: DispoRide[]): number {
+  const s = span(row);
+  return s ? row.slice(1).reduce((sum, r, i) => { const rest = r.start - row[i].end; return rest >= 180 ? sum - rest : sum; }, s.to - s.from) : 0;
+}
+export interface DriverDay { name: string; rides: DispoRide[]; from: number; to: number; work: number; late: boolean }
+/** Eigene Fahrer laut Kalender mit ihrem Tag, der längste zuerst. */
+export function driverDays(rides: DispoRide[]): DriverDay[] {
+  const own = rides.filter(r => r.driver && !r.out && r.lane >= 0);
+  return Array.from(new Set(own.map(r => r.driver!))).map(name => {
+    const mine = own.filter(r => r.driver === name), s = span(mine)!;
+    return { name, rides: mine, ...s, work: workTime(mine), late: mine.some(r => r.late > 0) };
+  }).sort((a, b) => b.rides.length - a.rides.length || a.name.localeCompare(b.name));
+}
+export const LONG_DAY = 600; // Minuten, ab hier ist der Fahrertag zu lang
+
 export const revenue = (rides: DispoRide[]) => rides.reduce((sum, r) => sum + (r.price ?? 0), 0);
