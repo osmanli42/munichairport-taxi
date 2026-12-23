@@ -47,9 +47,9 @@ const DEFAULT_LAYOUT: LayoutEntry[] = [
 // ---------------------------------------------------------------------------------------
 // Types
 
-type Agg = { count: number; revenue: number };
+export type Agg = { count: number; revenue: number };
 
-type Leg = Booking & {
+export type Leg = Booking & {
   leg: 'hin' | 'rueck';
   leg_time: string; // 'YYYY-MM-DDTHH:mm', Berlin
   company_name?: string | null;
@@ -64,13 +64,20 @@ type Recent = Pick<Booking, 'id' | 'booking_number' | 'name' | 'pickup_address' 
   created_berlin: string;
 };
 
-interface DashboardData {
+export type BookedItem = {
+  id: number | null; at: string; name: string; from: string | null; to: string | null; ride: string;
+  price: number | null; estimated: boolean; roundtrip: boolean; company: string | null;
+};
+
+export interface DashboardData {
   now: string;
   today: string;
   legs: Leg[];
   intake: Record<'today' | 'yesterdaySameTime' | 'yesterday' | 'week' | 'prevWeek' | 'mtd' | 'prevMtd' | 'prevMonth', Agg>;
   /** The part of today / yesterday / the 7 days that was entered in the Google Calendar (already inside `intake`). */
   intakeCalendar?: Record<'today' | 'yesterday' | 'week', Agg>;
+  /** Heute eingegangen (Web + Kalender): je Stunde, Rest des Tages im 7-Tage-Schnitt, einzelne Buchungen (neueste zuerst) */
+  booked?: { hours: { today: Agg[]; yesterday: Agg[] }; rest: Agg; items: BookedItem[] };
   chart: Array<{ date: string } & Agg>;
   month: { month: string; payment: Record<string, Agg>; status: Record<string, number> };
   attention: Record<AttentionKey, (Leg & { dismiss_key?: string })[]> & {
@@ -110,7 +117,7 @@ interface DashboardData {
 }
 
 type CalSum = { count: number; priced: number; revenue: number; estimated?: number; estimated_revenue?: number };
-type AttentionKey = 'unconfirmed' | 'failedCharges' | 'unpaidTransfers' | 'invoiceFailed' | 'openStatus' | 'mailFailed';
+export type AttentionKey = 'unconfirmed' | 'failedCharges' | 'unpaidTransfers' | 'invoiceFailed' | 'openStatus' | 'mailFailed';
 
 type UnchargedCard = {
   dismiss_key?: string;
@@ -128,7 +135,7 @@ type UnchargedCard = {
   day: 'today' | 'tomorrow';
 };
 
-type CalLeg = {
+export type CalLeg = {
   uid: string;
   leg_time: string;
   summary: string;
@@ -143,7 +150,7 @@ type CalLeg = {
   html_link: string | null;
 };
 
-type CalMismatch = {
+export type CalMismatch = {
   id: number;
   booking_number: string;
   name: string;
@@ -153,7 +160,7 @@ type CalMismatch = {
   html_link: string | null;
 };
 
-interface Props {
+export interface Props {
   /** Bumped by the page after something changed a booking (e.g. a card was charged). */
   reloadToken: number;
   onOpenBooking: (id: number) => void;
@@ -192,7 +199,7 @@ const STATUS_STYLE: Record<string, { label: string; cls: string }> = {
   cancelled: { label: 'Storniert', cls: 'bg-red-50 text-red-700 ring-red-200' },
 };
 
-function StatusChip({ status }: { status: string }) {
+export function StatusChip({ status }: { status: string }) {
   const s = STATUS_STYLE[status] || { label: status, cls: 'bg-gray-50 text-gray-600 ring-gray-200' };
   return <span className={cn('inline-flex text-[11px] font-semibold px-2 py-0.5 rounded-full ring-1 ring-inset whitespace-nowrap', s.cls)}>{s.label}</span>;
 }
@@ -207,7 +214,7 @@ const PAYMENT_STYLE: Record<string, { label: string; cls: string; bar: string; I
 };
 const paymentStyle = (m?: string | null) => PAYMENT_STYLE[m || 'cash'] || { label: m || '—', cls: 'bg-gray-50 text-gray-600', bar: 'bg-gray-400', Icon: Banknote };
 
-function PaymentChip({ b }: { b: Pick<Booking, 'payment_method' | 'ueberweisung_paid_at' | 'charge_status'> }) {
+export function PaymentChip({ b }: { b: Pick<Booking, 'payment_method' | 'ueberweisung_paid_at' | 'charge_status'> }) {
   const p = paymentStyle(b.payment_method);
   const paid = (b.payment_method === 'ueberweisung' && b.ueberweisung_paid_at) || (b.payment_method === 'card' && b.charge_status === 'succeeded');
   const failed = b.payment_method === 'card' && b.charge_status === 'failed';
@@ -243,7 +250,7 @@ function DeltaChip({ cur, prev, suffix }: { cur: number; prev: number; suffix: s
 
 type LegState = 'past' | 'running' | 'next' | 'upcoming';
 
-function legRoute(l: Leg) {
+export function legRoute(l: Leg) {
   // A Rückfahrt goes from the destination back to the start (or its own addresses).
   // Der Zwischenstopp steht auf der Strecke, für die er gebucht ist (lib/stopLeg.ts).
   const stops = stopLegs(l);
@@ -1051,7 +1058,7 @@ function AttentionPanel({ a, mismatches, dismissed, deadline, onOpen, onGoTab, o
 // ---------------------------------------------------------------------------------------
 // Card charges for tomorrow
 
-function TomorrowCharges({ cards, tomorrow, chargingId, onCharge, onShowCard, onOpen }: {
+export function TomorrowCharges({ cards, tomorrow, chargingId, onCharge, onShowCard, onOpen }: {
   cards: Booking[]; tomorrow: string; chargingId: number | null;
   onCharge: (id: number) => void; onShowCard: (b: Booking) => void; onOpen: (id: number) => void;
 }) {
@@ -1175,7 +1182,7 @@ function IntakeChart({ chart, today }: { chart: DashboardData['chart']; today: s
 // ---------------------------------------------------------------------------------------
 // Month overview
 
-function MonthOverview({ month }: { month: DashboardData['month'] }) {
+export function MonthOverview({ month }: { month: DashboardData['month'] }) {
   const pay = Object.entries(month.payment).sort((a, b) => b[1].revenue - a[1].revenue);
   const revenue = pay.reduce((s, [, a]) => s + a.revenue, 0);
   const st = month.status;
@@ -1228,7 +1235,7 @@ function MonthOverview({ month }: { month: DashboardData['month'] }) {
 // ---------------------------------------------------------------------------------------
 // Latest bookings
 
-function RecentBookings({ recent, now, onOpen }: { recent: Recent[]; now: string; onOpen: (id: number) => void }) {
+export function RecentBookings({ recent, now, onOpen }: { recent: Recent[]; now: string; onOpen: (id: number) => void }) {
   return (
     <Card title="Letzte Buchungen" icon={Clock}>
       <ul className="divide-y divide-gray-100">
@@ -1261,7 +1268,7 @@ function RecentBookings({ recent, now, onOpen }: { recent: Recent[]; now: string
 // ---------------------------------------------------------------------------------------
 // Reports
 
-function ReportsCard() {
+export function ReportsCard() {
   const nowWall = berlinNowWall();
   const [month, setMonth] = useState(+nowWall.slice(5, 7));
   const [year, setYear] = useState(+nowWall.slice(0, 4));
@@ -1321,7 +1328,7 @@ function ReportsCard() {
 // ---------------------------------------------------------------------------------------
 // KPI card (Kopfzeile)
 
-function Delta({ cur, prev, title }: { cur: number; prev: number; title: string }) {
+export function Delta({ cur, prev, title }: { cur: number; prev: number; title: string }) {
   if (!prev) return null;
   const pct = Math.round(((cur - prev) / prev) * 100);
   const up = pct >= 0;
@@ -1388,7 +1395,7 @@ type NetSum = { revenue: number; driver: number; fuel: number; km: number; net: 
 
 // "Uns bleibt 12.345 € (+8 %)" unter der Monatskarte (centgenau, formatPrice rundet auf 0,50 € auf)
 const eurExact = (n: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(n || 0);
-function NetLine({ net }: { net: { mtd: NetSum; prevMtd: NetSum } }) {
+export function NetLine({ net }: { net: { mtd: NetSum; prevMtd: NetSum } }) {
   const { mtd, prevMtd } = net;
   const pct = prevMtd.net ? Math.round(((mtd.net - prevMtd.net) / Math.abs(prevMtd.net)) * 100) : null;
   return (
@@ -1406,7 +1413,7 @@ function NetLine({ net }: { net: { mtd: NetSum; prevMtd: NetSum } }) {
 }
 
 // "648 Buchungen + Kalender 12.345 € (310 Fahrten)"
-function CalSplit({ bookings, cal }: { bookings: Agg; cal: CalSum | null }) {
+export function CalSplit({ bookings, cal }: { bookings: Agg; cal: CalSum | null }) {
   if (!cal || cal.count === 0) return <>{plural(bookings.count, 'Buchung', 'Buchungen')}</>;
   return (
     <>
@@ -1418,7 +1425,7 @@ function CalSplit({ bookings, cal }: { bookings: Agg; cal: CalSum | null }) {
   );
 }
 
-function Kpi({ label, value, sub, footer, Icon, tone }: {
+export function Kpi({ label, value, sub, footer, Icon, tone }: {
   label: string; value: React.ReactNode; sub?: React.ReactNode; footer?: React.ReactNode; Icon: typeof Clock; tone: string;
 }) {
   return (
@@ -1436,7 +1443,7 @@ function Kpi({ label, value, sub, footer, Icon, tone }: {
 
 // ---------------------------------------------------------------------------------------
 
-export default function DashboardTab({ reloadToken, onOpenBooking, onShowCard, onCharge, chargingId, onNewBooking, onGoTab }: Props) {
+export default function DashboardTab({ reloadToken, onOpenBooking, onShowCard, onCharge, chargingId, onNewBooking, onGoTab, onNewView }: Props & { onNewView?: () => void }) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [cards, setCards] = useState<Booking[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -1585,6 +1592,11 @@ export default function DashboardTab({ reloadToken, onOpenBooking, onShowCard, o
           </p>
         </div>
         <div className="relative flex flex-wrap items-center gap-x-2 gap-y-2 2xl:flex-nowrap">
+          {onNewView && (
+            <button onClick={onNewView} className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl bg-white px-3 text-[13px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-200 hover:bg-blue-50">
+              Neue Ansicht
+            </button>
+          )}
           <button
             onClick={() => { setEditing((v) => !v); setPicker(false); }}
             aria-pressed={editing}

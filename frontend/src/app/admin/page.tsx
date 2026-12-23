@@ -36,7 +36,7 @@ import { STOP_LEG_LABEL } from '@/lib/stopLeg';
 import RabatteTab from '@/components/RabatteTab';
 import DispoTab from '@/components/DispoTab';
 import DriversTab from '@/components/DriversTab';
-import DashboardTab from '@/components/DashboardTab';
+import Dashboard from '@/components/Dashboard';
 import CardPaidNotice from '@/components/CardPaidNotice';
 import CalendarRevenuePanel from '@/components/CalendarRevenuePanel';
 import BookingTrackingPanel from '@/components/tracking/BookingTrackingPanel';
@@ -1059,7 +1059,7 @@ export default function AdminPage() {
 
         {/* Dashboard */}
         {activeTab === 'dashboard' && (
-          <DashboardTab
+          <Dashboard
             reloadToken={dashboardTick}
             onOpenBooking={openBookingById}
             onShowCard={(b) => { setSelectedBooking(b); setShowCardPopup(true); setCardVisible(false); }}

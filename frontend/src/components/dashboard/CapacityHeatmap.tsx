@@ -21,7 +21,7 @@ function tone(n: number, max: number) {
   return 'bg-primary-100 text-primary-800';
 }
 
-export default function CapacityHeatmap({ entries, today }: { entries: CapacityEntry[]; today: string }) {
+export default function CapacityHeatmap({ entries, today, onDay }: { entries: CapacityEntry[]; today: string; onDay?: (date: string) => void }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, i));
   const grid = useMemo(() => {
     const m = new Map<string, CapacityEntry[]>();
@@ -61,7 +61,8 @@ export default function CapacityHeatmap({ entries, today }: { entries: CapacityE
               return (
                 <tr key={d}>
                   <td className={cn('text-left text-xs pr-2 whitespace-nowrap', d === today ? 'font-bold text-primary-700' : 'text-gray-600')}>
-                    {d === today ? 'Heute' : dayLabel(d, { weekday: 'short', day: '2-digit', month: '2-digit' })}
+                    {onDay ? <button type="button" onClick={() => onDay(d)} className="hover:underline">{d === today ? 'Heute' : dayLabel(d, { weekday: 'short', day: '2-digit', month: '2-digit' })}</button>
+                      : d === today ? 'Heute' : dayLabel(d, { weekday: 'short', day: '2-digit', month: '2-digit' })}
                   </td>
                   {SLOTS.map((h) => {
                     const list = grid.get(`${d}|${h}`) || [];
@@ -69,8 +70,9 @@ export default function CapacityHeatmap({ entries, today }: { entries: CapacityE
                     return (
                       <td
                         key={h}
+                        onClick={onDay && list.length ? () => onDay(d) : undefined}
                         title={list.length ? list.map((e) => `${e.time.slice(11, 16)} ${e.label}${e.bus ? ' (Bus)' : ''}`).join('\n') : undefined}
-                        className={cn('h-9 rounded-md text-xs font-semibold tabular-nums relative', tone(list.length, max))}
+                        className={cn('h-9 rounded-md text-xs font-semibold tabular-nums relative', tone(list.length, max), onDay && list.length > 0 && 'cursor-pointer hover:ring-2 hover:ring-primary-500')}
                       >
                         {list.length || ''}
                         {bus > 0 && <span className="absolute top-0.5 right-1 text-[9px] font-bold opacity-80">B{bus}</span>}
@@ -83,7 +85,7 @@ export default function CapacityHeatmap({ entries, today }: { entries: CapacityE
             })}
           </tbody>
         </table>
-        <p className="mt-2 text-[11px] text-gray-400">Zahl = Fahrten im 2-Stunden-Fenster · B = davon Van/Bus · Zelle antippen/überfahren zeigt die Fahrten.</p>
+        <p className="mt-2 text-[11px] text-gray-400">Zahl = Fahrten im 2-Stunden-Fenster · B = davon Van/Bus · {onDay ? 'Antippen öffnet den Tag im Fahrplan.' : 'Zelle antippen/überfahren zeigt die Fahrten.'}</p>
       </div>
     </Card>
   );

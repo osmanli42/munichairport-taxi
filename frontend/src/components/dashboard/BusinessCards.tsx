@@ -43,7 +43,7 @@ export function ForecastCard({ f }: { f: Forecast | null }) {
           <div className="flex justify-between"><dt className="flex items-center gap-2 text-gray-600"><span className="w-2.5 h-2.5 rounded-full bg-gray-200" />Tempo (Ø 28 Tage)</dt><dd className="tabular-nums text-gray-700">{formatPrice(Math.round(f.per_day))} / Tag</dd></div>
         </dl>
         <p className="mt-3 text-[11px] text-gray-400">
-          Nach Fahrtdatum{f.include_calendar ? ', inkl. Kalender-Fahrten' : ''}. Rest des Monats ({f.remaining_days.toFixed(1)} Tage):
+          Nach Fahrtdatum{f.include_calendar ? ', inkl. Kalender-Fahrten' : ''}. Rest des Monats ({f.remaining_days.toFixed(1).replace('.', ',')} Tage):
           das Größere aus schon Gebuchtem und Tempo × Tage.
         </p>
       </div>
@@ -63,13 +63,13 @@ export function FunnelCard({ f }: { f: Funnel | null }) {
   const max = Math.max(1, t.visitors);
   const conv = t.visitors ? (t.bookings / t.visitors) * 100 : 0;
   return (
-    <Card title="Heute auf der Website" icon={Filter} right={<span className="text-xs text-gray-500">Conversion {conv.toFixed(1)} %</span>}>
+    <Card title="Heute auf der Website" icon={Filter} right={<span className="text-xs text-gray-500">Conversion {conv.toFixed(1).replace('.', ',')} %</span>}>
       <div className="p-5 space-y-2.5">
         {steps.map((s, i) => (
           <div key={s.label}>
-            <div className="flex justify-between text-xs mb-1">
+            <div className="flex justify-between gap-3 text-xs mb-1">
               <span className="text-gray-600">{s.label}</span>
-              <span className="tabular-nums">
+              <span className="text-right tabular-nums">
                 <span className="font-semibold text-gray-900">{s.n}</span>
                 <span className="text-gray-400"> · gestern bis jetzt {s.y}</span>
                 {i > 0 && steps[i - 1].n > 0 && <span className="text-gray-400"> · {Math.round((s.n / steps[i - 1].n) * 100)} %</span>}
@@ -105,7 +105,7 @@ export function ReceivablesCard({ r, onGoTab }: { r: Receivables | null; onGoTab
         {r.overdue_total > 0 && <div className="text-xs font-semibold text-red-600 mt-0.5">davon überfällig {formatPrice(r.overdue_total)}</div>}
         <ul className="mt-3 space-y-2 text-sm">
           <li>
-            <button onClick={() => onGoTab('b2b')} className="w-full flex justify-between hover:text-primary-700">
+            <button onClick={() => onGoTab('b2b')} className="w-full flex justify-between gap-3 text-left hover:text-primary-700">
               <span className="text-gray-600">Sammelrechnungen offen ({r.invoices.length})</span>
               <span className="font-semibold tabular-nums">{formatPrice(r.invoices_total)}</span>
             </button>
@@ -123,13 +123,13 @@ export function ReceivablesCard({ r, onGoTab }: { r: Receivables | null; onGoTab
             )}
           </li>
           <li>
-            <button onClick={() => onGoTab('bookings')} className="w-full flex justify-between hover:text-primary-700">
+            <button onClick={() => onGoTab('bookings')} className="w-full flex justify-between gap-3 text-left hover:text-primary-700">
               <span className="text-gray-600">Überweisung nach Fahrt offen ({r.transfers.count})</span>
               <span className="font-semibold tabular-nums">{formatPrice(r.transfers.total)}</span>
             </button>
           </li>
           <li>
-            <button onClick={() => onGoTab('kalender')} className="w-full flex justify-between hover:text-primary-700">
+            <button onClick={() => onGoTab('kalender')} className="w-full flex justify-between gap-3 text-left hover:text-primary-700">
               <span className="text-gray-600">Kalender: Rechnung noch nicht erstellt ({r.calendar_open.count})</span>
               <span className="font-semibold tabular-nums">{r.calendar_open.total ? formatPrice(r.calendar_open.total) : '—'}</span>
             </button>

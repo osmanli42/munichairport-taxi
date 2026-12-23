@@ -906,6 +906,22 @@ export const adminApi = {
     return response.data;
   },
 
+  getDashboardPlan: async (): Promise<import('@/components/dashboard/types').WeekPlan> => {
+    const response = await api.get('/admin/dashboard-widgets/plan');
+    return response.data;
+  },
+
+  /** Fahrer in den Google-Kalender-Termin schreiben; expect = Fahrer, die gerade angezeigt werden. */
+  assignDriver: async (body: { uid: string; time: string; drivers: string[]; expect: string[] }): Promise<{ location: string; drivers: string[] }> => {
+    const response = await api.put('/admin/dashboard-widgets/driver', body);
+    return response.data;
+  },
+
+  saveDashSettings: async (patch: Partial<import('@/components/dashboard/types').DashSettings>): Promise<import('@/components/dashboard/types').DashSettings> => {
+    const response = await api.put('/admin/dashboard-widgets/settings', patch);
+    return response.data.settings;
+  },
+
   dismissAttention: async (key: string, label: string) => {
     await api.post('/admin/dashboard/attention/dismiss', { key, label });
   },

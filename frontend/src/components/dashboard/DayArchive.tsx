@@ -31,7 +31,7 @@ type DayData = {
   calendar: { count: number; revenue: number; unpriced: number; estimated?: number; estimated_revenue?: number; items: CalItem[]; net?: Net };
   total: Agg & { net?: Net };
   days?: { date: string; web: Agg; calendar: Agg; net?: number }[];
-  prev?: { from: string; to: string; total: Agg & { net?: number } };
+  prev?: { from: string; to: string; until?: string | null; total: Agg & { net?: number } };
   cost_settings?: { driver_pct: number; l_per_100km: number; eur_per_l: number; partners: string[]; fixed_monthly?: { name: string; amount: number }[] };
 };
 type Preset = 'day' | 7 | 14 | 30 | 'custom';
@@ -51,7 +51,7 @@ function Tile({ label, count, revenue, hint, strong }: { label: string; count: n
   return (
     <div className={cn('rounded-xl px-4 py-3 ring-1', strong ? 'bg-primary-900 text-white ring-primary-900' : 'bg-gray-50 ring-gray-100')}>
       <div className={cn('text-xs font-medium', strong ? 'text-white/70' : 'text-gray-500')}>{label}</div>
-      <div className="mt-1 text-xl font-bold tabular-nums">{formatPrice(revenue)}</div>
+      <div className="mt-1 text-xl font-bold tabular-nums">{eur(revenue)}</div>
       <div className={cn('text-xs', strong ? 'text-white/70' : 'text-gray-500')}>
         {count} Fahrt{count === 1 ? '' : 'en'}{hint ? <> · {hint}</> : null}
       </div>
@@ -177,10 +177,10 @@ export function ArchiveResults({ a, withControls }: { a: DayArchiveState; withCo
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Tile label="Web / System" count={data.web.count} revenue={data.web.revenue} />
               <Tile label="Kalender" count={data.calendar.count} revenue={data.calendar.revenue}
-                hint={[data.calendar.estimated ? `${data.calendar.estimated} geschätzt (~${formatPrice(data.calendar.estimated_revenue || 0)})` : '',
+                hint={[data.calendar.estimated ? `${data.calendar.estimated} geschätzt (~${eur(data.calendar.estimated_revenue || 0)})` : '',
                   data.calendar.unpriced ? `${data.calendar.unpriced} ohne Preis` : ''].filter(Boolean).join(' · ') || undefined} />
               <Tile label="Gesamt" count={data.total.count} revenue={data.total.revenue} strong
-                hint={data.prev ? <PrevChange cur={data.total.revenue} prev={data.prev.total.revenue} /> : undefined} />
+                hint={data.prev ? <PrevChange cur={data.total.revenue} prev={data.prev.total.revenue} until={data.prev.until} /> : undefined} />
             </div>
             {data.total.net && <NetStrip data={data} />}
             {data.days && <PeriodStats data={data} onDay={(d) => { setPreset('day'); setDate(d); }} />}
@@ -219,8 +219,8 @@ export function ArchiveResults({ a, withControls }: { a: DayArchiveState; withCo
                       <div className="text-right shrink-0">
                         <div className="font-semibold tabular-nums">
                           {c.price == null ? <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-700">ohne Preis</span>
-                            : c.estimated ? <span title="Kein Preis im Termin – mit dem Website-Tarif geschätzt">~{formatPrice(c.price)} <span className="text-[10px] font-semibold px-1 py-0.5 rounded bg-amber-50 text-amber-700 align-middle">geschätzt</span></span>
-                            : formatPrice(c.price)}
+                            : c.estimated ? <span title="Kein Preis im Termin – mit dem Website-Tarif geschätzt">~{eur(c.price)} <span className="text-[10px] font-semibold px-1 py-0.5 rounded bg-amber-50 text-amber-700 align-middle">geschätzt</span></span>
+                            : eur(c.price)}
                         </div>
                         {c.price != null && <ItemNet c={c.costs} partners={data.cost_settings?.partners} />}
                       </div>
@@ -242,12 +242,12 @@ export default function DayArchive() {
 }
 
 // "+12 % ggü. Vorzeitraum" in the Gesamt tile
-function PrevChange({ cur, prev }: { cur: number; prev: number }) {
-  if (!prev) return <>Vorzeitraum: {formatPrice(0)}</>;
+function PrevChange({ cur, prev, until }: { cur: number; prev: number; until?: string | null }) {
+  if (!prev) return <>Vorzeitraum: {eur(0)}</>;
   const pct = Math.round(((cur - prev) / prev) * 100);
   return (
-    <span title={`Vorzeitraum: ${formatPrice(prev)}`}>
-      <span className={cn('font-semibold', pct >= 0 ? 'text-emerald-300' : 'text-red-300')}>{pct >= 0 ? '+' : ''}{pct} %</span> ggü. Vorzeitraum ({formatPrice(prev)})
+    <span title={`Vorzeitraum: ${eur(prev)}`}>
+      <span className={cn('font-semibold', pct >= 0 ? 'text-emerald-300' : 'text-red-300')}>{pct >= 0 ? '+' : ''}{pct} %</span> ggü. Vorzeitraum{until && ` bis ${until} Uhr`} ({eur(prev)})
     </span>
   );
 }
@@ -273,11 +273,11 @@ function PeriodStats({ data, onDay }: { data: DayData; onDay: (d: string) => voi
   return (
     <div className="mt-3 space-y-3">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        {stat('Ø pro Tag', formatPrice(data.total.revenue / n), data.total.net
+        {stat('Ø pro Tag', eur(data.total.revenue / n), data.total.net
           ? `uns bleiben Ø ${eur(data.total.net.net / n)}`
           : `${(data.total.count / n).toFixed(1).replace('.', ',')} Fahrten/Tag`)}
-        {stat('Ø pro Fahrt', formatPrice(priced ? data.total.revenue / priced : 0), data.calendar.unpriced ? 'ohne Fahrten ohne Preis' : undefined)}
-        {stat('Bester Tag', best && totalOf(best) > 0 ? formatPrice(totalOf(best)) : '—', best && totalOf(best) > 0 ? dayLabel(best.date, { weekday: 'short', day: '2-digit', month: '2-digit' }) : undefined)}
+        {stat('Ø pro Fahrt', eur(priced ? data.total.revenue / priced : 0), data.calendar.unpriced ? 'ohne Fahrten ohne Preis' : undefined)}
+        {stat('Bester Tag', best && totalOf(best) > 0 ? eur(totalOf(best)) : '—', best && totalOf(best) > 0 ? dayLabel(best.date, { weekday: 'short', day: '2-digit', month: '2-digit' }) : undefined)}
         {stat('Tage mit Fahrten', `${active} von ${days.length}`)}
       </div>
       <div>
@@ -288,7 +288,7 @@ function PeriodStats({ data, onDay }: { data: DayData; onDay: (d: string) => voi
             return (
               <button
                 key={d.date} onClick={() => onDay(d.date)}
-                title={`${dayLabel(d.date, { weekday: 'short', day: '2-digit', month: '2-digit' })}: ${formatPrice(t)} · ${d.web.count + d.calendar.count} Fahrten${d.calendar.count ? ` (Kalender ${formatPrice(d.calendar.revenue)})` : ''}${d.net != null ? ` · uns bleiben ${eur(d.net)}` : ''}`}
+                title={`${dayLabel(d.date, { weekday: 'short', day: '2-digit', month: '2-digit' })}: ${eur(t)} · ${d.web.count + d.calendar.count} Fahrten${d.calendar.count ? ` (Kalender ${eur(d.calendar.revenue)})` : ''}${d.net != null ? ` · uns bleiben ${eur(d.net)}` : ''}`}
                 className="group flex-1 min-w-0 h-full flex flex-col justify-end rounded-sm hover:bg-gray-50"
               >
                 <div className="w-full bg-teal-500/80 rounded-t-sm group-hover:bg-teal-500" style={{ height: h(d.calendar.revenue) }} />

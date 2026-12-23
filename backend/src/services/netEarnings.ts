@@ -2,8 +2,9 @@
 //   Fahreranteil = Preis × cost_driver_share_pct — entfällt, wenn ein Partner (cost_partner_drivers,
 //                  z. B. „M.Ali“) selbst fährt; bei zwei Fahrern (Bus-Tour) anteilig.
 //   Diesel       = einfache Strecke × 2 (Leerfahrt zurück) × Fahrtteile × L/100 km × €/L;
-//                  Hin & Rück = zwei Fahrtteile.
-// Fahrer: zugewiesener Fahrer der Buchung, sonst das Ende des „Ort“-Felds im Kalendertermin.
+//                  Hin & Rück = beide Strecken (Rückfahrt mit eigener Adresse: deren km).
+// Fahrer: zugewiesener Fahrer der Buchung, sonst das Ende des „Ort“-Felds im Kalendertermin. Stehen
+// Hin- und Rückfahrt mit verschiedenen Fahrern im Kalender, zählt jede Strecke zur Hälfte.
 // Ohne erkennbaren Fahrer wird vorsichtig der normale Fahreranteil abgezogen.
 // Fremdfirma: steht ein Name regelmäßig als Fahrer im Kalender, gehört aber weder zu den eigenen
 // Fahrern (cost_own_drivers) noch zum Partner, fuhr eine Fremdfirma „zur Unterstützung“ — diese
@@ -96,10 +97,28 @@ export async function calendarDriverCounts(): Promise<Array<{ key: string; name:
   return out;
 }
 
-/** Fahrer einer Fahrt: zugewiesener Fahrer, sonst aus dem „Ort“-Feld des Kalendertermins. */
-export function rideDrivers(assigned: string | null | undefined, location: string | null | undefined): string[] {
-  if (assigned && assigned.trim()) return [assigned.trim()];
-  return location ? driverTokens(location) : [];
+// Fahrer im „Ort“. Steht am Ende noch eine Notiz („M.ALi 35€“, „Saban 173€ alındı“), gilt der letzte
+// Name davor, der eigener Fahrer oder Partner ist.
+// Orte und Notizen am Ende des „Ort“-Felds, die kein Name sind
+const NOT_A_NAME = /m[üu]nchen|flughafen|dachau|\d|^(call|ca|kar|kadar|itibaren|verilecek|yoldan|bindiler|[çc][ıi]kacak|uyanamam\p{L}*|yap[ıi]lmad[ıi]|gelmedi|[iİ]\u0307?pta+l+)\P{L}*$/iu;
+function locationDrivers(location: string, s: CostSettings): string[] {
+  const end = driverTokens(location).filter((t) => !NOT_A_NAME.test(t));
+  if (end.some((t) => driverKind(t, s) !== 'unknown')) return end;
+  const known = location.split(/[\s,;:]+/).filter((w) => isPartnerDriver(w, s.partners) || inList(w, s.ownDrivers));
+  return known.length ? known.slice(-1) : end;
+}
+
+/**
+ * Fahrer je Fahrtteil. locations = „Ort“ aller Kalenderkopien nach Uhrzeit (Hinfahrt zuerst).
+ * Hin & Rück mit zwei Terminen: je Termin der Fahrer; sonst zugewiesener Fahrer, sonst der Kalender.
+ */
+export function rideDrivers(assigned: string | null | undefined, locations: string[], roundtrip: boolean, s: CostSettings): string[][] {
+  const own = assigned && assigned.trim() ? [assigned.trim()] : [];
+  const cal = locations.map((l) => locationDrivers(l, s));
+  if (roundtrip && cal.length > 1) return cal.map((d) => (d.length ? d : own));
+  if (own.length) return [own];
+  const known = cal.filter((d) => d.length);
+  return known.length ? known : [[]];
 }
 
 export interface RideCost {
@@ -110,27 +129,35 @@ export interface RideCost {
   /** davon für uns zählender Umsatz (bei gemischten Touren anteilig) */
   counted: number;
   fremd_names: string[];
+  /** Namen aller Fahrer der Fahrt, wie sie im Kalender oder an der Buchung stehen */
+  drivers: string[];
 }
 
-/** price = Bruttopreis (null = unbepreiste Kalender-Fahrt → zählt nirgends), kmOneWay = einfache Strecke. */
-export function rideCosts(price: number | null, kmOneWay: number | null, legs: number, drivers: string[], s: CostSettings): RideCost {
+// Unter diesem Preis je km einfacher Strecke hat Google den falschen Ort gefunden (Tarif ab 2,45 €/km)
+const MIN_EUR_PER_KM = 0.9;
+/** km einer Kalender-Fahrt nur übernehmen, wenn sie zum Preis passen; sonst „ohne km“. */
+export const plausibleKm = (km: number | null, price: number | null) => (km && price && price / km < MIN_EUR_PER_KM ? null : km);
+
+/** price = Bruttopreis (null = unbepreiste Kalender-Fahrt → zählt nirgends), kmDriven = gefahrene Strecke mit Fahrgast (Hin + Rück). */
+export function rideCosts(price: number | null, kmDriven: number | null, parts: string[][], s: CostSettings): RideCost {
   const p = price == null ? null : Number(price) || 0;
-  const kinds = drivers.map((d) => driverKind(d, s));
-  const n = drivers.length;
-  const partnerN = kinds.filter((k) => k === 'partner').length;
-  const fremdN = kinds.filter((k) => k === 'fremd').length;
-  const fremdNames = drivers.filter((_, i) => kinds[i] === 'fremd');
-  const noDriver = n === 0;
-  const base = { partner: partnerN > 0, no_driver: noDriver, fremd: n > 0 && fremdN === n, fremd_names: fremdNames };
+  const all = parts.flat().map((name) => ({ name, kind: driverKind(name, s) }));
+  const names = (kind: DriverKind) => [...new Set(all.filter((d) => d.kind === kind).map((d) => d.name))];
+  // Anteile je Fahrtteil: Fremdfirma zählt gar nicht, Partner ohne Fahreranteil, alle anderen mit Fahreranteil
+  const part = (ds: string[], ...kinds: DriverKind[]) => (ds.length ? ds.filter((d) => kinds.includes(driverKind(d, s))).length / ds.length : 0);
+  const mean = (f: (ds: string[]) => number) => parts.reduce((a, ds) => a + f(ds), 0) / parts.length;
+  const ours = 1 - mean((ds) => part(ds, 'fremd'));
+  const withShare = ours - mean((ds) => part(ds, 'partner'));
+  const base = {
+    drivers: [...new Set(all.map((d) => d.name))], partner: names('partner').length > 0, no_driver: !all.length,
+    fremd: ours < 1e-9, fremd_names: names('fremd'),
+  };
   if (p == null) return { km: null, driver: 0, fuel: 0, net: 0, counted: 0, ...base };
-  // Anteile: Fremdfirma zählt gar nicht, Partner ohne Fahreranteil, alle anderen mit Fahreranteil
-  const ours = noDriver ? 1 : (n - fremdN) / n;
-  const withShare = noDriver ? 1 : (n - fremdN - partnerN) / n;
   const counted = round2(p * ours);
   const driver = round2(p * (s.driverPct / 100) * withShare);
-  const km = kmOneWay && kmOneWay > 0 ? Math.round(kmOneWay * 2 * legs * ours * 10) / 10 : null;
+  const km = kmDriven && kmDriven > 0 ? Math.round(kmDriven * 2 * ours * 10) / 10 : null;
   const fuel = km ? round2(km * (s.lPer100 / 100) * s.eurPerL) : 0;
-  return { km: ours > 0 ? km : null, driver, fuel, net: round2(counted - driver - fuel), counted, ...base };
+  return { km: base.fremd ? null : km, driver, fuel, net: round2(counted - driver - fuel), counted, ...base };
 }
 
 export interface NetSummary {

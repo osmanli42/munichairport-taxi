@@ -5,16 +5,22 @@
 //                   per call → only for flights close in time, cached, with a daily cap)
 //   PUT /events   — the admin's own event list (trade fairs etc.)
 //   PUT /flight-status — switch live flight status on/off
+//   GET /plan     — 7 days of rides with calendar entry and driver, weather, dashboard settings
+//   PUT /driver   — write a driver into the calendar entry (only on an explicit click)
+//   PUT /settings — day goal, driver assignment and weather switches
 // All calendar boundaries in Berlin time (see utils/berlinTime).
 
 import { Router, Response } from 'express';
 import { easter } from '../utils/holidays';
-import { driverTokens } from '../utils/calendarDriver';
+import { driverTokens, FREMDTAXI } from '../utils/calendarDriver';
 import { query, run } from '../db';
 import { authenticateAdmin, AuthRequest } from '../middleware/auth';
 import { berlinDateSql, berlinMidnightUtcSql, berlinNowSql } from '../utils/berlinTime';
 import { calendarEventsCached, classifyEvents, loadBookingRefs, RE_CAL_CANCELLED } from '../services/calendarRides';
-import { classifyEvent } from '../services/calendarInvoice';
+import { calendarWriteEnabled, classifyEvent } from '../services/calendarInvoice';
+import { assignCalendarDriver } from '../services/calendarDriverAssign';
+import { driverKind, loadCostSettings, nameKey } from '../services/netEarnings';
+import { weatherHours } from '../services/weather';
 import { getFlightStatus, normalizeFlightNumber, FlightStatus } from '../services/flightStatus';
 import { flightQuota, flightApiAllowed } from '../services/flightQuota';
 import { sourcedEvents, DEFAULT_SOURCES, SourceSwitches, SourceKind } from '../services/eventSources';
@@ -84,17 +90,23 @@ type PlanEntry = {
   booking_number: string | null;
   html_link: string | null;
   duration: number;
+  /** Calendar entry behind this ride and its raw "Ort" text; null when it is not in the calendar. */
+  uid: string | null;
+  location: string | null;
 };
 
-async function driverPlan(now: string) {
+async function driverPlan(now: string, until = berlinDateSql(1)) {
   const today = now.slice(0, 10);
   const tomorrow = berlinDateSql(1);
-  const [events, bookings, names] = await Promise.all([
-    calendarEventsCached(today, tomorrow).catch(() => null),
+  const [events, bookings, names, choices] = await Promise.all([
+    calendarEventsCached(today, until).catch(() => null),
     loadBookingRefs(),
     knownDrivers(),
+    driverChoices(),
   ]);
   if (!events) return null;
+  // Read exactly the names that can be assigned: a new driver from the cost settings counts from his first ride
+  const drives = new Map(choices.map((c) => [nameKey(c.name), c.name]));
 
   const entries: PlanEntry[] = [];
   const covered = new Set<string>(); // booking id + date that has a calendar event
@@ -104,7 +116,7 @@ async function driverPlan(now: string) {
     // still counts as covered so it is not listed again as "nicht im Kalender".
     if (c.booking) covered.add(`${c.booking.id}|${ev.start!.slice(0, 10)}`);
     if (c.kind === 'cancelled' || c.kind === 'other' || c.booking?.status === 'cancelled' || RE_CAL_CANCELLED.test(`${ev.summary}\n${ev.location}`)) continue;
-    const drivers = driverTokens(ev.location).map((t) => names.get(t.toLowerCase())).filter((n): n is string => !!n);
+    const drivers = driverTokens(ev.location).map((t) => drives.get(nameKey(t))).filter((n): n is string => !!n);
     const flight = ev.summary.trim().match(RE_FLIGHT)?.[1];
     entries.push({
       time: ev.start!,
@@ -117,6 +129,8 @@ async function driverPlan(now: string) {
       booking_number: c.booking?.booking_number ?? null,
       html_link: ev.htmlLink,
       duration: Math.max(Number(c.booking?.duration_minutes) || 0, 45),
+      uid: ev.uid,
+      location: ev.location,
     });
   }
   // Booking legs in the window that nobody put into the calendar yet → no driver planned.
@@ -126,12 +140,12 @@ async function driverPlan(now: string) {
     if (b.trip_type === 'roundtrip' && b.return_datetime) legs.push([wall(b.return_datetime), returnLeg(b).from, returnLeg(b).to]);
     for (const [t, from, to] of legs) {
       const d = t.slice(0, 10);
-      if (d !== today && d !== tomorrow) continue;
+      if (d < today || d > until) continue;
       if (covered.has(`${b.id}|${d}`)) continue;
       entries.push({
         time: t, drivers: [], title: b.name, from, to, source: 'booking_only',
         booking_id: b.id, booking_number: b.booking_number, html_link: null,
-        duration: Math.max(Number(b.duration_minutes) || 0, 45),
+        duration: Math.max(Number(b.duration_minutes) || 0, 45), uid: null, location: null,
       });
     }
   }
@@ -161,6 +175,29 @@ async function driverPlan(now: string) {
   const horizon = wallMinutes(now) + 36 * 60;
   const unassigned = entries.filter((e) => e.time >= now && wallMinutes(e.time) <= horizon && e.drivers.length === 0);
   return { drivers, entries, conflicts, unassigned, known: Array.from(names.values()) };
+}
+
+// ---- Leitstand: 7 days with calendar entry, driver and weather --------------------------
+
+const PLAN_DAYS = 7; // same window as the schedule of GET /admin/dashboard, so both share one calendar read
+const DAY_GOAL = 'dashboard_day_goal', DRIVER_ASSIGN = 'dashboard_driver_assign', WEATHER = 'dashboard_weather';
+
+async function dashSettings() {
+  const [goal, assign, weather] = await Promise.all([getSetting(DAY_GOAL), getSetting(DRIVER_ASSIGN), getSetting(WEATHER)]);
+  return { day_goal: Number(goal ?? 1500) || 0, driver_assign: (assign ?? '1') === '1', weather: (weather ?? '1') === '1' };
+}
+
+/** Names the admin can pick: everyone who drives regularly plus the drivers from the cost settings. */
+async function driverChoices(): Promise<Array<{ name: string; kind: 'own' | 'partner' | 'fremd' | 'unknown' }>> {
+  const [names, costs] = await Promise.all([knownDrivers(), loadCostSettings()]);
+  const out = new Map<string, string>();
+  for (const n of [...names.values(), ...costs.partners, ...costs.ownDrivers]) {
+    // The calendar is read word by word, so a name with a space would not be found again
+    if (n !== FREMDTAXI && !/\s/.test(n) && n.length >= 3 && !out.has(nameKey(n))) out.set(nameKey(n), n);
+  }
+  const rank = { own: 0, partner: 1, unknown: 2, fremd: 3 };
+  return [...[...out.values()].map((name) => ({ name, kind: driverKind(name, costs) })), { name: FREMDTAXI, kind: 'fremd' as const }]
+    .sort((a, b) => rank[a.kind] - rank[b.kind]);
 }
 
 // ---- Month forecast (by ride date) ------------------------------------------------------
@@ -388,6 +425,55 @@ router.get('/overview', authenticateAdmin, async (_req: AuthRequest, res: Respon
     now, drivers, forecast: fc, missed, receivables: recv, funnel: fun,
     events: events?.events ?? null, event_sources: events?.sources ?? null, custom_events: custom,
   });
+});
+
+router.get('/plan', authenticateAdmin, async (_req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const now = wall(berlinNowSql());
+    const settings = await dashSettings();
+    const [plan, choices, weather] = await Promise.all([
+      driverPlan(now, berlinDateSql(PLAN_DAYS - 1)), driverChoices(), settings.weather ? weatherHours() : [],
+    ]);
+    res.json({ now, settings, can_write: calendarWriteEnabled(), calendar: !!plan, entries: plan?.entries ?? [], conflicts: plan?.conflicts ?? [], choices, weather });
+  } catch (error) {
+    console.error('[dashboard-widgets] plan:', error);
+    res.status(500).json({ error: 'Fahrplan konnte nicht geladen werden' });
+  }
+});
+
+router.put('/driver', authenticateAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { uid, time, drivers, expect } = req.body || {};
+    const list = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 3 && v.every((x) => typeof x === 'string');
+    if (typeof uid !== 'string' || !uid || typeof time !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(time) || !list(drivers) || !list(expect)) {
+      res.status(400).json({ error: 'Ungültige Angaben' }); return;
+    }
+    if (!(await dashSettings()).driver_assign) { res.status(409).json({ error: 'Fahrer eintragen ist ausgeschaltet (Anpassen → Fahrer im Kalender eintragen)' }); return; }
+    const choices = (await driverChoices()).map((c) => c.name);
+    // Only names from the list, in the operator's own spelling
+    const names = drivers.map((d) => choices.find((c) => nameKey(c) === nameKey(d)));
+    if (names.some((n) => !n) || (names.includes(FREMDTAXI) && names.length > 1)) { res.status(400).json({ error: 'Unbekannter Fahrer' }); return; }
+    const done = await assignCalendarDriver({ uid, time, drivers: [...new Set(names as string[])], expect, choices });
+    if (!done.ok) { res.status(done.status).json({ error: done.error }); return; }
+    res.json(done);
+  } catch (error) {
+    console.error('[dashboard-widgets] driver:', error);
+    res.status(500).json({ error: 'Fahrer konnte nicht eingetragen werden' });
+  }
+});
+
+router.put('/settings', authenticateAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  const { day_goal, driver_assign, weather } = req.body || {};
+  if (day_goal !== undefined && !(Number.isInteger(day_goal) && day_goal >= 0 && day_goal <= 100_000)) { res.status(400).json({ error: 'Tagesziel: ganze Zahl zwischen 0 und 100.000' }); return; }
+  try {
+    if (day_goal !== undefined) await setSetting(DAY_GOAL, String(day_goal));
+    if (typeof driver_assign === 'boolean') await setSetting(DRIVER_ASSIGN, driver_assign ? '1' : '0');
+    if (typeof weather === 'boolean') await setSetting(WEATHER, weather ? '1' : '0');
+    res.json({ settings: await dashSettings() });
+  } catch (error) {
+    console.error('[dashboard-widgets] settings:', error);
+    res.status(500).json({ error: 'Einstellung konnte nicht gespeichert werden' });
+  }
 });
 
 router.put('/event-sources', authenticateAdmin, async (req: AuthRequest, res: Response): Promise<void> => {

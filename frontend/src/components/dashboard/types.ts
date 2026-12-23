@@ -12,6 +12,9 @@ export type PlanEntry = {
   booking_number: string | null;
   html_link: string | null;
   duration: number;
+  /** Kalendertermin hinter der Fahrt und sein „Ort“-Text; null = steht nicht im Kalender. */
+  uid: string | null;
+  location: string | null;
 };
 
 export type DriverPlan = {
@@ -114,3 +117,12 @@ export type FlightRow = {
 };
 
 export type Flights = { enabled: boolean; budget: { used: number; cap: number }; quota?: { limit: number; remaining: number; resetAt: string; calls?: { customer: number; live: number } } | null; flights: FlightRow[] };
+
+/** GET /api/admin/dashboard-widgets/plan: 7 Tage mit Kalendertermin, Fahrer und Wetter. */
+export type DashSettings = { day_goal: number; driver_assign: boolean; weather: boolean };
+export type DriverChoice = { name: string; kind: 'own' | 'partner' | 'fremd' | 'unknown' };
+export type WeatherHour = { t: string; temp: number; icon: string; slick: boolean };
+export type WeekPlan = {
+  now: string; settings: DashSettings; can_write: boolean; calendar: boolean;
+  entries: PlanEntry[]; conflicts: DriverPlan['conflicts']; choices: DriverChoice[]; weather: WeatherHour[];
+};

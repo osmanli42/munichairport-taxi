@@ -39,16 +39,16 @@ function merge(saved: LayoutEntry[] | null, defaults: LayoutEntry[]): LayoutEntr
   return out;
 }
 
-export function useDashLayout(defaults: LayoutEntry[]) {
+export function useDashLayout(defaults: LayoutEntry[], storeKey = STORE_KEY) {
   const [layout, setLayout] = useState<LayoutEntry[]>(defaults);
   useEffect(() => {
-    try { setLayout(merge(JSON.parse(localStorage.getItem(STORE_KEY) || 'null'), defaults)); } catch { /* ignore */ }
+    try { setLayout(merge(JSON.parse(localStorage.getItem(storeKey) || 'null'), defaults)); } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const save = useCallback((next: LayoutEntry[]) => {
     setLayout(next);
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(next)); } catch { /* ignore */ }
-  }, []);
+    try { localStorage.setItem(storeKey, JSON.stringify(next)); } catch { /* ignore */ }
+  }, [storeKey]);
   const move = (id: string, targetId: string, before: boolean) => {
     if (id === targetId) return;
     const item = layout.find((e) => e.id === id);
@@ -66,14 +66,14 @@ export function useDashLayout(defaults: LayoutEntry[]) {
   const update = (id: string, patch: Partial<LayoutEntry>) => save(layout.map((e) => (e.id === id ? { ...e, ...patch } : e)));
   const reset = () => {
     setLayout(defaults);
-    try { localStorage.removeItem(STORE_KEY); } catch { /* ignore */ }
+    try { localStorage.removeItem(storeKey); } catch { /* ignore */ }
   };
   return { layout, move, step, update, reset };
 }
 
 export type DashLayout = ReturnType<typeof useDashLayout>;
 
-export function DashGrid({ lay, editing, blocks, labels, fixed, onHide }: {
+export function DashGrid({ lay, editing, blocks, labels, fixed, onHide, even }: {
   lay: DashLayout;
   editing: boolean;
   /** Inhalt je Bereich; null/undefined = ausgeblendet oder ohne Daten */
@@ -82,13 +82,15 @@ export function DashGrid({ lay, editing, blocks, labels, fixed, onHide }: {
   /** Bereiche ohne „Ausblenden“ (immer sichtbar) */
   fixed: string[];
   onHide: (id: string) => void;
+  /** Bereiche einer Zeile gleich hoch */
+  even?: boolean;
 }) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ id: string; before: boolean } | null>(null);
   const visible = lay.layout.filter((e) => blocks[e.id] != null).map((e) => e.id);
 
   return (
-    <div className="grid grid-cols-12 items-start gap-5 [grid-auto-flow:dense]">
+    <div className={cn('grid grid-cols-12 gap-5 [grid-auto-flow:dense]', !even && 'items-start')}>
       {lay.layout.map((e) => {
         const node = blocks[e.id];
         if (node == null) return null;
@@ -151,7 +153,7 @@ export function DashGrid({ lay, editing, blocks, labels, fixed, onHide }: {
                 )}
               </div>
             )}
-            <div className={cn(editing && 'pointer-events-none select-none')}>{node}</div>
+            <div className={cn(editing && 'pointer-events-none select-none', even && !editing && 'h-full [&>*]:h-full')}>{node}</div>
           </div>
         );
       })}

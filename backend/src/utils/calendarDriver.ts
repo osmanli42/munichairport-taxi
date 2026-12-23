@@ -26,3 +26,32 @@ export function driverTokens(location: string): string[] {
   }
   return out;
 }
+
+const SIGNS = String.raw`(?:[\s☀-➿️\u{1F000}-\u{1FAFF}]|\*+[^*]*\*+)*`;
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const FREMDTAXI = 'Fremdtaxi';
+
+/**
+ * Fahrer am Ende des „Ort“-Felds setzen, ersetzen oder (leere Liste) entfernen — alles davor bleibt stehen:
+ * „✅ Bus3 KK bende Saban“ → „✅ Bus3 KK bende M.ALi“. null = nicht eindeutig, dann von Hand ändern.
+ * isDriver sagt, ob ein Wort ein bekannter Fahrer ist; Hotelnamen und Notizen werden nie ersetzt.
+ */
+export function withDrivers(location: string, drivers: string[], isDriver: (name: string) => boolean): string | null {
+  const text = location.normalize('NFC');
+  const current = driverTokens(text);
+  let base = text;
+  if (current[0] === FREMDTAXI) base = text.replace(/\s*taxi\s+gitti/i, '');
+  else if (current.some(isDriver)) {
+    if (!current.every(isDriver)) return null;
+    const names = current.map(escapeRe).join(String.raw`[,;:]*\s*(?:&|\+|und)\s*`);
+    const at = text.match(new RegExp(String.raw`(?:^|\s)${names}[,;:]*(?:\s+\p{L}\.)?(?=${SIGNS}$)`, 'iu'));
+    if (!at || at.index === undefined) return null;
+    base = text.slice(0, at.index) + text.slice(at.index + at[0].length);
+  }
+  base = base.trimEnd();
+  const name = drivers[0] === FREMDTAXI ? 'Taxi gitti' : drivers.join(' & ');
+  const next = [base, name].filter(Boolean).join(' ').trimStart();
+  // Gegenprobe: so liest es der Fahrerplan danach
+  const read = driverTokens(next).filter((t) => t === FREMDTAXI || isDriver(t));
+  return read.length === drivers.length && read.every((t, i) => t.toLowerCase() === drivers[i].toLowerCase()) ? next : null;
+}
