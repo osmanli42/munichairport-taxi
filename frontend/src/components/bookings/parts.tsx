@@ -8,6 +8,8 @@ import { TONE, type Tone } from '../dashboard/cockpit/model';
 import { BTN } from '../dispo/parts';
 import { STATUS, type Row, type Stage } from './model';
 
+/** Seitlich wischbar ohne Balken: Safari zeigt sonst zwei davon und schneidet den Inhalt unten ab */
+export const SWIPE = 'overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 export const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-1';
 
 export function Tag({ tone, title, className, children }: { tone: Tone; title?: string; className?: string; children: ReactNode }) {
@@ -44,7 +46,7 @@ export const StageIcon = ({ stage, size = 16 }: { stage: Stage; size?: number })
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T | null; options: Array<[T, string]>; onChange: (v: T) => void; label: string }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex max-w-full overflow-x-auto rounded-lg bg-gray-100 p-1">
+    <div role="group" aria-label={label} className={cn('inline-flex max-w-full rounded-lg bg-gray-100 p-1', SWIPE)}>
       {options.map(([v, text]) => <button key={v} type="button" aria-pressed={value === v} onClick={() => onChange(v)}
         className={cn('min-h-[36px] whitespace-nowrap rounded-md px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500', value === v ? 'bg-white text-primary-700 shadow-sm' : 'text-gray-600 hover:text-gray-900')}>{text}</button>)}
     </div>

@@ -160,7 +160,11 @@ export default function BookingDrawer({ b, leg, now, queue, drivers, autoInvoice
           </div>
           {warn.length > 0 && !off && <ul className="space-y-1.5 rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-900">{warn.map(w => <li key={w} className="flex gap-2"><AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden />{w}</li>)}</ul>}
 
-          <div className={cn(section, 'space-y-4')}><Leg b={b} leg="hin" label={round ? 'Hinfahrt' : undefined} />{round && <Leg b={b} leg="rueck" label="Rückfahrt" />}</div>
+          <div className={cn(section, 'space-y-4')}>
+            <Leg b={b} leg="hin" label={round ? 'Hinfahrt' : undefined} />{round && <Leg b={b} leg="rueck" label="Rückfahrt" />}
+            <ul className="space-y-2 text-sm text-gray-800">{facts.map(({ Icon, text: t }) => <li key={t} className="flex gap-2.5"><Icon size={16} className="mt-0.5 shrink-0 text-gray-400" aria-hidden /><span className="min-w-0 whitespace-pre-line break-words">{t}</span></li>)}
+              {b.email && <li className="pl-[26px]"><a href={`mailto:${b.email}`} className="break-all text-primary-600 hover:underline">{b.email}</a></li>}</ul>
+          </div>
 
           {!off && <div className={cn(section, 'space-y-3')}>
             <BookingTrackingPanel key={b.id} booking={b} onChanged={act.changed} />
@@ -185,9 +189,6 @@ export default function BookingDrawer({ b, leg, now, queue, drivers, autoInvoice
             <h4 className={h4}>Rechnung</h4>
             <InvoiceSection b={b} now={now} via={autoInvoice} busy={busy} act={act} onAskAddress={b.phone && !off ? () => setText({ key: 'invoice', value: askInvoiceText(b) }) : null} />
           </div>
-
-          <ul className={cn(section, 'space-y-2 text-sm text-gray-800')}>{facts.map(({ Icon, text: t }) => <li key={t} className="flex gap-2.5"><Icon size={16} className="mt-0.5 shrink-0 text-gray-400" aria-hidden /><span className="min-w-0 whitespace-pre-line break-words">{t}</span></li>)}
-            {b.email && <li className="pl-[26px]"><a href={`mailto:${b.email}`} className="break-all text-primary-600 hover:underline">{b.email}</a></li>}</ul>
 
           {b.phone && !off && (
             <div className={section} ref={msg}>

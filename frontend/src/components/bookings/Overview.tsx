@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { addDays, dayLabel, plural } from '../dashboard/shared';
 import { euro, money } from '../dashboard/cockpit/model';
 import { dayFilter, Filters, Overview as Data, QUEUE, relDay, sameFilters, Sum } from './model';
-import { FOCUS } from './parts';
+import { FOCUS, SWIPE } from './parts';
 
 const WORTH = 'Summe der Buchungspreise, auch von abgegebenen Fahrten. Fahrten, die nur im Google Kalender stehen, zählt das Dashboard mit.';
 
@@ -84,12 +84,12 @@ export default function Overview({ data, narrow, filters, onFilter, onStrip }: {
       <section aria-label="Fahrten je Tag" className="rounded-2xl bg-white p-2 shadow-sm ring-1 ring-gray-200/70">
         <div className="flex items-stretch gap-1">
           <button type="button" onClick={() => onStrip(addDays(first, -7))} aria-label="Eine Woche zurück" className={cn('flex w-8 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100', FOCUS)}><ChevronLeft size={18} /></button>
-          <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+          <div className={cn('flex min-w-0 flex-1 gap-0.5', SWIPE)}>
             {strip.map(d => {
               const on = !!filters.date_from && !!filters.date_to && d.date >= filters.date_from && d.date <= filters.date_to, past = d.date < today;
               return (
                 <button key={d.date} type="button" aria-pressed={on} onClick={e => pickDay(d.date, e.shiftKey)} title={`${dayLabel(d.date, { weekday: 'long', day: '2-digit', month: 'long' })}: ${plural(d.count, 'Buchung', 'Buchungen')}, ${money(d.revenue)}\nUmschalt-Klick wählt einen Zeitraum`}
-                  className={cn('flex min-w-[54px] flex-1 flex-col items-center rounded-xl px-1 pb-1.5 pt-1.5 transition-colors', FOCUS, on ? 'bg-primary-600 text-white' : d.date === today ? 'bg-primary-50 text-gray-900 hover:bg-primary-100' : 'text-gray-900 hover:bg-gray-100')}>
+                  className={cn('flex min-w-[46px] flex-1 flex-col items-center rounded-xl pb-1.5 pt-1.5 transition-colors', FOCUS, on ? 'bg-primary-600 text-white' : d.date === today ? 'bg-primary-50 text-gray-900 hover:bg-primary-100' : 'text-gray-900 hover:bg-gray-100')}>
                   <span className={cn('text-xs font-medium', on ? 'text-primary-100' : d.date === today ? 'font-bold text-primary-700' : 'text-gray-500')}>{d.date === today ? 'Heute' : d.date === tomorrow ? 'Morgen' : dayLabel(d.date, { weekday: 'short' })}</span>
                   <span className="text-xs font-semibold tabular-nums">{dayLabel(d.date, { day: '2-digit', month: '2-digit' })}</span>
                   <span className="mt-1 flex h-7 w-full items-end justify-center" aria-hidden><span className={cn('w-5 rounded-t', on ? 'bg-gold-400' : past ? 'bg-gray-300' : 'bg-primary-400')} style={{ height: d.count ? `${Math.max(12, (d.count / max) * 100)}%` : '2px' }} /></span>

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { AlertTriangle, Check, CheckCheck, Copy, Download, X } from 'lucide-react';
 import { waLink } from '@/lib/tracking';
 import { cn } from '@/lib/utils';
+import { SWIPE } from './parts';
 import { dayLabel, plural, wall } from '../dashboard/shared';
 import { driverText, money } from '../dashboard/cockpit/model';
 import { completeEffects, legOf, Filters, rideOf, Row } from './model';
@@ -37,7 +38,7 @@ export default function BulkBar({ list, filters, now, busy, onConfirm, onComplet
           <div className="mt-2 flex gap-2"><button type="button" autoFocus onClick={() => { setAsk(false); onComplete(open); }} className={cn(btn, 'bg-gold-400 text-primary-900 hover:bg-gold-300')}>Ja, abschließen</button><button type="button" onClick={() => setAsk(false)} className={btn}>Abbrechen</button></div>
         </div>
       )}
-      <div className="flex max-w-full items-center gap-1 overflow-x-auto p-2">
+      <div className={cn('flex max-w-full items-center gap-1 p-2', SWIPE)}>
         <p className="shrink-0 whitespace-nowrap px-2 text-sm leading-tight"><b className="font-bold text-gold-400">{list.length} ausgewählt</b><span className="block text-xs text-primary-100">{busy || `${money(sum)}${days ? `, ${days}` : ''}`}</span></p>
         {fresh.length > 0 && <button type="button" disabled={!!busy} onClick={() => onConfirm(fresh)} className={btn}><Check size={15} aria-hidden />{fresh.length} bestätigen</button>}
         {open.length > 0 && <button type="button" disabled={!!busy} aria-expanded={ask} onClick={() => setAsk(a => !a)} className={btn}><CheckCheck size={15} aria-hidden />{open.length} abschließen</button>}
