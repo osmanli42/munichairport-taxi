@@ -23,6 +23,10 @@ const PRIVATE_KEYS = ['flight_quota_state', 'night_confirm_partner_email', 'nigh
   'autopilot_min_score', 'autopilot_holdout_pct', 'autopilot_weekly_budget', 'smart_rabatt_started_at',
   'smart_signal_quiet_day', 'smart_signal_gap', 'leer_own_car_only', 'leer_to_airport_only', 'smart_gap_days', 'smart_target_enabled', 'smart_target_low', 'smart_target_high', 'smart_target_low_pct', 'smart_target_high_pct', 'smart_signal_behavior', 'smart_signal_early', 'smart_early_days', 'smart_signal_usual_quiet', 'smart_signal_long', 'smart_busy_hours', 'smart_price_notice_enabled', 'smart_source', 'smart_direction', 'smart_ignore_pg_floor', 'smart_engine3_at'];
 
+// Interne Werte, die nur der Server selbst liest (Google-Ads-Skript-Token, Ads-Coach-Stand) sowie alles,
+// was nach Zugangsdaten aussieht: weder öffentlich noch in /private ausgeben.
+const INTERNAL_KEY = /^ads_|token|secret|passw|api_?key/i;
+
 // GET /api/settings/private - Admin-only settings
 router.get('/private', authenticateAdmin, async (_req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -45,7 +49,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     const rows = await query<SettingRow>('SELECT setting_key, setting_value FROM settings');
     const settings: Record<string, string> = {};
     for (const row of rows) {
-      if (PRIVATE_KEYS.includes(row.setting_key)) continue;
+      if (PRIVATE_KEYS.includes(row.setting_key) || INTERNAL_KEY.test(row.setting_key)) continue;
       settings[row.setting_key] = row.setting_value;
     }
     res.json(settings);
