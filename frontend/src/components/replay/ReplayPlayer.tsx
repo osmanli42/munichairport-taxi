@@ -10,12 +10,13 @@ import 'rrweb/dist/rrweb.min.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, ChevronLeft, ChevronRight, Copy, FastForward, Gauge, Link2, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen,
-  Pause, Play, RefreshCw, RotateCcw, RotateCw, SkipForward, Star, StickyNote, X,
+  Pause, Play, RefreshCw, RotateCcw, RotateCw, SkipForward, Star, StickyNote, X, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import {
   API_BASE, KIND_STYLE, RecordingDetail, RecordingRow, TItem, TKind, Timeline,
   buildTimeline, fmtClock, fmtDuration, narrate, recSeconds, recordedViewport,
 } from './lib';
+import { useSmallScreen } from './useSmallScreen';
 
 const SPEEDS = [1, 2, 4, 8, 16];
 const MAJOR: TKind[] = ['page', 'rage', 'field_error', 'tech_error', 'call', 'price', 'away', 'copy'];
@@ -72,7 +73,14 @@ export default function ReplayPlayer({
   const [skipping, setSkipping] = useState(false);
   const [vp, setVp] = useState<{ width: number; height: number }>({ width: 1280, height: 720 });
   const [avail, setAvail] = useState<{ w: number; h: number }>({ w: 800, h: 500 });
-  const [isFs, setIsFs] = useState(false);
+  const [realFs, setIsFs] = useState(false);
+  // iPhone sayfa parçasını tam ekran yapamaz: telefonda oynatıcı pencerenin tamamını kaplar
+  const small = useSmallScreen();
+  const [coverOn, setCover] = useState(false);
+  const cover = coverOn && small;
+  const isFs = realFs || cover;
+  const [zoomOn, setZoom] = useState(false);
+  const [winH, setWinH] = useState(800);
   const [copied, setCopied] = useState(false);
   const [speed, setSpeed] = useState<number>(() => readPref('replay.speed', 2));
   const [skipInactive, setSkipInactive] = useState<boolean>(() => readPref('replay.skip', true));
@@ -222,19 +230,30 @@ export default function ReplayPlayer({
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
 
+  useEffect(() => {
+    const f = () => setWinH(window.innerHeight);
+    f(); window.addEventListener('resize', f);
+    return () => window.removeEventListener('resize', f);
+  }, []);
+
   const isPhone = row.ua_device === 'mobile' || vp.width < 600;
-  const chromeH = isPhone ? 20 : 34;   // çerçeve kenarları / tarayıcı çubuğu
-  const chromeW = isPhone ? 20 : 2;
+  const chromeH = small ? 0 : isPhone ? 20 : 34;   // çerçeve kenarları / tarayıcı çubuğu
+  const chromeW = small ? 0 : isPhone ? 20 : 2;
+  const gap = small ? 0 : 8;
+  // Bilgisayar kaydı telefona sığınca okunmaz: büyütülür, parmakla kaydırılır
+  const zoom = zoomOn && small && !isPhone;
   // Sahne yüksekliği kaydın en-boy oranına göre: masaüstü kayıtta altta boş siyah alan
   // kalmasın, telefon kaydında dikey alan tam kullanılsın.
   const maxStageH = typeof window !== 'undefined' ? Math.min(window.innerHeight * 0.72, 680) : 620;
-  const stageH = isPhone
+  const stageH = small
+    ? Math.max(200, Math.min(winH - 215, (avail.w * vp.height) / vp.width * (zoom ? 2.5 : 1)))
+    : isPhone
     ? maxStageH
     : Math.max(260, Math.min(maxStageH, ((avail.w - chromeW - 8) * vp.height) / vp.width + chromeH + 16));
-  const scale = Math.max(0.1, Math.min(
-    (avail.w - chromeW - 8) / vp.width,
-    (avail.h - chromeH - 8) / vp.height,
-    1,
+  const scale = zoom ? (avail.w / vp.width) * 2.5 : Math.max(0.1, Math.min(
+    (avail.w - chromeW - gap) / vp.width,
+    (avail.h - chromeH - gap) / vp.height,
+    small ? 1.25 : 1,
   ));
 
   // ---------------------------------------------------------------------------
@@ -272,9 +291,10 @@ export default function ReplayPlayer({
   const toggleFs = useCallback(() => {
     const el = rootRef.current;
     if (!el) return;
+    if (small) { setCover(v => !v); return; }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else el.requestFullscreen?.().catch(() => {});
-  }, []);
+  }, [small]);
 
   const saveMark = useCallback(async (patch: MarkPatch) => {
     onMark(row.session_id, patch);
@@ -333,10 +353,10 @@ export default function ReplayPlayer({
   return (
     <div
       ref={rootRef}
-      className={`flex flex-col gap-3 min-w-0 w-full ${isFs ? 'bg-slate-950 p-4 h-screen' : fill ? 'h-full' : ''}`}
+      className={`flex flex-col gap-3 min-w-0 w-full ${cover ? 'fixed inset-0 z-[90] bg-slate-950' : isFs ? 'bg-slate-950 p-4 h-screen' : fill ? (small ? 'h-full overflow-y-auto overscroll-contain' : 'h-full') : ''}`}
     >
       {/* Üst çubuk */}
-      <div className="flex items-center gap-2 flex-wrap">
+      <div className={`flex items-center gap-2 flex-wrap ${cover ? 'hidden' : small ? 'order-2 px-3' : ''}`}>
         <div className="flex items-center rounded-lg bg-slate-100 p-0.5">
           <button onClick={onPrev} disabled={!onPrev} title="Önceki (P)"
             className="p-1.5 rounded-md text-slate-600 hover:bg-white disabled:opacity-30 disabled:hover:bg-transparent">
@@ -348,7 +368,7 @@ export default function ReplayPlayer({
             <ChevronRight size={16} />
           </button>
         </div>
-        <div className={`text-xs ${isFs ? 'text-slate-300' : 'text-slate-500'} flex items-center gap-1.5 min-w-0`}>
+        <div className={`text-xs ${isFs ? 'text-slate-300' : 'text-slate-500'} flex items-center gap-x-1.5 min-w-0 ${small ? 'flex-wrap order-last basis-full' : ''}`}>
           <span className="tabular-nums">{new Date(row.recorded_from).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</span>
           <span>·</span>
           <span>{fmtDuration(recSeconds(row))}</span>
@@ -391,7 +411,7 @@ export default function ReplayPlayer({
 
       {/* Özet + not */}
       {!isFs && detail && (
-        <div className="rounded-xl bg-gradient-to-br from-violet-50 to-fuchsia-50/60 ring-1 ring-violet-100 px-4 py-3">
+        <div className={`rounded-xl bg-gradient-to-br from-violet-50 to-fuchsia-50/60 ring-1 ring-violet-100 px-4 py-3 ${small ? 'order-3 mx-3' : ''}`}>
           <p className="text-[13px] leading-relaxed text-slate-700">{summary ?? narrate(row, tl)}</p>
           {noteOpen && (
             <textarea
@@ -407,22 +427,22 @@ export default function ReplayPlayer({
         </div>
       )}
 
-      <div className={`grid gap-3 ${isFs ? 'flex-1 min-h-0 grid-cols-[minmax(0,1fr)_300px]' : fill ? 'flex-1 min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)]'}`}>
+      <div className={small ? (cover ? 'flex min-h-0 flex-1 flex-col' : 'contents') : `grid gap-3 ${isFs ? 'flex-1 min-h-0 grid-cols-[minmax(0,1fr)_300px]' : fill ? 'flex-1 min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)]'}`}>
         {/* Sahne + kontroller */}
-        <div className={`flex flex-col min-w-0 rounded-2xl bg-slate-950 overflow-hidden ${fill ? 'min-h-0' : ''}`}>
+        <div className={`flex flex-col min-w-0 bg-slate-950 overflow-hidden ${small ? (cover ? 'flex-1 min-h-0' : 'order-1 shrink-0') : fill ? 'rounded-2xl min-h-0' : 'rounded-2xl'}`}>
           <div
             ref={stageRef}
-            className={`relative flex items-center justify-center ${isFs || fill ? 'flex-1 min-h-0' : ''}`}
-            style={{ ...(isFs || fill ? {} : { height: stageH }), backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.12) 1px, transparent 0)', backgroundSize: '18px 18px' }}
+            className={`relative flex ${zoom ? 'items-start justify-start overflow-auto overscroll-contain' : 'items-center justify-center'} ${isFs || (fill && !small) ? 'flex-1 min-h-0' : ''}`}
+            style={{ ...(isFs || (fill && !small) ? {} : { height: stageH }), backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.12) 1px, transparent 0)', backgroundSize: '18px 18px' }}
           >
             {/* Cihaz çerçevesi */}
             <div
-              className={isPhone
+              className={small ? 'shrink-0' : isPhone
                 ? 'rounded-[1.6rem] bg-black p-[10px] shadow-2xl ring-1 ring-white/10'
                 : 'rounded-lg overflow-hidden shadow-2xl ring-1 ring-white/10 bg-slate-800'}
               style={{ visibility: status === 'ready' ? 'visible' : 'hidden' }}
             >
-              {!isPhone && (
+              {!isPhone && !small && (
                 <div className="h-8 flex items-center gap-2 px-3 bg-slate-800 border-b border-white/5">
                   <span className="flex gap-1.5">
                     <i className="w-2.5 h-2.5 rounded-full bg-red-400/80" />
@@ -435,7 +455,7 @@ export default function ReplayPlayer({
                 </div>
               )}
               <div
-                className={`overflow-hidden bg-white ${isPhone ? 'rounded-[1.1rem]' : ''}`}
+                className={`overflow-hidden bg-white ${isPhone && !small ? 'rounded-[1.1rem]' : ''}`}
                 style={{ width: vp.width * scale, height: vp.height * scale }}
               >
                 <div
@@ -447,7 +467,7 @@ export default function ReplayPlayer({
             </div>
 
             {/* Sahneye tıklayınca oynat/durdur */}
-            {status === 'ready' && (
+            {status === 'ready' && !zoom && (
               <button
                 aria-label={playing ? 'Durdur' : 'Oynat'}
                 onClick={togglePlay}
@@ -488,21 +508,34 @@ export default function ReplayPlayer({
           </div>
 
           {/* Zaman çizelgesi + kontroller */}
-          <div className="px-4 pt-2 pb-3 bg-slate-900 border-t border-white/5">
+          <div className="px-3 sm:px-4 pt-2 pb-3 bg-slate-900 border-t border-white/5" style={cover ? { paddingBottom: 'max(12px, env(safe-area-inset-bottom))' } : undefined}>
             <Scrubber total={total} time={time} items={tl.items} inactive={tl.inactive} onSeek={seek} />
-            <div className="flex items-center gap-1.5 mt-1 text-slate-300 flex-wrap">
+            <div className={`flex items-center gap-1.5 mt-1 text-slate-300 ${small ? '' : 'flex-wrap'}`}>
               <button onClick={togglePlay} disabled={status !== 'ready'} title="Oynat / durdur (Boşluk)"
                 className="w-9 h-9 grid place-items-center rounded-full bg-white text-slate-900 hover:bg-violet-100 disabled:opacity-40">
                 {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} className="ml-0.5" fill="currentColor" />}
               </button>
               <button onClick={() => seek(time - 10_000)} title="10 sn geri (←)" className="p-2 rounded-lg hover:bg-white/10"><RotateCcw size={15} /></button>
               <button onClick={() => seek(time + 10_000)} title="10 sn ileri (→)" className="p-2 rounded-lg hover:bg-white/10"><RotateCw size={15} /></button>
-              <button onClick={nextMoment} title="Sonraki önemli an (E)" className="px-2 py-1.5 rounded-lg hover:bg-white/10 text-xs flex items-center gap-1">
-                <SkipForward size={14} /> Sonraki an
+              <button onClick={nextMoment} title="Sonraki önemli an (E)" className={`px-2 ${small ? 'min-h-[40px]' : 'py-1.5'} shrink-0 whitespace-nowrap rounded-lg hover:bg-white/10 text-xs flex items-center gap-1`}>
+                <SkipForward size={14} /> Sonraki{small ? '' : ' an'}
               </button>
-              <span className="text-xs tabular-nums text-slate-400 ml-1">{fmtClock(time)} / {fmtClock(total)}</span>
+              <span className="text-xs tabular-nums text-slate-400 ml-1 whitespace-nowrap">{fmtClock(time)}{small ? '' : ` / ${fmtClock(total)}`}</span>
 
-              <div className="ml-auto flex items-center gap-1.5 flex-wrap justify-end">
+              {small ? (
+                <div className="ml-auto flex items-center gap-1">
+                  {!isPhone && (
+                    <button onClick={() => setZoom(v => !v)} aria-label={zoom ? 'Sığdır' : 'Büyüt'} className="w-10 h-10 grid place-items-center rounded-lg bg-white/5">
+                      {zoom ? <ZoomOut size={17} /> : <ZoomIn size={17} />}
+                    </button>
+                  )}
+                  <button onClick={() => { const l = SPEEDS.slice(0, 4); setSpeed(l[(l.indexOf(speed) + 1) % l.length]); }} aria-label={`Hız ${speed} kat, değiştir`}
+                    className="min-w-[40px] h-10 rounded-lg bg-violet-500 text-white text-xs font-semibold tabular-nums">{speed}×</button>
+                  <button onClick={toggleFs} aria-label={cover ? 'Küçült' : 'Tam ekran'} className="w-10 h-10 grid place-items-center rounded-lg bg-white/10 text-white">
+                    {cover ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+                  </button>
+                </div>
+              ) : <div className="ml-auto flex items-center gap-1.5 flex-wrap justify-end">
                 <div className="flex items-center rounded-lg bg-white/5 p-0.5" title="Hız (1–5)">
                   <Gauge size={13} className="mx-1.5 text-slate-500 hidden sm:block" />
                   {SPEEDS.map(s => (
@@ -517,13 +550,19 @@ export default function ReplayPlayer({
                 <button onClick={toggleFs} title="Tam ekran (F)" className="p-2 rounded-lg hover:bg-white/10">
                   {isFs ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
                 </button>
-              </div>
+              </div>}
             </div>
           </div>
         </div>
 
         {/* Olay akışı */}
-        <EventLog
+        {small && !cover && (
+          <div className="order-2 flex justify-between px-3 text-slate-600">
+            <Toggle on={skipInactive} onChange={setSkipInactive} label="Boşlukları atla" named />
+            <Toggle on={autoNext} onChange={setAutoNext} label="Oto. sonraki" named />
+          </div>
+        )}
+        {!cover && <EventLog
           items={logItems}
           time={time}
           onSeek={(ms) => seek(Math.max(0, ms - 1000))}
@@ -532,20 +571,21 @@ export default function ReplayPlayer({
           clickCount={tl.clickCount}
           dark={isFs}
           fill={fill}
-        />
+          small={small}
+        />}
       </div>
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+function Toggle({ on, onChange, label, named }: { on: boolean; onChange: (v: boolean) => void; label: string; named?: boolean }) {
   return (
-    <button onClick={() => onChange(!on)} className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-white/10 text-[11px]">
-      <span className={`relative w-7 h-4 rounded-full transition-colors ${on ? 'bg-violet-500' : 'bg-slate-600'}`}>
+    <button role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={`flex items-center gap-1.5 rounded-lg ${named ? 'min-h-[40px] text-xs' : 'px-2 py-1.5 hover:bg-white/10 text-[11px]'}`}>
+      <span className={`relative w-7 h-4 rounded-full transition-colors ${on ? 'bg-violet-500' : named ? 'bg-slate-300' : 'bg-slate-600'}`}>
         <span className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all ${on ? 'left-3.5' : 'left-0.5'}`} />
       </span>
-      <span className="hidden sm:inline">{label}</span>
+      <span className={named ? '' : 'hidden sm:inline'}>{label}</span>
     </button>
   );
 }
@@ -651,10 +691,10 @@ function Scrubber({
 // Oynatmayla senkron olay akışı — o an vurgulanır, tıklanınca 1 sn öncesine atlar
 // ---------------------------------------------------------------------------
 function EventLog({
-  items, time, onSeek, showClicks, onToggleClicks, clickCount, dark, fill,
+  items, time, onSeek, showClicks, onToggleClicks, clickCount, dark, fill, small,
 }: {
   items: TItem[]; time: number; onSeek: (ms: number) => void;
-  showClicks: boolean; onToggleClicks: () => void; clickCount: number; dark: boolean; fill?: boolean;
+  showClicks: boolean; onToggleClicks: () => void; clickCount: number; dark: boolean; fill?: boolean; small?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const hovering = useRef(false);
@@ -673,7 +713,7 @@ function EventLog({
   }, [current]);
 
   return (
-    <div className={`flex flex-col min-h-0 rounded-2xl ring-1 ${dark ? 'bg-slate-900 ring-white/10' : 'bg-white ring-slate-200'} overflow-hidden ${dark ? '' : fill ? 'max-h-32 lg:max-h-none' : 'max-h-72'}`}>
+    <div className={`flex flex-col min-h-0 rounded-2xl ring-1 ${dark ? 'bg-slate-900 ring-white/10' : 'bg-white ring-slate-200'} overflow-hidden ${dark ? '' : small ? 'order-4 mx-3 mb-3 h-72 shrink-0' : fill ? 'max-h-32 lg:max-h-none' : 'max-h-72'}`}>
       <div className={`flex items-center justify-between px-3 py-2 border-b ${dark ? 'border-white/10 text-slate-300' : 'border-slate-100 text-slate-600'}`}>
         <span className="text-xs font-semibold">Olay akışı <span className="font-normal opacity-60">· {items.length}</span></span>
         <button onClick={onToggleClicks} className="text-[11px] text-violet-500 hover:text-violet-700">

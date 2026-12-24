@@ -1,6 +1,7 @@
 'use client';
 
 // Sinema modu: kayıtlar arka arkaya, tam ekran. Solda sıra, ortada sahne, sağda "ne oldu, nerede bıraktı".
+import { useSmallScreen } from '../useSmallScreen';
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, ArrowRight, Check, ChevronLeft, ChevronRight, Clapperboard, ExternalLink, FastForward, Keyboard, Link2, MapPin, Maximize2, Minimize2, Pause, Play,
@@ -73,7 +74,8 @@ export default function Cinema({ row, run, list, board, token, from, onOpen, onC
     ro.observe(stage.current);
     return () => ro.disconnect();
   }, []);
-  const phone = row.device === 'mobile' || p.vp.width < 600, cw = phone ? 18 : 2, ch = phone ? 18 : 34, scale = Math.max(0.05, Math.min((box.w - cw - 24) / p.vp.width, (box.h - ch - 24) / p.vp.height, 1));
+  const small = useSmallScreen();
+  const phone = row.device === 'mobile' || p.vp.width < 600, cw = small ? 0 : phone ? 42 : 26, ch = small ? 0 : phone ? 42 : 58, scale = Math.max(0.05, Math.min((box.w - cw) / p.vp.width, (box.h - ch) / p.vp.height, small ? 1.25 : 1));
 
   const go = (r: Row | null) => { if (r) onOpen(r.id, 0); };
   const jump = () => { const m = moments.find(x => KIND[x.k].major && x.at > p.time + 1500); if (m) p.seek(m.at - 1000, true); };
@@ -130,10 +132,10 @@ export default function Cinema({ row, run, list, board, token, from, onOpen, onC
 
         <div className="flex min-h-0 min-w-0 flex-col">
           {/* Sahne */}
-          <div ref={stage} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden max-lg:h-[62vh] max-lg:flex-none" style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.16) 1px, transparent 0)', backgroundSize: '20px 20px' }}>
-            <div className={phone ? 'rounded-[1.6rem] bg-black p-[9px] shadow-2xl ring-1 ring-white/20' : 'overflow-hidden rounded-lg bg-primary-800 shadow-2xl ring-1 ring-white/20'} style={{ visibility: p.status === 'ready' ? 'visible' : 'hidden' }}>
-              {!phone && <div className="flex h-8 items-center gap-2 border-b border-white/10 px-3"><span className="flex gap-1.5" aria-hidden><i className="h-2.5 w-2.5 rounded-full bg-white/25" /><i className="h-2.5 w-2.5 rounded-full bg-white/25" /><i className="h-2.5 w-2.5 rounded-full bg-white/25" /></span><span className="min-w-0 flex-1 truncate rounded bg-primary-900/70 px-2 py-0.5 text-center text-xs text-primary-100">{row.site === 'fmt' ? 'flughafen-muenchen-taxi.de' : 'flughafen-muenchen.taxi'}{pageNow ? ` · ${pageNow.label}` : ''}</span></div>}
-              <div className={cn('overflow-hidden bg-white', phone && 'rounded-[1.1rem]')} style={{ width: p.vp.width * scale, height: p.vp.height * scale }}>
+          <div ref={stage} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden max-lg:h-[62vh] max-lg:flex-none max-sm:h-[68vh]" style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.16) 1px, transparent 0)', backgroundSize: '20px 20px' }}>
+            <div className={small ? undefined : phone ? 'rounded-[1.6rem] bg-black p-[9px] shadow-2xl ring-1 ring-white/20' : 'overflow-hidden rounded-lg bg-primary-800 shadow-2xl ring-1 ring-white/20'} style={{ visibility: p.status === 'ready' ? 'visible' : 'hidden' }}>
+              {!phone && !small && <div className="flex h-8 items-center gap-2 border-b border-white/10 px-3"><span className="flex gap-1.5" aria-hidden><i className="h-2.5 w-2.5 rounded-full bg-white/25" /><i className="h-2.5 w-2.5 rounded-full bg-white/25" /><i className="h-2.5 w-2.5 rounded-full bg-white/25" /></span><span className="min-w-0 flex-1 truncate rounded bg-primary-900/70 px-2 py-0.5 text-center text-xs text-primary-100">{row.site === 'fmt' ? 'flughafen-muenchen-taxi.de' : 'flughafen-muenchen.taxi'}{pageNow ? ` · ${pageNow.label}` : ''}</span></div>}
+              <div className={cn('overflow-hidden bg-white', phone && !small && 'rounded-[1.1rem]')} style={{ width: p.vp.width * scale, height: p.vp.height * scale }}>
                 <div ref={p.mount} className="[&_.replayer-wrapper]:!m-0 [&_iframe]:block [&_iframe]:border-0" style={{ width: p.vp.width, height: p.vp.height, transform: `scale(${scale})`, transformOrigin: 'top left' }} />
               </div>
             </div>

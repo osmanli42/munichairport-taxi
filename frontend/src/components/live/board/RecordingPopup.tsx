@@ -53,7 +53,7 @@ export default function RecordingPopup({ token, row, today, label, get, onClose,
           <a href={`/admin?tab=replay&replay=${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer" title="Replay sekmesinde, yeni pencerede aç" className={`${BTN.plain} max-sm:hidden`}><ExternalLink size={15} aria-hidden />Replay&apos;de aç</a>
           <button type="button" onClick={onClose} aria-label="Kaydı kapat" title="Kapat (Esc)" className={BTN.icon}><X size={18} /></button>
         </header>
-        <div className="min-h-0 flex-1 p-3 sm:p-4">
+        <div className="min-h-0 flex-1 md:p-4">
           <ReplayPlayer key={id} fill row={film} token={token} indexLabel={label} summary={story(row, formatPrice)} onPrev={onPrev} onNext={onNext} onMark={onMark} />
         </div>
       </div>
