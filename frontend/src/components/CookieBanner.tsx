@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { Shield, ChevronDown, ChevronUp, Cookie, Lock, Map, BarChart3, Megaphone } from 'lucide-react';
@@ -73,6 +73,19 @@ export default function CookieBanner() {
     }, 800);
     return () => { alive = false; clearTimeout(timer); };
   }, []);
+
+  // Höhe der zugeklappten Leiste als --cookie-bar: der Chat (LiveAssist.tsx) steht so lange darüber.
+  // Sobald gewählt wurde, fällt der Wert weg und der Chat rückt an seinen normalen Platz.
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = document.documentElement, bar = barRef.current;
+    if (!visible || animateOut || style !== 'bottom') { root.style.removeProperty('--cookie-bar'); return; }
+    if (showDetails || !bar || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => root.style.setProperty('--cookie-bar', `${bar.offsetHeight}px`));
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [visible, animateOut, style, showDetails]);
+  useEffect(() => () => { document.documentElement.style.removeProperty('--cookie-bar'); }, []);
 
   function closeWithAnimation(callback: () => void) {
     setAnimateOut(true);
@@ -172,7 +185,7 @@ export default function CookieBanner() {
   if (style === 'bottom') {
     // Leiste unten, ohne Abdunkeln: Seite bleibt benutzbar, bis eine Wahl getroffen ist
     return (
-      <div className={`fixed inset-x-0 bottom-0 z-[999] p-1.5 sm:p-4 pointer-events-none ${animateOut ? 'animate-cookie-out' : 'animate-cookie-in'}`}>
+      <div ref={barRef} className={`fixed inset-x-0 bottom-0 z-[999] p-1.5 sm:p-4 pointer-events-none ${animateOut ? 'animate-cookie-out' : 'animate-cookie-in'}`}>
         <div className="pointer-events-auto mx-auto max-w-3xl bg-white rounded-2xl shadow-[0_8px_40px_rgba(0,0,0,0.25)] ring-1 ring-black/5 overflow-hidden">
           <div className="px-3 py-2 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
             <div className="flex items-start gap-2 sm:gap-2.5 min-w-0 flex-1">

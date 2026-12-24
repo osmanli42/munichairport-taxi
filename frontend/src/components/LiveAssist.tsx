@@ -297,7 +297,7 @@ export default function LiveAssist() {
         type="button"
         onClick={() => { setOpen(true); setAutoMode(false); setUnread(0); }}
         data-floating-button
-        className="fixed z-[60] bottom-[100px] right-4 md:bottom-6 md:right-6 flex items-center gap-2 bg-primary-800 hover:bg-primary-700 text-white pl-4 pr-5 h-14 rounded-full shadow-xl"
+        className="fixed z-[60] bottom-[100px] right-4 md:bottom-[max(24px,var(--cookie-bar,0px))] min-[1040px]:bottom-6 md:right-6 transition-[bottom] duration-300 motion-reduce:transition-none flex items-center gap-2 bg-primary-800 hover:bg-primary-700 text-white pl-4 pr-5 h-14 rounded-full shadow-xl"
         aria-label={t.chat}
       >
         <span className="relative">
@@ -310,15 +310,16 @@ export default function LiveAssist() {
     );
   }
 
+  // --cookie-bar: Höhe der Cookie-Leiste, solange sie offen ist (CookieBanner.tsx) — der Chat steht dann darüber, außer ab 1440 px: dort ist das Textfeld ohnehin frei und „Suchen“ soll nicht verdeckt werden
   return (
     <div
       role="dialog"
       aria-label={agent}
-      className="fixed z-[60] left-3 right-3 bottom-[100px] md:left-auto md:right-6 md:bottom-6 md:w-[370px]"
+      className="fixed z-[60] left-3 right-3 bottom-[max(100px,var(--cookie-bar,0px))] md:left-auto md:right-6 md:bottom-[max(24px,var(--cookie-bar,0px))] min-[1440px]:bottom-6 md:w-[370px] transition-[bottom] duration-300 motion-reduce:transition-none"
       style={{ animation: 'laIn .25s ease-out' }}
     >
       <style>{'@keyframes laIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}'}</style>
-      <div className="bg-white rounded-2xl shadow-[0_16px_48px_rgba(15,27,45,.25)] border border-gray-100 overflow-hidden flex flex-col max-h-[70vh] sm:max-h-[560px]">
+      <div className="bg-white rounded-2xl shadow-[0_16px_48px_rgba(15,27,45,.25)] border border-gray-100 overflow-hidden flex flex-col max-h-[70vh] sm:max-h-[min(560px,calc(100vh_-_var(--cookie-bar,0px)_-_34px))]">
         {/* Kopf */}
         <div className="flex items-center gap-3 px-4 py-3 bg-primary-800 text-white">
           <div className="relative shrink-0">
@@ -337,7 +338,7 @@ export default function LiveAssist() {
         </div>
 
         {/* Verlauf */}
-        <div ref={listRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-2 bg-gray-50 min-h-[140px]">
+        <div ref={listRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-2 bg-gray-50 min-h-[clamp(40px,calc(100vh_-_var(--cookie-bar,0px)_-_180px),140px)]">
           {canChat ? (
             !hasThread && <Bubble from="agent" body={welcome
               ? `${t.welcomeBack(welcome.name ?? null)} ${welcome.last && welcome.last.from && welcome.last.to ? t.againRoute(welcome.last.from, welcome.last.to) : t.againDefault}`
