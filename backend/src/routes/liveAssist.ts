@@ -9,6 +9,7 @@ import {
   createAlert, describeVisit, reactionDetail, ADMIN_EMAIL_DEFAULT, ALERT_KINDS,
   markAdminOnline, isAdminOnline, saveChatImage,
 } from '../services/liveAssist';
+import { cleanTrip, readTrip, tripPath } from '../services/liveQuote';
 import { draftReply, isAiConfigured } from '../services/liveAssistAi';
 
 /**
@@ -20,7 +21,7 @@ import { draftReply, isAiConfigured } from '../services/liveAssistAi';
 const router = Router();
 
 const SESSION_RE = /^[A-Za-z0-9-]{8,64}$/;
-const ACK_EVENTS = new Set(['seen', 'whatsapp', 'callback', 'book', 'dismiss', 'auto_shown']);
+const ACK_EVENTS = new Set(['seen', 'whatsapp', 'callback', 'book', 'trip', 'dismiss', 'auto_shown']);
 const REACTIONS = new Set(['whatsapp', 'callback', 'book']);
 
 function validSession(v: unknown): string | null {
@@ -55,17 +56,28 @@ async function visitSummary(sessionId: string): Promise<string> {
  * Antwort Strecke, Termin, Personen und Preis kennt.
  */
 export async function tripContext(sessionId: string): Promise<any> {
+  // Sucht der Kunde auf der Preisseite neu, gibt es keinen Seitenaufruf, nur einen neueren Entwurf (LiveAssist.tsx)
+  const [draft] = await query<any>(
+    `SELECT d.path, d.updated_at FROM booking_drafts d
+      WHERE d.session_id = ? AND d.path LIKE '%/ergebnisse%'
+        AND d.updated_at > (SELECT MAX(p.viewed_at) FROM visitor_pageviews p WHERE p.session_id = d.session_id)
+        AND d.path <> (SELECT p.path FROM visitor_pageviews p WHERE p.session_id = d.session_id ORDER BY p.id DESC LIMIT 1)`,
+    [sessionId]
+  ).catch(() => []);
   const [row] = await query<any>(
     `SELECT s.city, s.country, s.ua_device, s.utm_source, s.gclid, s.referrer,
        (SELECT p.path FROM visitor_pageviews p WHERE p.session_id = s.session_id
           AND (p.path LIKE '%/ergebnisse%' OR p.path LIKE '%/buchen%') ORDER BY p.id DESC LIMIT 1) AS path,
        (SELECT GROUP_CONCAT(e.target ORDER BY e.id DESC SEPARATOR ';') FROM visitor_events e
-          WHERE e.session_id = s.session_id AND e.type = 'price_shown') AS prices,
+          WHERE e.session_id = s.session_id AND e.type = 'price_shown'
+            -- nur Preise der jetzigen Suche: ein Preis der vorigen Strecke darf nie neben der neuen stehen
+            AND e.occurred_at >= COALESCE((SELECT MAX(p.viewed_at) FROM visitor_pageviews p WHERE p.session_id = s.session_id AND p.path LIKE '%/ergebnisse%'), s.first_seen)) AS prices,
        (SELECT b.booking_number FROM bookings b WHERE b.session_id = s.session_id ORDER BY b.id DESC LIMIT 1) AS booking_number
      FROM visitor_sessions s WHERE s.session_id = ?`,
     [sessionId]
   );
   if (!row) return null;
+  if (draft) { row.path = draft.path; row.prices = null; } // der gemeldete Preis gehört noch zur vorigen Suche
   const qs = new URLSearchParams(row.path && row.path.includes('?') ? row.path.slice(row.path.indexOf('?') + 1) : '');
   // price_shown: "preis|km|fahrzeug" — je Fahrzeug den neuesten Wert
   const prices: Record<string, number> = {};
@@ -167,7 +179,7 @@ router.get('/live-assist/inbox', async (req: Request, res: Response) => {
     const afterId = Math.max(0, parseInt(String(req.query.after_id ?? '0'), 10) || 0);
 
     const rows = await query<any>(
-      `SELECT id, source, template, body, promo_code, attachment_id, created_at FROM live_messages
+      `SELECT id, source, template, body, promo_code, attachment_id, trip, created_at FROM live_messages
         WHERE session_id = ? AND source IN ('admin', 'visitor') AND id > ?
           AND created_at >= NOW() - INTERVAL 6 HOUR
         ORDER BY id LIMIT 100`,
@@ -190,7 +202,11 @@ router.get('/live-assist/inbox', async (req: Request, res: Response) => {
         const [p] = await validCodePromos(r.promo_code);
         if (p) promo = { code: p.code, type: p.type, value: Number(p.value) };
       }
-      messages.push({ id: r.id, from: r.source === 'visitor' ? 'visitor' : 'agent', body: r.body, promo, attachment_id: r.attachment_id, created_at: r.created_at });
+      const ride = readTrip(r.trip);
+      messages.push({
+        id: r.id, from: r.source === 'visitor' ? 'visitor' : 'agent', body: r.body, promo, attachment_id: r.attachment_id, created_at: r.created_at,
+        ...(ride ? { trip: { pickup: ride.pickup, dropoff: ride.dropoff, date: ride.date, time: ride.time, return_date: ride.return_date, return_time: ride.return_time, path: tripPath(ride) } } : {}),
+      });
     }
     res.json({ enabled: true, agent_name: s.agent_name, agent_online: isAdminOnline(), messages });
   } catch (err: any) {
@@ -347,7 +363,7 @@ router.get('/admin/live-assist/promos', authenticateAdmin, async (_req: AuthRequ
   }
 });
 
-// POST /api/admin/live-assist/messages — { session_id, template, body, promo_code? }
+// POST /api/admin/live-assist/messages — { session_id, template, body, promo_code?, image?, trip? }
 router.post('/admin/live-assist/messages', authenticateAdmin, async (req: AuthRequest, res: Response) => {
   try {
     await ensureLiveAssistTables();
@@ -359,6 +375,8 @@ router.post('/admin/live-assist/messages', authenticateAdmin, async (req: AuthRe
     const template = String(req.body?.template || 'custom').slice(0, 40);
     const promoCode = String(req.body?.promo_code || '').trim() || null;
     if (!sessionId || (!body && !req.body?.image && !promoCode)) { res.status(400).json({ error: 'session_id ve mesaj gerekli' }); return; }
+    const ride = req.body?.trip ? cleanTrip(req.body.trip) : null;
+    if (req.body?.trip && !ride) { res.status(400).json({ error: 'Yolculuk bilgileri eksik' }); return; }
 
     const [session] = await query<any>(
       `SELECT session_id FROM visitor_sessions WHERE session_id = ? AND last_seen >= NOW() - INTERVAL 2 MINUTE`,
@@ -379,8 +397,8 @@ router.post('/admin/live-assist/messages', authenticateAdmin, async (req: AuthRe
     }
     markAdminOnline();
     const r = await run(
-      `INSERT INTO live_messages (session_id, source, template, body, promo_code, attachment_id) VALUES (?, 'admin', ?, ?, ?, ?)`,
-      [sessionId, template, body, promoCode, attachmentId]
+      `INSERT INTO live_messages (session_id, source, template, body, promo_code, attachment_id, trip) VALUES (?, 'admin', ?, ?, ?, ?, ?)`,
+      [sessionId, template, body, promoCode, attachmentId, ride ? JSON.stringify(ride) : null]
     );
     res.json({ ok: true, id: r.insertId });
   } catch (err: any) {

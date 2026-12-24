@@ -4,6 +4,7 @@ import { authenticateAdmin } from '../middleware/auth';
 import { getLiveAssistSettings, markAdminOnline } from '../services/liveAssist';
 import { AI_TEXT, AiError, aiPaused, aiState, suggestReplies, translateText } from '../services/liveAi';
 import { chatThread, chatToday, liveChats } from '../services/liveChat';
+import { visitorPrices } from '../services/liveQuote';
 import { liveReplies, resetReply, saveReply } from '../services/liveReplies';
 import { tripContext } from './liveAssist';
 
@@ -33,6 +34,13 @@ router.get('/thread/:id', send(async (req) => {
   markAdminOnline();
   const [messages, context] = await Promise.all([chatThread(id), tripContext(id)]);
   return { messages, context };
+}));
+
+// { session_id, pickup, dropoff, distance_km }: Preise so, wie dieser Besucher sie bekommt
+router.post('/prices', send(async (req) => {
+  const id = session(req.body?.session_id), pickup = String(req.body?.pickup || '').trim().slice(0, 300), dropoff = String(req.body?.dropoff || '').trim().slice(0, 300), km = Number(req.body?.distance_km);
+  if (!pickup || !dropoff || !(km > 0) || km > 5000) throw new Refused(400, 'Güzergâh eksik');
+  return { cars: await visitorPrices(id, pickup, dropoff, km) };
 }));
 
 router.get('/replies', send(async () => ({ replies: await liveReplies() })));

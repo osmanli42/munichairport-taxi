@@ -9,7 +9,7 @@
 import 'rrweb/dist/rrweb.min.css';
 
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, Loader2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Maximize2, X } from 'lucide-react';
 import { API_BASE, recordedViewport } from './lib';
 
 const POLL_MS = 1_500;
@@ -48,7 +48,7 @@ export interface LiveWatchTarget {
 
 type Status = 'loading' | 'waiting' | 'live' | 'not_recorded' | 'error';
 
-export default function LivePlayer({ token, target, stillLive, onClose, onPrev, onNext }: {
+export default function LivePlayer({ token, target, stillLive, onClose, onPrev, onNext, embedded, onExpand }: {
   token: string;
   target: LiveWatchTarget;
   /** still in the Live list (last activity < 60 s) */
@@ -56,6 +56,9 @@ export default function LivePlayer({ token, target, stillLive, onClose, onPrev, 
   onClose: () => void;
   onPrev?: () => void;
   onNext?: () => void;
+  /** nur das Bild mit einer Statuszeile, als Teil einer anderen Ansicht (Live → Canlı destek); keine eigenen Tasten */
+  embedded?: boolean;
+  onExpand?: () => void;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -215,6 +218,7 @@ export default function LivePlayer({ token, target, stillLive, onClose, onPrev, 
 
   // Esc closes, ←/→ switch visitor
   useEffect(() => {
+    if (embedded) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowLeft' && onPrev) onPrev();
@@ -222,7 +226,7 @@ export default function LivePlayer({ token, target, stillLive, onClose, onPrev, 
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, onPrev, onNext]);
+  }, [onClose, onPrev, onNext, embedded]);
 
   const isPhone = target.ua_device === 'mobile' || vp.width < 600;
   const pad = isPhone ? 20 : 2;
@@ -232,6 +236,61 @@ export default function LivePlayer({ token, target, stillLive, onClose, onPrev, 
   const sinceLast = lastEventAt ? Math.max(0, Math.round((now - lastEventAt) / 1000)) : null;
   const idle = sinceLast != null && sinceLast >= 15;
   const ref = target.session_id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase();
+
+  const stage = (
+    <div
+      ref={stageRef}
+      className="relative flex-1 min-h-0 flex items-center justify-center"
+      style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.12) 1px, transparent 0)', backgroundSize: '18px 18px' }}
+    >
+      <div
+        className={isPhone ? 'rounded-[1.6rem] bg-black p-[10px] shadow-2xl ring-1 ring-white/10' : 'rounded-lg overflow-hidden shadow-2xl ring-1 ring-white/10 bg-slate-800'}
+        style={{ visibility: status === 'live' ? 'visible' : 'hidden' }}
+      >
+        <div className={`overflow-hidden bg-white ${isPhone ? 'rounded-[1.1rem]' : ''}`} style={{ width: vp.width * scale, height: vp.height * scale }}>
+          <div
+            ref={mountRef}
+            className="[&_.replayer-wrapper]:!m-0 [&_iframe]:border-0 [&_iframe]:block pointer-events-none"
+            style={{ width: vp.width, height: vp.height, transform: `scale(${scale})`, transformOrigin: 'top left' }}
+          />
+        </div>
+      </div>
+  
+      {status !== 'live' && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-300 text-sm text-center px-6">
+          {status === 'loading' && <><Loader2 className="animate-spin" size={22} /> Bağlanıyor…</>}
+          {status === 'waiting' && <><Loader2 className="animate-spin" size={22} /> Ziyaretçinin ekranı bekleniyor… <span className="text-xs text-slate-500">(ilk görüntü en geç ~10 sn içinde gelir)</span></>}
+          {status === 'not_recorded' && <>Bu oturum kaydedilmiyor (kayıt kapalı veya örnekleme dışında). <span className="text-xs text-slate-500">Replay → Ayarlar'dan kayıt oranını kontrol edin.</span></>}
+          {status === 'error' && <>Bağlantı hatası — tekrar deneniyor…</>}
+        </div>
+      )}
+      {!embedded && !ended && status === 'live' && sinceLast != null && sinceLast >= 60 && (
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-slate-900/90 text-amber-200 text-sm px-4 py-2 rounded-xl ring-1 ring-amber-300/20 text-center">
+          Ziyaretçi {fmtIdle(sinceLast)}&apos;dır bir şey yapmıyor — sayfa açık, ama kaydırma/tıklama yok.
+        </div>
+      )}
+      {!embedded && ended && status === 'live' && (
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-slate-900/90 text-slate-200 text-sm px-4 py-2 rounded-xl ring-1 ring-white/10">
+          Ziyaretçi siteden ayrıldı — son görüntü. Tamamı için <b>Replay</b>.
+        </div>
+      )}
+    </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className="flex h-full min-h-0 flex-col bg-slate-950">
+        <div className="flex min-h-[44px] flex-wrap items-center gap-x-3 px-3 py-1 text-sm text-slate-200">
+          {ended
+            ? <span className="flex items-center gap-1.5 font-semibold text-slate-300"><i className="h-2.5 w-2.5 rounded-full bg-slate-500" /> Ziyaretçi ayrıldı</span>
+            : <span className="flex items-center gap-1.5 font-semibold text-red-400"><i className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500 motion-reduce:animate-none" /> CANLI</span>}
+          {status === 'live' && sinceLast != null && !ended && <span className={idle ? 'text-amber-300' : 'text-emerald-300'}>{idle ? `${fmtIdle(sinceLast)}'dır hareketsiz` : 'şu an aktif'}</span>}
+          {onExpand && <button type="button" onClick={onExpand} className="ml-auto inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 font-semibold hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"><Maximize2 size={15} aria-hidden /> Büyüt</button>}
+        </div>
+        {stage}
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[80] bg-black/70 flex items-center justify-center p-3" onClick={onClose}>
@@ -263,44 +322,7 @@ export default function LivePlayer({ token, target, stillLive, onClose, onPrev, 
           <button onClick={onClose} className="p-1.5 rounded hover:bg-white/10" title="Kapat (Esc)"><X size={18} /></button>
         </div>
 
-        {/* Stage */}
-        <div
-          ref={stageRef}
-          className="relative flex-1 min-h-0 flex items-center justify-center"
-          style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.12) 1px, transparent 0)', backgroundSize: '18px 18px' }}
-        >
-          <div
-            className={isPhone ? 'rounded-[1.6rem] bg-black p-[10px] shadow-2xl ring-1 ring-white/10' : 'rounded-lg overflow-hidden shadow-2xl ring-1 ring-white/10 bg-slate-800'}
-            style={{ visibility: status === 'live' ? 'visible' : 'hidden' }}
-          >
-            <div className={`overflow-hidden bg-white ${isPhone ? 'rounded-[1.1rem]' : ''}`} style={{ width: vp.width * scale, height: vp.height * scale }}>
-              <div
-                ref={mountRef}
-                className="[&_.replayer-wrapper]:!m-0 [&_iframe]:border-0 [&_iframe]:block pointer-events-none"
-                style={{ width: vp.width, height: vp.height, transform: `scale(${scale})`, transformOrigin: 'top left' }}
-              />
-            </div>
-          </div>
-
-          {status !== 'live' && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-300 text-sm text-center px-6">
-              {status === 'loading' && <><Loader2 className="animate-spin" size={22} /> Bağlanıyor…</>}
-              {status === 'waiting' && <><Loader2 className="animate-spin" size={22} /> Ziyaretçinin ekranı bekleniyor… <span className="text-xs text-slate-500">(ilk görüntü en geç ~10 sn içinde gelir)</span></>}
-              {status === 'not_recorded' && <>Bu oturum kaydedilmiyor (kayıt kapalı veya örnekleme dışında). <span className="text-xs text-slate-500">Replay → Ayarlar'dan kayıt oranını kontrol edin.</span></>}
-              {status === 'error' && <>Bağlantı hatası — tekrar deneniyor…</>}
-            </div>
-          )}
-          {!ended && status === 'live' && sinceLast != null && sinceLast >= 60 && (
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-slate-900/90 text-amber-200 text-sm px-4 py-2 rounded-xl ring-1 ring-amber-300/20 text-center">
-              Ziyaretçi {fmtIdle(sinceLast)}&apos;dır bir şey yapmıyor — sayfa açık, ama kaydırma/tıklama yok.
-            </div>
-          )}
-          {ended && status === 'live' && (
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-slate-900/90 text-slate-200 text-sm px-4 py-2 rounded-xl ring-1 ring-white/10">
-              Ziyaretçi siteden ayrıldı — son görüntü. Tamamı için <b>Replay</b>.
-            </div>
-          )}
-        </div>
+        {stage}
       </div>
     </div>
   );

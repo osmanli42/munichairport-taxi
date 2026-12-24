@@ -298,4 +298,6 @@ export function story(r: Row, eur: (n: number) => string): string {
 export const langOf = (path: string | null): 'de' | 'en' | 'tr' => (/^\/en(\/|\?|$)/.test(path || '') ? 'en' : /^\/tr(\/|\?|$)/.test(path || '') ? 'tr' : 'de');
 
 /** Das Chatfenster gibt es nur auf unserer Seite: Bots und Besucher der Partnerseite (fmt) sind nicht erreichbar */
+/** Fenster über der Live-Seite: solange eines offen ist, gehören ihm die Tasten */
+export const MODAL = '.fixed.inset-0.z-50, .fixed.inset-0.z-\\[60\\], .fixed.inset-0.z-\\[70\\], .fixed.inset-0.z-\\[80\\], .fixed.inset-0.z-\\[100\\]';
 export const canChat = (r: Row | null) => !!r && !r.bot && r.site !== 'fmt';

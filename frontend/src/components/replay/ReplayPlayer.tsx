@@ -40,7 +40,7 @@ function isTypingTarget(t: EventTarget | null): boolean {
 export interface MarkPatch { starred?: boolean; watched?: boolean; note?: string | null }
 
 export default function ReplayPlayer({
-  row, token, onPrev, onNext, indexLabel, onMark, onClose, initialSeekMs, wide, onToggleWide,
+  row, token, onPrev, onNext, indexLabel, onMark, onClose, initialSeekMs, wide, onToggleWide, fill, summary,
 }: {
   row: RecordingRow;
   token: string;
@@ -52,6 +52,10 @@ export default function ReplayPlayer({
   initialSeekMs?: number;
   wide?: boolean;
   onToggleWide?: () => void;
+  /** Bulunduğu kutuyu doldurur (Live'daki pencere): sahne kalan yüksekliği alır, olaylar yanda durur */
+  fill?: boolean;
+  /** Otomatik özet yerine gösterilecek metin */
+  summary?: string;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -329,7 +333,7 @@ export default function ReplayPlayer({
   return (
     <div
       ref={rootRef}
-      className={`flex flex-col gap-3 min-w-0 w-full ${isFs ? 'bg-slate-950 p-4 h-screen' : ''}`}
+      className={`flex flex-col gap-3 min-w-0 w-full ${isFs ? 'bg-slate-950 p-4 h-screen' : fill ? 'h-full' : ''}`}
     >
       {/* Üst çubuk */}
       <div className="flex items-center gap-2 flex-wrap">
@@ -388,7 +392,7 @@ export default function ReplayPlayer({
       {/* Özet + not */}
       {!isFs && detail && (
         <div className="rounded-xl bg-gradient-to-br from-violet-50 to-fuchsia-50/60 ring-1 ring-violet-100 px-4 py-3">
-          <p className="text-[13px] leading-relaxed text-slate-700">{narrate(row, tl)}</p>
+          <p className="text-[13px] leading-relaxed text-slate-700">{summary ?? narrate(row, tl)}</p>
           {noteOpen && (
             <textarea
               value={note}
@@ -403,13 +407,13 @@ export default function ReplayPlayer({
         </div>
       )}
 
-      <div className={`grid gap-3 ${isFs ? 'flex-1 min-h-0 grid-cols-[minmax(0,1fr)_300px]' : 'grid-cols-[minmax(0,1fr)]'}`}>
+      <div className={`grid gap-3 ${isFs ? 'flex-1 min-h-0 grid-cols-[minmax(0,1fr)_300px]' : fill ? 'flex-1 min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)]'}`}>
         {/* Sahne + kontroller */}
-        <div className="flex flex-col min-w-0 rounded-2xl bg-slate-950 overflow-hidden">
+        <div className={`flex flex-col min-w-0 rounded-2xl bg-slate-950 overflow-hidden ${fill ? 'min-h-0' : ''}`}>
           <div
             ref={stageRef}
-            className={`relative flex items-center justify-center ${isFs ? 'flex-1 min-h-0' : ''}`}
-            style={{ ...(isFs ? {} : { height: stageH }), backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.12) 1px, transparent 0)', backgroundSize: '18px 18px' }}
+            className={`relative flex items-center justify-center ${isFs || fill ? 'flex-1 min-h-0' : ''}`}
+            style={{ ...(isFs || fill ? {} : { height: stageH }), backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.12) 1px, transparent 0)', backgroundSize: '18px 18px' }}
           >
             {/* Cihaz çerçevesi */}
             <div
@@ -468,7 +472,7 @@ export default function ReplayPlayer({
                 <div className="text-center">
                   <div className="w-9 h-9 border-2 border-violet-400 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
                   <p className="text-slate-400 text-sm">Kayıt yükleniyor…</p>
-                  <p className="text-slate-600 text-xs mt-1">{(Number(row.total_bytes) / 1024 / 1024).toFixed(1)} MB</p>
+                  {Number(row.total_bytes) > 0 && <p className="text-slate-600 text-xs mt-1">{(Number(row.total_bytes) / 1024 / 1024).toFixed(1)} MB</p>}
                 </div>
               </div>
             )}
@@ -527,6 +531,7 @@ export default function ReplayPlayer({
           onToggleClicks={() => setShowClicks(v => !v)}
           clickCount={tl.clickCount}
           dark={isFs}
+          fill={fill}
         />
       </div>
     </div>
@@ -646,10 +651,10 @@ function Scrubber({
 // Oynatmayla senkron olay akışı — o an vurgulanır, tıklanınca 1 sn öncesine atlar
 // ---------------------------------------------------------------------------
 function EventLog({
-  items, time, onSeek, showClicks, onToggleClicks, clickCount, dark,
+  items, time, onSeek, showClicks, onToggleClicks, clickCount, dark, fill,
 }: {
   items: TItem[]; time: number; onSeek: (ms: number) => void;
-  showClicks: boolean; onToggleClicks: () => void; clickCount: number; dark: boolean;
+  showClicks: boolean; onToggleClicks: () => void; clickCount: number; dark: boolean; fill?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const hovering = useRef(false);
@@ -668,7 +673,7 @@ function EventLog({
   }, [current]);
 
   return (
-    <div className={`flex flex-col min-h-0 rounded-2xl ring-1 ${dark ? 'bg-slate-900 ring-white/10' : 'bg-white ring-slate-200'} overflow-hidden ${dark ? '' : 'max-h-72'}`}>
+    <div className={`flex flex-col min-h-0 rounded-2xl ring-1 ${dark ? 'bg-slate-900 ring-white/10' : 'bg-white ring-slate-200'} overflow-hidden ${dark ? '' : fill ? 'max-h-32 lg:max-h-none' : 'max-h-72'}`}>
       <div className={`flex items-center justify-between px-3 py-2 border-b ${dark ? 'border-white/10 text-slate-300' : 'border-slate-100 text-slate-600'}`}>
         <span className="text-xs font-semibold">Olay akışı <span className="font-normal opacity-60">· {items.length}</span></span>
         <button onClick={onToggleClicks} className="text-[11px] text-violet-500 hover:text-violet-700">

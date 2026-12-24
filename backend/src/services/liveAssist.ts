@@ -114,6 +114,8 @@ export async function ensureLiveAssistTables(): Promise<void> {
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
   try { await run(`ALTER TABLE live_messages ADD COLUMN attachment_id INT DEFAULT NULL`); } catch { /* existiert */ }
+  // Fahrtkarte (JSON, services/liveQuote.ts): der Kunde tippt darauf und sieht seine Fahrt fertig ausgefüllt
+  try { await run(`ALTER TABLE live_messages ADD COLUMN trip TEXT DEFAULT NULL`); } catch { /* existiert */ }
   tablesReady = true;
 }
 

@@ -19,7 +19,9 @@ import { CARD } from './bits';
 import Feed from './Feed';
 import { Attention, HourStrip, type TileKey, Tiles, todosOf } from './Head';
 import Insights from './Insights';
-import { canChat, API, type Callback, type FilterKey, FILTERS, hourOf, matches, type Range, type Row, type Trip } from './model';
+import { canChat, API, type Callback, type FilterKey, FILTERS, hourOf, matches, MODAL, type Range, type Row, type Trip } from './model';
+import RecordingPopup from './RecordingPopup';
+import SupportRoom, { type Contact } from './SupportRoom';
 import { useLiveData } from './useLiveData';
 import VisitorDrawer from './VisitorDrawer';
 import { type RowActions, StageBoard, VisitorRow } from './VisitorList';
@@ -27,14 +29,14 @@ import { type RowActions, StageBoard, VisitorRow } from './VisitorList';
 const VisitorMap = dynamic(() => import('./VisitorMap'), { ssr: false, loading: () => <div className="m-3 h-[440px] animate-pulse rounded-xl bg-gray-100" /> });
 type View = 'list' | 'stages' | 'map' | 'chat'; type Scope = 'now' | 'today'; type Sort = 'prob' | 'recent';
 type Saved = { view: View; scope: Scope; sort: Sort };
-const SAVED = 'live_board', PAGE = 40, MODAL = '.fixed.inset-0.z-50, .fixed.inset-0.z-\\[60\\], .fixed.inset-0.z-\\[70\\], .fixed.inset-0.z-\\[80\\], .fixed.inset-0.z-\\[100\\]';
+const SAVED = 'live_board', PAGE = 40;
 const saved = (): Saved => { const or: Saved = { view: 'list', scope: 'now', sort: 'prob' }; try { return { ...or, ...JSON.parse(localStorage.getItem(SAVED) || '{}') }; } catch { return or; } };
 const KEYS: Array<[string, string]> = [['/', 'Ara'], ['↑ ↓ veya k j', 'Ziyaretçi değiştir'], ['Enter', 'Aç'], ['c', 'Chat'], ['w', 'Canlı izle'], ['1 2 3 4', 'Liste, aşamalar, harita, sohbet'], ['Esc', 'Kapat, filtreyi temizle'], ['?', 'Bu yardım']];
 
-export default function LiveBoard({ token, onOpenBooking, onBook, onClassic }: { token: string; onOpenBooking: (id: number) => void; onBook: (t: Trip) => void; onClassic: () => void }) {
+export default function LiveBoard({ token, onOpenBooking, onBook, onClassic }: { token: string; onOpenBooking: (id: number) => void; onBook: (t: Trip, who?: Contact) => void; onClassic: () => void }) {
   const d = useLiveData(token), { la, online, all } = d;
   const [{ view, scope, sort }, setPrefs] = useState<Saved>(saved), [filter, setFilter] = useState<FilterKey | null>(null), [q, setQ] = useState(''), [hour, setHour] = useState<number | null>(null), [limit, setLimit] = useState(PAGE);
-  const [openId, setOpenId] = useState<string | null>(null), [activeId, setActiveId] = useState<string | null>(null), [chatFirst, setChatFirst] = useState(0), [watch, setWatch] = useState<Row | null>(null), [hidden, setHidden] = useState<Set<string>>(new Set());
+  const [openId, setOpenId] = useState<string | null>(null), [activeId, setActiveId] = useState<string | null>(null), [chatFirst, setChatFirst] = useState(0), [watch, setWatch] = useState<Row | null>(null), [film, setFilm] = useState<Row | null>(null), [support, setSupport] = useState<Row | null>(null), [hidden, setHidden] = useState<Set<string>>(new Set());
   const [help, setHelp] = useState(false), [menu, setMenu] = useState(false), [spin, setSpin] = useState(false), [now, setNow] = useState(berlinNowWall), { list: toasts, say, drop } = useToasts();
   const [chatId, setChatId] = useState<string | null>(null), [manage, setManage] = useState(false), [panelAge, setPanelAge] = useState(0);
   const search = useRef<HTMLInputElement>(null), menuBox = useRef<HTMLDivElement>(null), listTop = useRef<HTMLDivElement>(null), today = now.slice(0, 10), nowHour = Number(now.slice(11, 13));
@@ -66,10 +68,11 @@ export default function LiveBoard({ token, onOpenBooking, onBook, onClassic }: {
   const openVisit = useCallback((id: string, chat = false) => { if (!isOpen.current) keep(id); setOpenId(id); setActiveId(id); setChatFirst(c => (chat ? c + 1 : 0)); }, []);
   // „Cevapla“ führt in den Chat-Arbeitsplatz; dort gibt es Posteingang, Vorschläge und Fahrtdaten nebeneinander
   const goChat = useCallback((id: string | null) => { setOpenId(null); set({ view: 'chat' }); if (id) setChatId(id); setTimeout(() => listTop.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); }, [set]);
+  const helpWith = (id: string) => { const r = all.find(x => x.session_id === id); if (r) { setSupport(r); if (openId) openVisit(id); } else { setSupport(null); goChat(id); } };
   const incoming = (c: Chat) => {
-    if ((view === 'chat' && chatId === c.session_id) || (openId === c.session_id && chatFirst > 0)) return;
+    if (support?.session_id === c.session_id || (view === 'chat' && chatId === c.session_id) || (openId === c.session_id && chatFirst > 0)) return;
     const text = c.last.body || 'Resim gönderdi';
-    say('info', `${c.city || 'Ziyaretçi'}: ${text.length > 90 ? `${text.slice(0, 90)}…` : text}`, { label: 'Cevapla', run: () => goChat(c.session_id) });
+    say('info', `${c.city || 'Ziyaretçi'}: ${text.length > 90 ? `${text.slice(0, 90)}…` : text}`, { label: 'Cevapla', run: () => (support ? helpWith(c.session_id) : goChat(c.session_id)) });
   };
   const chats = useChats(token, true, incoming), unreadAll = (chats.chats || []).reduce((n, c) => n + c.unread, 0);
   const asking = useMemo(() => new Map((chats.chats || []).filter(c => c.online && c.waiting_since).map(c => [c.session_id, c])), [chats.chats]), waiting = asking.size;
@@ -83,6 +86,10 @@ export default function LiveBoard({ token, onOpenBooking, onBook, onClassic }: {
   const refresh = async () => { setSpin(true); await d.refresh(); setSpin(false); };
   // Beim Mitsehen bleibt der Besucher stehen, auch wenn er aus der Liste fällt („ayrıldı“)
   const watched = watch && (online.find(r => r.session_id === watch.session_id) || watch), watchable = online.filter(r => !r.bot), watchAt = watched ? watchable.findIndex(r => r.session_id === watched.session_id) : -1;
+  // Aufzeichnung im Fenster: blättert durch die Besucher der aktuellen Liste, die Seitenleiste geht mit
+  const helped = support && (all.find(r => r.session_id === support.session_id) || support);
+  const films = order.filter(r => r.recorded), filmAt = film ? films.findIndex(r => r.session_id === film.session_id) : -1;
+  const goFilm = (r: Row) => { setFilm(r); if (openId) openVisit(r.session_id); };
 
   const step = (dir: 1 | -1) => {
     const i = order.findIndex(r => r.session_id === (openId || activeId)), next = order[i < 0 ? 0 : Math.min(order.length - 1, Math.max(0, i + dir))];
@@ -93,7 +100,7 @@ export default function LiveBoard({ token, onOpenBooking, onBook, onClassic }: {
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keys.current = e => {
     const el = e.target as HTMLElement, typing = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable;
-    if (e.metaKey || e.ctrlKey || e.altKey || watched || document.querySelector(MODAL)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || watched || support || document.querySelector(MODAL)) return;
     if (e.key === 'Escape') { if (menu) setMenu(false); else if (typing) { if (el === search.current) setQ(''); el.blur(); } else if (openId) close(); else clear(); return; }
     if (typing) return;
     if (view === 'chat' && /^(j|k|ArrowDown|ArrowUp)$/.test(e.key)) { // durch die Gespräche
@@ -185,8 +192,10 @@ export default function LiveBoard({ token, onOpenBooking, onBook, onClassic }: {
         <ModelInfoCard token={token} apiBase={API} />
       </div>
 
-      {openId && <VisitorDrawer id={openId} row={openRow} today={today} la={la} chats={view === 'chat' ? null : chats} say={say} onManage={() => setManage(true)} onDesk={goChat} load={load} chatFirst={chatFirst} onClose={close} onPrev={at > 0 ? () => step(-1) : undefined} onNext={at >= 0 && at < order.length - 1 ? () => step(1) : undefined} onWatch={setWatch} onOpen={id => openVisit(id)} onBooking={onOpenBooking} onBook={onBook} onDone={id => void done({ id })} />}
+      {openId && <VisitorDrawer id={openId} row={openRow} today={today} la={la} chats={view === 'chat' || support ? null : chats} say={say} onManage={() => setManage(true)} onDesk={goChat} onSupport={setSupport} load={load} chatFirst={chatFirst} onClose={close} onPrev={at > 0 ? () => step(-1) : undefined} onNext={at >= 0 && at < order.length - 1 ? () => step(1) : undefined} onWatch={setWatch} onFilm={setFilm} onOpen={id => openVisit(id)} onBooking={onOpenBooking} onBook={onBook} onDone={id => void done({ id })} />}
+      {helped && <SupportRoom token={token} row={helped} here={online.some(r => r.session_id === helped.session_id)} today={today} la={laDesk} chats={chats} covered={!!watched || !!film || manage} waiting={(chats.chats || []).filter(c => c.online && c.waiting_since && c.session_id !== helped.session_id).map(c => ({ id: c.session_id, name: c.city || 'Bir ziyaretçi' }))} say={say} load={load} onClose={() => setSupport(null)} onSwitch={helpWith} onManage={() => setManage(true)} onWatch={setWatch} onFilm={setFilm} onBooking={onOpenBooking} onBook={onBook} onDone={id => void done({ id })} />}
       {watched && <LivePlayer token={token} target={{ session_id: watched.session_id, city: watched.city, ua_device: watched.device, current_path: watched.last_path, sourceLabel: watched.source }} stillLive={watchAt >= 0} onClose={() => setWatch(null)} onPrev={watchAt > 0 ? () => setWatch(watchable[watchAt - 1]) : undefined} onNext={watchAt >= 0 && watchAt < watchable.length - 1 ? () => setWatch(watchable[watchAt + 1]) : undefined} />}
+      {film && <RecordingPopup token={token} row={all.find(r => r.session_id === film.session_id) || film} today={today} label={filmAt >= 0 ? `${filmAt + 1} / ${films.length}` : '1 / 1'} get={d.get} onClose={() => setFilm(null)} onPrev={filmAt > 0 ? () => goFilm(films[filmAt - 1]) : undefined} onNext={filmAt >= 0 && filmAt < films.length - 1 ? () => goFilm(films[filmAt + 1]) : undefined} />}
       {manage && <ReplyManager chats={chats} canTranslate={la.settings?.ai_translate_enabled !== '0' && !/^(no_key|bad_key|no_credit)$/.test(chats.ai)} say={say} onClose={() => setManage(false)} />}
       <Toasts list={toasts} drop={drop} />
     </div>

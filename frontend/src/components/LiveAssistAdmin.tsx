@@ -8,6 +8,7 @@
  * Besucherseite: components/LiveAssist.tsx. Backend: routes/liveAssist.ts.
  */
 
+import type { TripCard } from './live/chat/replies';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Sparkles, MessageCircle, Settings2, Volume2, VolumeX, Send, X, ChevronDown, ChevronUp, Loader2, ImagePlus, Archive, Search } from 'lucide-react';
 import { imageToDataUrl } from '@/lib/liveAssist';
@@ -51,7 +52,7 @@ export interface LiveAssistState {
   unlockSound: () => void;
   testSound: (kind: Kind) => void;
   save: (s: Record<string, string>) => Promise<string | null>;
-  send: (sessionId: string, template: string, body: string, promo: string, image?: string) => Promise<string | null>;
+  send: (sessionId: string, template: string, body: string, promo: string, image?: string, trip?: TripCard) => Promise<string | null>;
   token: string;
 }
 
@@ -217,12 +218,12 @@ export function useLiveAssistAdmin(token: string, sessionIds: string[]): LiveAss
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, loadOverview]);
 
-  const send = useCallback(async (sessionId: string, template: string, body: string, promo: string, image?: string): Promise<string | null> => {
+  const send = useCallback(async (sessionId: string, template: string, body: string, promo: string, image?: string, trip?: TripCard): Promise<string | null> => {
     try {
       const r = await fetch(`${API_BASE}/admin/live-assist/messages`, {
         method: 'POST',
         headers: { ...auth, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId, template, body, promo_code: promo || undefined, image }),
+        body: JSON.stringify({ session_id: sessionId, template, body, promo_code: promo || undefined, image, trip }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return j.error || 'Gönderilemedi';

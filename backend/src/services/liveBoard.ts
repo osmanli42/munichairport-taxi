@@ -116,7 +116,7 @@ async function loadVisits(scope: Scope): Promise<Visit[]> {
       lat: s.lat != null ? Number(s.lat) : null, lng: s.lng != null ? Number(s.lng) : null,
       source: sourceOf(s), keyword: s.ads_keyword || null, campaign: s.utm_campaign || null, site: s.site || null, landing: s.landing_page,
       started: s.started, ended: s.ended, seconds: Math.max(0, Number(s.seconds) || 0), idle: Math.max(0, Number(s.idle) || 0), pages: Number(s.pageview_count) || paths.length, last_path: last[0] || s.landing_page || null,
-      stage: booked ? 4 : form ? 3 : prices ? 2 : 1, trip: trip ? { ...trip, km: trip.km ?? shown?.km ?? null, vehicle: trip.vehicle ?? null } : null, price: trip?.price ?? shown?.price ?? null,
+      stage: booked ? 4 : form ? 3 : prices ? 2 : 1, trip: trip ? { ...trip, km: trip.km ?? shown?.km ?? null, vehicle: trip.vehicle ?? null } : null, price: trip?.price ?? (trip?.km && shown?.km && Math.abs(trip.km - shown.km) > 0.05 ? null : shown?.price) ?? null, // nie der Preis der vorigen Strecke neben der neuen
       form_errors: count('field_error'), tech_errors: count('js_error', 'api_error'), calls: count('call_click'), compare: count('tab_away', 'price_copy'),
       fields: formFields(ev), act: lastAct(ev, views[views.length - 1] || null),
       chat: chatOf.get(s.session_id) || 0, prev_visits: Number(s.prev_visits) || 0, past_bookings: Number(s.past_bookings) || 0, recorded: recorded.has(s.session_id),
@@ -193,14 +193,14 @@ export async function liveVisit(id: string) {
       `SELECT id, phone, name, status, ${utc('created_at', 'created')} FROM callback_requests WHERE session_id = ? OR visitor_id = ? ORDER BY id DESC LIMIT 5`, [id, visit.visitor_id || '-'])),
   ]);
 
-  // Preise je Fahrzeug (neuester Stand) und jede Strecke, die in diesem Besuch gesucht wurde
-  const prices: Record<string, number> = {};
-  for (const e of events) { const p = e.type === 'price_shown' ? shownPrice(e.target) : null; if (p?.vehicle) prices[p.vehicle] = p.price; }
+  // Preise je Fahrzeug, nur aus der letzten Suche (sie stehen neben der letzten Strecke), und jede Strecke, die in diesem Besuch gesucht wurde
+  const prices: Record<string, number> = {}, since = views.filter((v) => /\/ergebnisse/.test(v.path || '')).pop()?.ts || '';
+  for (const e of events) { const p = e.type === 'price_shown' && e.ts >= since ? shownPrice(e.target) : null; if (p?.vehicle) prices[p.vehicle] = p.price; }
   const searches = new Map<string, Trip>();
   for (const v of views) {
     const t = tripOf(v.path);
     if (!t) continue;
-    if (t.vehicle && t.price) prices[t.vehicle] = t.price;
+    if (t.vehicle && t.price && v.ts >= since) prices[t.vehicle] = t.price;
     const key = [t.pickup, t.dropoff, t.date, t.time, t.roundtrip].join('|');
     searches.delete(key); searches.set(key, t);
   }

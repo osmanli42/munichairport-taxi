@@ -43,6 +43,10 @@ const CACHE_TTL = 3600_000; // 1 hour
 const CACHE_MAX = 10_000;
 
 export async function getVisitorGeo(req: Request): Promise<{ lat: number | null; lng: number | null; proxy: boolean }> {
+  // Preisfrage aus dem Admin für einen Besucher der Live-Seite: es zählt sein Standort, nicht der des Admins.
+  // Nur serverseitig gesetzt (services/liveQuote.ts), über HTTP nicht erreichbar.
+  const known = (req as Request & { visitorGeo?: { lat: number | null; lng: number | null } }).visitorGeo;
+  if (known) return { lat: known.lat, lng: known.lng, proxy: false };
   const ip = getClientIp(req);
   if (isPrivateIp(ip)) return { lat: null, lng: null, proxy: false };
 

@@ -2,7 +2,7 @@
 
 // Seitenleiste: ein Besucher mit Fahrt, Preisen, Chat, Kundenhistorie und Ablauf Schritt für Schritt.
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ChevronDown, ChevronUp, Eye, Film, MessageCircle, PhoneCall, Plus, ReceiptText, X } from 'lucide-react';
+import { ArrowDown, ChevronDown, ChevronUp, Eye, Film, Headset, MessageCircle, PhoneCall, Plus, ReceiptText, X } from 'lucide-react';
 import { cn, formatPrice } from '@/lib/utils';
 import { telLink } from '@/lib/tracking';
 import { smartLine } from '@/components/discount/format';
@@ -18,8 +18,8 @@ import { Chance, Marks, Presence, Source, STAGE_FILL, StageBar, Town } from './b
 import { canChat, clock, countryName, type Detail, dur, pageName, refOf, type Row, rowOfVisit, shortDay, spot, STAGES, stepsOf, story, type Trip, VEHICLES, whenText } from './model';
 
 type Props = {
-  id: string; row: Row | null; today: string; la: LiveAssistState; chats: Chats | null; say: (tone: 'good' | 'bad' | 'info', text: string) => void; onManage: () => void; onDesk: (id: string) => void; load: (id: string) => Promise<Detail>; chatFirst: number;
-  onClose: () => void; onPrev?: () => void; onNext?: () => void; onWatch: (r: Row) => void; onOpen: (id: string) => void; onBooking: (id: number) => void; onBook: (t: Trip) => void; onDone: (id: number) => void;
+  id: string; row: Row | null; today: string; la: LiveAssistState; chats: Chats | null; say: (tone: 'good' | 'bad' | 'info', text: string) => void; onManage: () => void; onDesk: (id: string) => void; onSupport: (r: Row) => void; load: (id: string) => Promise<Detail>; chatFirst: number;
+  onClose: () => void; onPrev?: () => void; onNext?: () => void; onWatch: (r: Row) => void; onFilm: (r: Row) => void; onOpen: (id: string) => void; onBooking: (id: number) => void; onBook: (t: Trip) => void; onDone: (id: number) => void;
 };
 const Part = ({ title, children, right }: { title: string; children: ReactNode; right?: ReactNode }) => <section className="border-t border-gray-100 px-4 py-3.5"><h3 className="mb-2 flex items-center gap-2 text-sm font-bold text-gray-900"><span className="mr-auto">{title}</span>{right}</h3>{children}</section>;
 
@@ -76,15 +76,16 @@ export default function VisitorDrawer(p: Props) {
                 <p className="text-sm text-gray-800">{story(r, formatPrice)}</p>
                 <StageBar row={r} />
                 <div className="flex flex-wrap gap-2">
-                  {live && !r.bot && <button type="button" onClick={() => p.onWatch(r)} className={BTN.main}><Eye size={15} aria-hidden />Canlı izle</button>}
-                  {chatOn && p.chats && <button type="button" onClick={() => setChat(v => !v)} aria-expanded={chat} className={unread ? BTN.yes : BTN.plain}><MessageCircle size={15} aria-hidden />{unread ? `${unread} yeni mesaj` : live ? 'Sohbet' : 'Konuşma'}</button>}
-                  {(mine?.visit.recorded || r.recorded) && <a href={`/admin?tab=replay&replay=${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer" className={BTN.plain}><Film size={15} aria-hidden />Kaydı izle</a>}
+                  {live && canChat(r) && <button type="button" onClick={() => p.onSupport(r)} title="Ekranını gör, yaz, fiyat ver, rezervasyon yap: hepsi tek sayfada" className={unread ? BTN.yes : BTN.main}><Headset size={15} aria-hidden />{unread ? `Canlı destek, ${unread} yeni mesaj` : 'Canlı destek'}</button>}
+                  {live && !r.bot && <button type="button" onClick={() => p.onWatch(r)} className={canChat(r) ? BTN.plain : BTN.main}><Eye size={15} aria-hidden />Canlı izle</button>}
+                  {chatOn && !live && p.chats && <button type="button" onClick={() => setChat(v => !v)} aria-expanded={chat} className={unread ? BTN.yes : BTN.plain}><MessageCircle size={15} aria-hidden />{unread ? `${unread} yeni mesaj` : live ? 'Sohbet' : 'Konuşma'}</button>}
+                  {(mine?.visit.recorded || r.recorded) && <button type="button" onClick={() => p.onFilm(r)} className={BTN.plain}><Film size={15} aria-hidden />Kaydı izle</button>}
                   {booking && <button type="button" onClick={() => p.onBooking(booking.id)} className={BTN.plain}><ReceiptText size={15} aria-hidden />Rezervasyonu aç</button>}
                   {!booking && trip && <button type="button" onClick={() => p.onBook(trip)} title="Telefonda sipariş veriyorsa: güzergâh, tarih ve araç hazır gelir" className={BTN.plain}><Plus size={15} aria-hidden />Onun için rezervasyon aç</button>}
                 </div>
               </div>
 
-              {chatOn && chat && p.chats && <div ref={chatBox}><Part title="Sohbet" right={<button type="button" onClick={() => p.onDesk(id)} className={cn('min-h-[32px] text-sm font-semibold text-primary-700 underline', FOCUS)}>Büyük ekranda aç</button>}><Conversation key={id} compact la={p.la} chats={p.chats} id={id} row={r} chat={p.chats.chats?.find(c => c.session_id === id) || null} today={p.today} say={p.say} onManage={p.onManage} onWatch={p.onWatch} onBooking={p.onBooking} onBook={p.onBook} /></Part></div>}
+              {chatOn && chat && p.chats && <div ref={chatBox}><Part title="Sohbet" right={<button type="button" onClick={() => (live ? p.onSupport(r) : p.onDesk(id))} className={cn('min-h-[32px] text-sm font-semibold text-primary-700 underline', FOCUS)}>{live ? 'Canlı desteği aç' : 'Büyük ekranda aç'}</button>}><Conversation key={id} compact la={p.la} chats={p.chats} id={id} row={r} chat={p.chats.chats?.find(c => c.session_id === id) || null} today={p.today} say={p.say} onManage={p.onManage} onWatch={p.onWatch} onBooking={p.onBooking} onBook={p.onBook} /></Part></div>}
 
               {(mine?.callbacks || []).filter(c => c.status === 'open').map(c => (
                 <Part key={c.id} title="Geri aranmak istiyor"><div className="flex flex-wrap gap-2"><a href={telLink(c.phone)} className={BTN.main}><PhoneCall size={15} aria-hidden />{c.phone}</a><button type="button" onClick={() => { p.onDone(c.id); setD(v => v && { ...v, callbacks: v.callbacks.filter(x => x.id !== c.id) }); }} className={BTN.plain}>Arandı</button></div><p className="mt-1.5 text-sm text-gray-600">{[c.name, clock(c.created)].filter(Boolean).join(', ')}</p></Part>

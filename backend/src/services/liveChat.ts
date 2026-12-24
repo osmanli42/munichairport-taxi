@@ -2,11 +2,12 @@
 import { query, run } from '../db';
 import { berlinMidnightUtcSql } from '../utils/berlinTime';
 import { ensureLiveAssistTables } from './liveAssist';
+import { type LiveTrip, readTrip } from './liveQuote';
 
 const utc = (col: string, as: string) => `DATE_FORMAT(${col}, '%Y-%m-%dT%H:%i:%sZ') AS ${as}`;
 const REAL = "m.source IN ('admin', 'visitor') AND COALESCE(m.template, '') <> 'close'";
 
-export type ChatMessage = { id: number; source: 'admin' | 'visitor' | 'auto'; template: string | null; body: string | null; promo_code: string | null; attachment_id: number | null; created_at: string; delivered_at: string | null; seen_at: string | null; action: string | null };
+export type ChatMessage = { id: number; source: 'admin' | 'visitor' | 'auto'; template: string | null; body: string | null; promo_code: string | null; attachment_id: number | null; trip: LiveTrip | null; created_at: string; delivered_at: string | null; seen_at: string | null; action: string | null };
 export type Chat = {
   session_id: string; started_at: string; last_at: string; last: { from: 'admin' | 'visitor'; body: string; image: boolean; promo: string | null; delivered: boolean; seen: boolean };
   waiting_since: string | null; unread: number; visitor_msgs: number; agent_msgs: number; images: number; promo: string | null; online: boolean;
@@ -62,8 +63,8 @@ export async function chatToday(): Promise<{ chats: number; answered: number; fi
 /** Ein Gespräch; Nachrichten des Besuchers gelten danach als gelesen */
 export async function chatThread(sessionId: string): Promise<ChatMessage[]> {
   await ensureLiveAssistTables();
-  const rows = await query<ChatMessage>(
-    `SELECT id, source, template, body, promo_code, attachment_id, ${utc('created_at', 'created_at')}, ${utc('delivered_at', 'delivered_at')}, ${utc('seen_at', 'seen_at')}, action FROM live_messages WHERE session_id = ? ORDER BY id LIMIT 500`, [sessionId]);
+  const rows = await query<any>(
+    `SELECT id, source, template, body, promo_code, attachment_id, trip, ${utc('created_at', 'created_at')}, ${utc('delivered_at', 'delivered_at')}, ${utc('seen_at', 'seen_at')}, action FROM live_messages WHERE session_id = ? ORDER BY id LIMIT 500`, [sessionId]);
   if (rows.some((m) => m.source === 'visitor' && !m.seen_at)) await run("UPDATE live_messages SET seen_at = NOW() WHERE session_id = ? AND source = 'visitor' AND seen_at IS NULL", [sessionId]);
-  return rows;
+  return rows.map((m): ChatMessage => ({ ...m, trip: readTrip(m.trip) }));
 }

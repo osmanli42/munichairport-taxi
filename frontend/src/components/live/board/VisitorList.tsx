@@ -9,7 +9,7 @@ import { canChat, clock, doing, dur, hesitating, pageName, type Row, spot, STAGE
 
 export type RowActions = { today: string; openId: string | null; activeId: string | null; unread: (id: string) => number; chatOn: boolean; onOpen: (r: Row) => void; onChat: (r: Row) => void; onWatch: (r: Row) => void };
 
-function Where({ r, today, card }: { r: Row; today: string; card?: boolean }) {
+export function Where({ r, today, card }: { r: Row; today: string; card?: boolean }) {
   if (!r.trip) return <span className="block truncate text-sm text-gray-600">{pageName(r.last_path)}{r.pages > 1 ? ` · ${r.pages} sayfa` : ''}</span>;
   const when = whenText(r.trip.date, r.trip.time, today), price = r.booking?.price || r.price;
   if (card) return <span className="block text-sm text-gray-700"><span className="block truncate">{spot(r.trip.pickup)}</span><span className="block truncate">→ {spot(r.trip.dropoff)}{r.trip.roundtrip ? ' ⇄' : ''}</span><span className="mt-0.5 flex flex-wrap items-baseline justify-between gap-x-2"><span className="text-gray-600">{when}</span>{price ? <b className="shrink-0 tabular-nums text-gray-900">{formatPrice(price)}</b> : null}</span></span>;

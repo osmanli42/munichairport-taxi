@@ -8,7 +8,9 @@ export type Reply = { key: string; cat: string; title: string; keywords: string[
 export const CATS: Array<[string, string]> = [['greet', 'Karşılama'], ['price', 'Fiyat ve ödeme'], ['luggage', 'Araç ve bagaj'], ['airport', 'Havalimanı'], ['book', 'Rezervasyon'], ['change', 'İptal ve değişiklik'], ['extra', 'Özel istekler'], ['promo', 'İndirim'], ['close', 'Kapanış']];
 
 export type Promo = { code: string; type: 'fixed' | 'percent'; value: number; end_date: string };
-export type ChatMessage = { id: number; source: 'admin' | 'visitor' | 'auto'; template: string | null; body: string | null; promo_code: string | null; attachment_id: number | null; created_at: string; delivered_at: string | null; seen_at: string | null; action: string | null };
+/** Fahrtkarte im Chat: der Kunde tippt darauf und sieht die Preise zu dieser Fahrt (gleiche Felder wie backend/src/services/liveQuote.ts) */
+export type TripCard = { pickup: string; dropoff: string; date: string; time: string; passengers: number; distance_km: number; duration: number; roundtrip: boolean; return_date: string | null; return_time: string | null; anfahrt_km: number | null };
+export type ChatMessage = { id: number; source: 'admin' | 'visitor' | 'auto'; template: string | null; body: string | null; promo_code: string | null; attachment_id: number | null; trip?: TripCard | null; created_at: string; delivered_at: string | null; seen_at: string | null; action: string | null };
 export type Chat = {
   session_id: string; started_at: string; last_at: string; last: { from: 'admin' | 'visitor'; body: string; image: boolean; promo: string | null; delivered: boolean; seen: boolean };
   waiting_since: string | null; unread: number; visitor_msgs: number; agent_msgs: number; images: number; promo: string | null; online: boolean;

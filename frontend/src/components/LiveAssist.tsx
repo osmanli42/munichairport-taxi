@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
-import { X, MessageCircle, PhoneCall, Gift, Send, ImagePlus, Loader2, ArrowRight } from 'lucide-react';
+import { X, MapPin, MessageCircle, PhoneCall, Gift, Send, ImagePlus, Loader2, ArrowRight } from 'lucide-react';
 import CallbackRequest from '@/components/CallbackRequest';
 import { buildWhatsAppLink } from '@/lib/utils';
 import {
@@ -31,7 +31,9 @@ const CONFIG_RECHECK_MS = 15_000;
 const AUTO_FLAG = 'mt_la_auto_shown';
 
 interface Promo { code: string; type: 'fixed' | 'percent'; value: number }
-interface Msg { id: number; from: 'agent' | 'visitor'; body: string; promo: Promo | null; attachment_id: number | null; created_at?: string; pending?: boolean; localImage?: string; control?: 'close' }
+/** Fahrt, die wir im Chat vorbereitet haben; path kommt fertig vom Server */
+interface Ride { pickup: string; dropoff: string; date: string; time: string; return_date: string | null; return_time: string | null; path: string }
+interface Msg { id: number; from: 'agent' | 'visitor'; body: string; promo: Promo | null; trip?: Ride; attachment_id: number | null; created_at?: string; pending?: boolean; localImage?: string; control?: 'close' }
 
 const T = {
   de: {
@@ -43,6 +45,7 @@ const T = {
     offlineText: 'Wir sind gerade nicht im Chat. Schreiben Sie uns auf WhatsApp – oder wir rufen Sie kostenlos zurück.',
     placeholder: 'Nachricht schreiben…', wa: 'WhatsApp', cb: 'Rückruf', close: 'Schließen', chat: 'Chat',
     offer: 'Online-Rabatt für Sie', take: 'Rabatt sichern & buchen', taken: 'Rabatt gespeichert – wird bei der Buchung eingelöst',
+    ride: 'Ihre Fahrt', rideGo: 'Preise ansehen & buchen', at: 'Uhr', back: 'Rückfahrt',
     img: 'Bild senden', imgErr: 'Bild konnte nicht gesendet werden', sendErr: 'Senden fehlgeschlagen – bitte erneut versuchen', you: 'Sie',
     privacy: 'Der Chatverlauf wird zur Bearbeitung Ihrer Anfrage gespeichert.',
   },
@@ -55,6 +58,7 @@ const T = {
     offlineText: "We're not in the chat right now. Message us on WhatsApp – or we'll call you back for free.",
     placeholder: 'Write a message…', wa: 'WhatsApp', cb: 'Callback', close: 'Close', chat: 'Chat',
     offer: 'Online discount for you', take: 'Claim discount & book', taken: 'Discount saved – applied when you book',
+    ride: 'Your ride', rideGo: 'See prices & book', at: '', back: 'Return',
     img: 'Send image', imgErr: 'Image could not be sent', sendErr: 'Sending failed – please try again', you: 'You',
     privacy: 'The chat history is stored to handle your request.',
   },
@@ -67,6 +71,7 @@ const T = {
     offlineText: "Şu an chat'te değiliz. WhatsApp'tan yazın – ya da sizi ücretsiz geri arayalım.",
     placeholder: 'Mesaj yazın…', wa: 'WhatsApp', cb: 'Geri arama', close: 'Kapat', chat: 'Chat',
     offer: 'Size özel online indirim', take: 'İndirimi al & rezerve et', taken: 'İndirim kaydedildi – rezervasyonda uygulanır',
+    ride: 'Yolculuğunuz', rideGo: 'Fiyatları gör & rezerve et', at: '', back: 'Dönüş',
     img: 'Resim gönder', imgErr: 'Resim gönderilemedi', sendErr: 'Gönderilemedi – lütfen tekrar deneyin', you: 'Siz',
     privacy: 'Talebinizi işleyebilmek için sohbet geçmişi kaydedilir.',
   },
@@ -112,10 +117,23 @@ export default function LiveAssist() {
     try { setClaimed(sessionStorage.getItem(LIVE_PROMO_KEY)); } catch { /* ignore */ }
   }, []);
 
+  // Ändert der Kunde auf der Preisseite seine Suche (Rückfahrt, Datum, Adresse), wechselt nur die URL, ohne
+  // neuen Seitenaufruf. Damit der Admin beim Helfen die jetzige Fahrt sieht, geht sie in den Entwurf dieses Besuchs.
+  const searchRef = useRef('');
+  useEffect(() => { searchRef.current = window.location.pathname + window.location.search; }, [pathname]);
+  const reportSearch = (sessionId: string) => {
+    const url = window.location.pathname + window.location.search, qs = new URLSearchParams(window.location.search);
+    if (url === searchRef.current || !isPricePage(window.location.pathname) || !qs.get('pickup') || !qs.get('dropoff')) return;
+    searchRef.current = url;
+    const body = JSON.stringify({ session_id: sessionId, path: url, pickup: qs.get('pickup'), dropoff: qs.get('dropoff'), distance_km: Number(qs.get('distance_km')) || undefined, last_stage: 'prices' });
+    try { navigator.sendBeacon?.(`${API_BASE}/track/draft`, new Blob([body], { type: 'application/json' })); } catch { /* ignore */ }
+  };
+
   // Neue Nachrichten abholen — offen schneller, zu langsamer
   const poll = useCallback(async () => {
     const sessionId = getSessionId();
     if (!sessionId || document.visibilityState !== 'visible') return;
+    reportSearch(sessionId);
     try {
       const r = await fetch(`${API_BASE}/live-assist/inbox?session_id=${encodeURIComponent(sessionId)}&after_id=${lastIdRef.current}`);
       if (!r.ok) return;
@@ -278,6 +296,17 @@ export default function LiveAssist() {
     }
   };
 
+  // Fahrtkarte: öffnet die Preisseite mit der vorbereiteten Fahrt. Der Chat bleibt dort erreichbar.
+  const openRide = (m: Msg) => {
+    if (!m.trip?.path.startsWith('/ergebnisse?')) return;
+    ackLiveAssist('trip', m.id);
+    setOpen(false);
+    const url = `${locale === 'de' ? '' : `/${locale}`}${m.trip.path}`;
+    // Schon auf der Preisseite: neu laden, sonst merkt die Besucherzählung den Wechsel nicht und wir sähen im Admin die alte Fahrt
+    if (isPricePage(pathname)) window.location.assign(url); else router.push(url);
+  };
+  const rideDay = (date: string, time: string) => `${date.split('-').reverse().join('.')}, ${time} ${t.at}`.trim();
+
   if (!cfg?.enabled) return null;
 
   const hasThread = messages.length > 0;
@@ -355,6 +384,21 @@ export default function LiveAssist() {
                   pending={m.pending}
                   image={m.localImage || (m.attachment_id ? `${API_BASE}/live-assist/file/${m.attachment_id}?session_id=${encodeURIComponent(sessionId)}` : undefined)}
                 />
+              )}
+              {m.trip && (
+                <div className="mt-1.5 mr-8 rounded-xl border border-primary-200 bg-white p-3 shadow-sm">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-primary-800"><MapPin size={14} /> {t.ride}</div>
+                  <div className="mt-1 text-sm font-bold text-gray-900 break-words">{m.trip.pickup}</div>
+                  <div className="text-sm font-bold text-gray-900 break-words">→ {m.trip.dropoff}</div>
+                  <div className="mt-1 text-xs text-gray-600">
+                    {rideDay(m.trip.date, m.trip.time)}
+                    {m.trip.return_date && m.trip.return_time ? <><br />{t.back}: {rideDay(m.trip.return_date, m.trip.return_time)}</> : null}
+                  </div>
+                  <button type="button" onClick={() => openRide(m)}
+                    className="mt-2 w-full flex items-center justify-center gap-1.5 bg-primary-800 hover:bg-primary-700 text-white text-sm font-bold py-2.5 rounded-xl">
+                    {t.rideGo} <ArrowRight size={15} />
+                  </button>
+                </div>
               )}
               {m.promo && (
                 <div className="mt-1.5 mr-8 rounded-xl border-2 border-dashed border-gold-400 bg-gold-50 p-3">

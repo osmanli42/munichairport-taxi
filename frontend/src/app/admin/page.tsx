@@ -171,6 +171,7 @@ export default function AdminPage() {
   const [editDistanceKm, setEditDistanceKm] = useState<number | null>(null);
   const [editReturnKm, setEditReturnKm] = useState<number | null>(null);
   const [editPriceCalcLoading, setEditPriceCalcLoading] = useState(false);
+  const [visitPrice, setVisitPrice] = useState<{ price: number; car: string } | null>(null); // Preis, den der Besucher auf der Seite sieht (Buchung aus dem Live-Tab)
   const [editBaseTripPrice, setEditBaseTripPrice] = useState<number | null>(null);
   // Guards the auto-recalc effect below: opening the edit modal seeds
   // editPickupValid/editDropoffValid from the existing booking, which would
@@ -588,6 +589,7 @@ export default function AdminPage() {
         // The per-payment-method auto-invoice switches decide the "🧾 ausstehend" badge.
         settingsApi.getAll().then(s => setSettings(prev => ({ ...prev, ...s }))).catch(() => {});
       }
+      if (activeTab === 'live' && prices.length === 0) loadPrices(); // Buchung für einen Besucher: das Formular braucht den Rückfahrt-Rabatt
       if (activeTab === 'statistics') { loadDetailedStats(); loadGeoStats('30d'); }
       if (activeTab === 'prices') {
         loadPrices();
@@ -667,6 +669,7 @@ export default function AdminPage() {
   }
 
   function openCreateModal() {
+    setVisitPrice(null);
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     const defaultDate = tomorrow.toISOString().substring(0, 10);
@@ -719,10 +722,11 @@ export default function AdminPage() {
   }
 
   // Neue Buchung mit der Strecke, die ein Besucher auf der Seite gesucht hat (Live-Tab). Der Preis wird wie sonst berechnet.
-  function bookFromVisit(t: VisitTrip) {
+  function bookFromVisit(t: VisitTrip, who?: { phone: string; email: string }) {
     openCreateModal();
+    setVisitPrice(t.price ? { price: t.price, car: t.vehicle || 'kombi' } : null);
     setEditForm(prev => ({
-      ...prev, pickup_address: t.pickup, dropoff_address: t.dropoff, passengers: t.passengers || 1, vehicle_type: (t.vehicle || prev.vehicle_type) as Booking['vehicle_type'],
+      ...prev, ...(who?.phone ? { phone: who.phone } : {}), ...(who?.email ? { email: who.email } : {}), pickup_address: t.pickup, dropoff_address: t.dropoff, passengers: t.passengers || 1, vehicle_type: (t.vehicle || prev.vehicle_type) as Booking['vehicle_type'],
       ...(t.date && t.time ? { pickup_datetime: `${t.date}T${t.time.slice(0, 5)}:00` } : {}),
       ...(t.roundtrip ? { trip_type: 'roundtrip', ...(t.return_date && t.return_time ? { return_datetime: `${t.return_date}T${t.return_time.slice(0, 5)}:00` } : {}) } : {}),
     }));
@@ -4307,6 +4311,9 @@ export default function AdminPage() {
                         className="px-2 py-2 bg-gray-100 hover:bg-gray-200 rounded-xl text-gray-600 text-xs font-bold transition-colors whitespace-nowrap"
                       >↑0,5</button>
                     </div>
+                    {isCreatingBooking && visitPrice && visitPrice.car === editForm.vehicle_type && !editPriceCalcLoading && Math.abs((editForm.price ?? 0) - visitPrice.price) >= 0.5 && (
+                      <button type="button" onClick={() => setEditForm(p => ({ ...p, price: visitPrice.price }))} className="mt-1 min-h-[32px] text-left text-xs font-semibold text-primary-700 underline">Kunde sieht auf der Seite {formatPrice(visitPrice.price)}, übernehmen</button>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs text-gray-500 uppercase tracking-wide mb-1">Zahlung</label>

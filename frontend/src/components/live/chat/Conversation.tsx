@@ -1,8 +1,8 @@
 'use client';
 
-// Ein Gespräch: Verlauf, Vorschläge (fertige Antworten und KI) und Eingabe. `compact` = in der Seitenleiste, sonst im Chat-Arbeitsplatz mit Fahrtdaten rechts.
-import { ClipboardEvent, DragEvent, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, CalendarPlus, CornerDownLeft, Eye, ImagePlus, Languages, Loader2, MessageCircleOff, PanelRightOpen, ReceiptText, Send, Sparkles, X, Zap } from 'lucide-react';
+// Ein Gespräch: Verlauf, Vorschläge (fertige Antworten und KI) und Eingabe. `compact` = in der Seitenleiste, sonst im Chat-Arbeitsplatz mit Fahrtdaten rechts. `room` = nur der Chat, die Werkzeuge daneben stellt SupportRoom.
+import { ClipboardEvent, DragEvent, MutableRefObject, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowLeft, CalendarPlus, CornerDownLeft, Eye, ImagePlus, Languages, Loader2, MapPin, MessageCircleOff, PanelRightOpen, ReceiptText, Send, Sparkles, X, Zap } from 'lucide-react';
 import { cn, formatPrice } from '@/lib/utils';
 import { imageToDataUrl } from '@/lib/liveAssist';
 import type { LiveAssistState } from '../../LiveAssistAdmin';
@@ -11,15 +11,18 @@ import { BTN } from '../../dispo/parts';
 import { Chance, Device, Marks, Presence, Source, Town } from '../board/bits';
 import { canChat, clock, countryName, dayOf, doing, dur, flag, refOf, type Row, spot, type Trip, VEHICLES, whenText } from '../board/model';
 import ReplyPalette from './ReplyPalette';
-import { type Chat, type ChatMessage, type Context, detectLang, fill, type Lang, LANG_NAME, MAX, openPlaceholder, openQuestion, promoLabel, type Reply, siteLang, stepOf, suggestFor, type Suggestions, tripFrom, valuesFor } from './replies';
+import { type Chat, type ChatMessage, type Context, detectLang, fill, type Lang, LANG_NAME, MAX, openPlaceholder, openQuestion, promoLabel, type Reply, siteLang, stepOf, suggestFor, type Suggestions, type TripCard, tripFrom, valuesFor } from './replies';
 import { ChatError, type Chats, type Draft } from './useChats';
 
 export type ConversationProps = {
   la: LiveAssistState; chats: Chats; id: string; row: Row | null; chat: Chat | null; today: string; compact?: boolean; bare?: boolean; say: (tone: 'good' | 'bad' | 'info', text: string) => void;
+  room?: boolean; tool?: MutableRefObject<ChatTool | null>; onThread?: (msgs: ChatMessage[], ctx: Context | null) => void;
   onManage: () => void; onWatch: (r: Row) => void; onDetails?: () => void; onBooking: (id: number) => void; onBook: (t: Trip) => void; onBack?: () => void;
 };
+/** Werkzeuge neben dem Chat schreiben hierüber ins Eingabefeld; gesendet wird immer erst mit „Gönder“ */
+export type ChatTool = { say: (text: Record<Lang, string>, key: string, trip?: TripCard) => void; add: (text: string) => void };
 const NONE: Draft = { body: '', key: 'custom', tr: '', promo: '' };
-const ACTION: Record<string, string> = { book: 'rezervasyona geçti', whatsapp: 'WhatsApp’a geçti', callback: 'geri arama istedi', dismiss: 'balonu kapattı' };
+const ACTION: Record<string, string> = { book: 'rezervasyona geçti', whatsapp: 'WhatsApp’a geçti', callback: 'geri arama istedi', trip: 'karttan fiyatlara geçti', dismiss: 'balonu kapattı' };
 const AI_NOTE: Record<string, string> = {
   no_key: 'Yapay zekâ kapalı: sunucuda Claude anahtarı yok. Anahtar eklenince öneriler kendiliğinden gelir.', bad_key: 'Yapay zekâ çalışmıyor: sunucudaki Claude anahtarı geçersiz.', no_credit: 'Yapay zekâ çalışmıyor: Claude hesabında kredi bitmiş (console.anthropic.com, Billing).',
   busy: 'Yapay zekâ şu an yoğun, birazdan tekrar dene.', error: 'Yapay zekâ şu an cevap vermiyor, tekrar deneyebilirsin.',
@@ -47,16 +50,17 @@ export default function Conversation(p: ConversationProps) {
   const list = useRef<HTMLDivElement>(null), field = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), draftRef = useRef(draft), alive = useRef(true), asked = useRef(0), chosen = useRef(0), nearEnd = useRef(true);
   draftRef.current = draft;
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const setDraft = useCallback((d: Draft | ((o: Draft) => Draft)) => { const next = typeof d === 'function' ? d(draftRef.current) : d; draftRef.current = next; setDraftState(next); if (next.body || next.promo) chats.drafts.set(id, next); else chats.drafts.delete(id); }, [chats.drafts, id]);
+  const setDraft = useCallback((d: Draft | ((o: Draft) => Draft)) => { const next = typeof d === 'function' ? d(draftRef.current) : d; draftRef.current = next; setDraftState(next); if (next.body || next.promo || next.trip) chats.drafts.set(id, next); else chats.drafts.delete(id); }, [chats.drafts, id]);
 
   const live = row ? !!row.live : !!p.chat?.online, enabled = la.settings?.enabled === '1', reachable = row ? canChat(row) : p.chat?.site !== 'fmt', canSend = live && enabled && reachable, name = la.settings?.agent_name || 'Osman', path = row?.last_path || p.chat?.path || null;
   const thread = useRef(chats.thread); thread.current = chats.thread;
+  const told = useRef(p.onThread); told.current = p.onThread;
   const refreshInbox = useRef(chats.refresh); refreshInbox.current = chats.refresh;
   const load = useCallback(async () => {
     try {
       const j = await thread.current(id);
       if (!alive.current) return;
-      setMsgs(j.messages); setCtx(j.context); setFailed(false);
+      setMsgs(j.messages); setCtx(j.context); setFailed(false); told.current?.(j.messages, j.context);
       if (j.messages.some(m => m.source === 'visitor' && !m.seen_at)) void refreshInbox.current(); // jetzt gelesen: Zähler nachziehen
     } catch { if (alive.current) setFailed(true); }
   }, [id]);
@@ -106,12 +110,21 @@ export default function Conversation(p: ConversationProps) {
   };
   const changeLang = (l: Lang) => { const r = chats.replies.find(x => x.key === draft.key); if (r && draft.body === text(r, lang)) setDraft(d => ({ ...d, body: text(r, l), tr: l === 'tr' ? '' : text(r, 'tr') })); setOwnLang(l); };
   const changePromo = (code: string) => { const r = chats.replies.find(x => x.key === draft.key && x.promo); setDraft(d => ({ ...d, promo: code, ...(r && code ? { body: text(r, lang, code), tr: lang === 'tr' ? '' : text(r, 'tr', code) } : {}) })); };
-  const submit = async (o: { body: string; key: string; promo: string; image: string } = { body: draft.body.trim(), key: draft.key, promo: draft.promo, image }) => {
+  const made = useRef<Record<string, { text: string; tr: string }>>({});
+  const prepare = (words: Record<Lang, string>, key: string, trip?: TripCard) => {
+    // Was schon im Feld steht, bleibt; nur der eigene ältere Vorschlag derselben Art wird ausgetauscht
+    const had = draftRef.current.body.trim(), text = words[lang], old = made.current[key], swap = !!old && had.includes(old.text), join = (a: string, b: string) => (!a || a.includes(b) ? a || b : `${a}\n${b}`);
+    setDraft(d => ({ ...d, body: (swap ? had.replace(old.text, () => text) : join(had, text)).slice(0, MAX), key, tr: lang === 'tr' ? '' : swap ? d.tr.replace(old.tr, () => words.tr) || words.tr : join(d.tr, words.tr), trip: trip || d.trip || null }));
+    made.current[key] = { text, tr: words.tr }; setErr(''); field.current?.focus();
+  };
+  const add = (extra: string) => { setDraft(d => ({ ...d, body: `${d.body}${d.body && !/\s$/.test(d.body) ? ' ' : ''}${extra}`.slice(0, MAX) })); field.current?.focus(); };
+  if (p.tool) p.tool.current = { say: prepare, add };
+  const submit = async (o: { body: string; key: string; promo: string; image: string; trip?: TripCard | null } = { body: draft.body.trim(), key: draft.key, promo: draft.promo, image, trip: draft.trip }) => {
     if (sending || !canSend || (!o.body && !o.image && !o.promo)) return;
     const hole = openPlaceholder(o.body);
     if (hole) { setErr(`Metinde ${hole} boş kaldı. Doldur ya da sil.`); return; }
     setSending({ body: o.body, image: o.image }); setErr(''); nearEnd.current = true;
-    const e = await la.send(id, o.key, o.body, o.promo, o.image || undefined);
+    const e = await la.send(id, o.key, o.body, o.promo, o.image || undefined, o.trip || undefined);
     if (!alive.current) return;
     if (e) { setSending(null); setErr(e); return; }
     if (o.body === draftRef.current.body.trim()) setDraft(NONE); else if (o.promo) setDraft(d => ({ ...d, promo: '' }));
@@ -162,6 +175,7 @@ export default function Conversation(p: ConversationProps) {
                   <div className={cn('max-w-[85%] whitespace-pre-line break-words rounded-2xl px-3.5 py-2 text-sm leading-relaxed', mine ? 'bg-primary-600 text-white' : 'bg-white text-gray-900 shadow-sm ring-1 ring-gray-200', end && (mine ? 'rounded-br-md' : 'rounded-bl-md'))}>
                     {m.attachment_id && <Picture id={m.attachment_id} chats={chats} onLoad={() => { if (nearEnd.current) toEnd(); }} />}
                     {m.body && <p className={cn(m.attachment_id && 'mt-1.5')}>{m.body}</p>}
+                    {m.trip && <p className={cn('mt-1.5 rounded-lg px-2.5 py-1.5 text-sm', mine ? 'bg-white/15' : 'bg-gray-50')}><span className="flex items-center gap-1.5 font-bold"><MapPin size={14} aria-hidden />Yolculuk kartı</span>{spot(m.trip.pickup)} → {spot(m.trip.dropoff)}, {whenText(m.trip.date, m.trip.time, p.today)}</p>}
                     {m.promo_code && <p className={cn('mt-1.5 rounded-lg px-2.5 py-1.5 text-sm font-bold', mine ? 'bg-white/15 text-gold-400' : 'bg-amber-50 text-amber-900')}>İndirim {m.promo_code}{m.action === 'book' ? ', müşteri aldı' : ''}</p>}
                   </div>
                   {known && <p className="mt-1 max-w-[85%] text-sm text-gray-700"><span className="font-semibold">Türkçesi:</span> {known}</p>}
@@ -199,6 +213,7 @@ export default function Conversation(p: ConversationProps) {
           <div className="space-y-2 p-3">
             {image && <div className="relative inline-block">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={image} alt="Gönderilecek resim" className="h-20 rounded-lg ring-1 ring-gray-200" /><button type="button" onClick={() => setImage('')} aria-label="Resmi çıkar" className="absolute -right-2 -top-2 grid h-7 w-7 place-items-center rounded-full bg-gray-900 text-white"><X size={14} /></button></div>}
             {promo && <p className="flex items-center gap-2 rounded-lg bg-amber-50 py-1 pl-3 pr-1 text-sm text-amber-900"><span className="min-w-0 flex-1">Müşteri <b>{promoLabel(promo)}</b> indirim kartını görür, basınca rezervasyona eklenir.</span><button type="button" onClick={() => changePromo('')} aria-label="İndirimi çıkar" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg hover:bg-amber-100"><X size={15} /></button></p>}
+            {draft.trip && <p className="flex items-center gap-2 rounded-lg bg-primary-50 py-1 pl-3 pr-1 text-sm text-primary-800"><MapPin size={15} className="shrink-0" aria-hidden /><span className="min-w-0 flex-1"><b>{spot(draft.trip.pickup)} → {spot(draft.trip.dropoff)}</b>, {whenText(draft.trip.date, draft.trip.time, p.today)}. Müşteri karta basınca fiyatları açılır.</span><button type="button" onClick={() => setDraft(d => ({ ...d, trip: null }))} aria-label="Yolculuk kartını çıkar" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg hover:bg-primary-100"><X size={15} /></button></p>}
             <textarea ref={field} data-chat-field value={draft.body} maxLength={MAX} rows={compact ? 2 : 2} lang={lang} onPaste={paste} onKeyDown={onKey} aria-label="Mesaj" placeholder={compact ? 'Mesaj yaz, hazır cevap için /' : 'Mesaj yaz. Hazır cevaplar için / bas'} onChange={e => { const body = e.target.value; setDraft(d => ({ ...d, body, ...(body ? {} : { key: 'custom', tr: '' }) })); setErr(''); }}
               className="block w-full resize-none rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-base text-gray-900 placeholder:text-gray-500 focus:border-primary-600 focus:outline-none focus:ring-1 focus:ring-primary-600 sm:text-sm" />
             {(draft.tr || draft.body.length > 400) && <p className="flex gap-3 px-1 text-sm text-gray-700"><span className="min-w-0 flex-1">{draft.tr && <><span className="font-semibold">Türkçesi:</span> {draft.tr}</>}</span>{draft.body.length > 400 && <span className="shrink-0 tabular-nums">{draft.body.length}/{MAX}</span>}</p>}
@@ -224,6 +239,13 @@ export default function Conversation(p: ConversationProps) {
   const closeButton = canSend && !!msgs?.length && <button type="button" disabled={closing} onClick={() => void closeAtVisitor()} title="Müşterinin ekranındaki sohbet penceresini kapatır. Yeni mesaj yazarsan yeniden açılır." className={cn(BTN.plain, !compact && 'w-full')}><MessageCircleOff size={15} aria-hidden />Müşteride kapat</button>;
   if (compact) return <div className="overflow-hidden rounded-xl ring-1 ring-gray-200">{talk}{closeButton && <div className="border-t border-gray-100 px-3 py-2">{closeButton}</div>}</div>;
 
+  if (p.room) return (
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <header className="flex min-h-[52px] items-center gap-2 border-b border-gray-200 px-4 py-1.5"><h3 className="text-sm font-bold text-gray-900">Sohbet</h3><span className="text-sm text-gray-700">Müşterinin dili {LANG_NAME[customerLang]}</span><span className="ml-auto">{closeButton && <button type="button" disabled={closing} onClick={() => void closeAtVisitor()} title="Müşterinin ekranındaki sohbet penceresini kapatır. Yeni mesaj yazarsan yeniden açılır." className={cn('min-h-[36px] rounded-lg px-2 text-sm font-semibold text-gray-700 hover:bg-gray-100 disabled:opacity-50', FOCUS)}>Müşteride kapat</button>}</span></header>
+      {talk}
+    </div>
+  );
+
   const ref = refOf(id), place = <>{flag(row?.country ?? p.chat?.country ?? null)} {row?.city || p.chat?.city || 'Konum bilinmiyor'}</>;
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1">
@@ -240,7 +262,7 @@ export default function Conversation(p: ConversationProps) {
         <section className="border-b border-gray-100 p-4">
           <h3 className="mb-1.5 text-sm font-bold text-gray-900">Yolculuk</h3>
           {trip ? <div className="space-y-1 text-sm text-gray-800"><p className="font-semibold text-gray-900">{spot(trip.pickup)} → {spot(trip.dropoff)}</p>{trip.date && <p>{whenText(trip.date, trip.time, p.today)}{trip.roundtrip ? `, dönüş ${whenText(trip.return_date, trip.return_time, p.today) || 'var'}` : ''}</p>}<p className="text-gray-700">{[trip.passengers ? `${trip.passengers} kişi` : '', trip.km ? `${Number(trip.km).toFixed(1).replace('.', ',')} km` : '', trip.minutes ? `${trip.minutes} dk` : ''].filter(Boolean).join(', ')}</p>{trip.via && <p className="text-gray-700">Ara durak: {trip.via}</p>}</div> : <p className="text-sm text-gray-600">Henüz yolculuk aramadı.</p>}
-          {prices.length > 0 && <ul className="mt-2.5 space-y-1">{prices.map(([car, n]) => <li key={car}><button type="button" disabled={!canSend} onClick={() => { setDraft(d => ({ ...d, body: `${d.body}${d.body && !d.body.endsWith(' ') ? ' ' : ''}${formatPrice(n)}`.slice(0, MAX) })); field.current?.focus(); }} title={canSend ? 'Fiyatı mesaja ekle' : undefined} className={cn('flex min-h-[36px] w-full items-center gap-2 rounded-lg bg-gray-50 px-3 text-sm text-gray-800 enabled:hover:bg-primary-50', FOCUS)}>{VEHICLES[car] || car}{ctx?.vehicle === car && <Tag tone="good">Seçti</Tag>}<b className="ml-auto tabular-nums text-gray-900">{formatPrice(n)}</b></button></li>)}</ul>}
+          {prices.length > 0 && <ul className="mt-2.5 space-y-1">{prices.map(([car, n]) => <li key={car}><button type="button" disabled={!canSend} onClick={() => add(formatPrice(n))} title={canSend ? 'Fiyatı mesaja ekle' : undefined} className={cn('flex min-h-[36px] w-full items-center gap-2 rounded-lg bg-gray-50 px-3 text-sm text-gray-800 enabled:hover:bg-primary-50', FOCUS)}>{VEHICLES[car] || car}{ctx?.vehicle === car && <Tag tone="good">Seçti</Tag>}<b className="ml-auto tabular-nums text-gray-900">{formatPrice(n)}</b></button></li>)}</ul>}
         </section>
         <section className="space-y-2 border-b border-gray-100 p-4 text-sm text-gray-800">
           <h3 className="font-bold text-gray-900">Müşteri</h3>

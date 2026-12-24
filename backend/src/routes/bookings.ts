@@ -918,6 +918,8 @@ export interface RoutePriceEstimate {
   base_price: number;
   price_per_km: number;
   total_price: number;
+  /** wie total_price, aber noch nicht auf 0,50 € aufgerundet — für Summen aus mehreren Teilen (services/liveQuote.ts) */
+  exact_price: number;
   pflichtgebiet: boolean;
   fixed_route: boolean;
   auto_discount?: PublicAutoDiscount | null;
@@ -1124,6 +1126,7 @@ export async function computeRoutePrice(
     base_price: priceRow.base_price,
     price_per_km: priceRow.price_per_km,
     total_price: roundPriceUp(price),
+    exact_price: price,
     pflichtgebiet,
     fixed_route: fixedRouteMatch,
     auto_discount: autoDiscount,

@@ -3,10 +3,11 @@
 // Posteingang, fertige Antworten und KI für den Live-Chat an einer Stelle. Senden läuft weiter über useLiveAssistAdmin (gleiche Prüfungen wie bisher).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API } from '../board/model';
-import type { AiState, Chat, ChatDay, ChatMessage, Context, Reply, Suggestions } from './replies';
+import type { CarPrice } from './quote';
+import type { AiState, Chat, ChatDay, ChatMessage, Context, Reply, Suggestions, TripCard } from './replies';
 
 export class ChatError extends Error { constructor(message: string, public ai?: AiState) { super(message); } }
-export type Draft = { body: string; key: string; tr: string; promo: string };
+export type Draft = { body: string; key: string; tr: string; promo: string; trip?: TripCard | null };
 export type ReplyInput = { cat: string; title: string; keywords: string; de: string; en: string; tr: string };
 
 export function useChats(token: string, active: boolean, onIncoming: (c: Chat) => void) {
@@ -43,6 +44,8 @@ export function useChats(token: string, active: boolean, onIncoming: (c: Chat) =
     archive: async (q: string, days: number, signal: AbortSignal): Promise<Chat[]> => (await call(`/archive?${new URLSearchParams({ q, days: String(days) })}`, 'GET', undefined, signal)).chats,
     suggest: async (o: { session_id: string; lang: string; doing: string; auto?: boolean; fresh?: boolean }): Promise<Suggestions> => { const j = await call('/suggest', 'POST', o); setAi('ok'); return j; },
     translate: async (text: string, to: string): Promise<string> => { const j = await call('/translate', 'POST', { text, to }); setAi('ok'); return j.text; },
+    /** Streckenpreise so, wie dieser Besucher sie bekommt */
+    prices: async (id: string, o: { pickup: string; dropoff: string; distance_km: number }): Promise<CarPrice[]> => (await call('/prices', 'POST', { session_id: id, ...o })).cars,
     saveReply: async (key: string | null, input: (ReplyInput & { hidden?: boolean }) | { hidden: boolean }): Promise<Reply> => { const j = await call(key ? `/replies/${key}` : '/replies', key ? 'PUT' : 'POST', input); setReplies(j.replies); return (j.replies as Reply[]).find(r => r.key === j.key)!; },
     resetReply: async (key: string) => { setReplies((await call(`/replies/${key}`, 'DELETE')).replies); },
     closeAtVisitor: async (id: string) => {
