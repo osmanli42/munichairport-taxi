@@ -4,6 +4,7 @@ import { fmtOrigins } from './utils/partnerSite';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
 import { initializeDatabase, testConnection } from './db';
+import { startWhenDbReady } from './utils/startWhenDbReady';
 import bookingsRouter from './routes/bookings';
 import adminRouter from './routes/admin';
 import pricesRouter from './routes/prices';
@@ -176,29 +177,27 @@ app.use((err: Error, req: express.Request, res: express.Response, next: express.
 // Start server first, then initialize database and cron jobs
 app.listen(PORT, () => {
   console.log(`Munich Airport Taxi API running on port ${PORT}`);
-  initializeDatabase()
-    .then(() => {
-      console.log('Database ready.');
-      startReminderJob();
-      startSystemAlertJob();
-      startHealthMonitorJob();
-      startAdsAlertJob();
-      startAutoStatusJob();
-      startAutoRechnungJob();
-      startCardChargeReminderJob();
-      startSeoJobs();
-      startCalendarRidesJob();
-      startCalendarAutoBookingJob();
-      startLeerfahrtJob();
-      startMailRetryJob();
-      startCalendarRideAlertJob();
-      startCalendarMissingAlertJob();
-      startLiveAssistAlertJob();
-      startDriverTrackingJobs();
-      startRecordingRetentionJob();
-      startConversionModelJob();
-    })
-    .catch((err) => console.error('Database init warning:', err.message));
+  startWhenDbReady(initializeDatabase, () => {
+    console.log('Database ready.');
+    startReminderJob();
+    startSystemAlertJob();
+    startHealthMonitorJob();
+    startAdsAlertJob();
+    startAutoStatusJob();
+    startAutoRechnungJob();
+    startCardChargeReminderJob();
+    startSeoJobs();
+    startCalendarRidesJob();
+    startCalendarAutoBookingJob();
+    startLeerfahrtJob();
+    startMailRetryJob();
+    startCalendarRideAlertJob();
+    startCalendarMissingAlertJob();
+    startLiveAssistAlertJob();
+    startDriverTrackingJobs();
+    startRecordingRetentionJob();
+    startConversionModelJob();
+  }).catch((err) => console.error('Background job start failed:', err));
 });
 
 export default app;

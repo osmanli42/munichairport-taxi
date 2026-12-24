@@ -55,6 +55,9 @@ function field(text: string, labels: string): string | null {
   return m ? m[1].trim() : null;
 }
 
+// „Gepäck“, „Anzahl des Gepäcks“, „Anzahl Fahrgepäck“, „No. of luggage“, „Pieces of luggage“ …
+const LUGGAGE_LABELS = '(?:Anzahl\\s+(?:des\\s+)?)?(?:Fahr|Reise)?gepäcks?|(?:(?:No\\.?|Number|Pieces)\\s+of\\s+)?Luggage';
+
 /** Felder aus unserer Bestätigung im Termin („Mobilnummer: …“, „Anzahl Fahrgäste: 2“, „Passagiere: 6“ …). */
 export function parseAutoDetails(ev: Pick<CalEvent, 'summary' | 'description'>): AutoDetails {
   const d = plain(ev.description || '');
@@ -73,7 +76,7 @@ export function parseAutoDetails(ev: Pick<CalEvent, 'summary' | 'description'>):
     phone,
     email: emails[0] || null,
     passengers: num(field(d, 'Anzahl Fahrgäste|Passagiere|Personen|Passengers|Fahrgäste')),
-    luggage: num(field(d, 'Anzahl des Gepäcks|Gepäck|Luggage')),
+    luggage: num(field(d, LUGGAGE_LABELS)),
     flight: flight ? flight.split(/[·|,]/)[0].trim().slice(0, 20) : null,
     vehicle: /gro(ß|ss)raum/.test(veh) ? 'grossraumtaxi' : /van|v-klasse|vito/.test(veh) ? 'van' : veh ? 'kombi' : null,
     sign: field(d, 'Abholschild|Name sign|Namensschild'),
@@ -339,7 +342,7 @@ export async function syncCalendarAutoBookings(opts: { force?: boolean } = {}): 
 
     let autos = await query<any>(
       `SELECT id, booking_number, calendar_event_uid, calendar_return_uid, calendar_locked, calendar_hash, status,
-              confirmed_email_sent_at, rechnung_number, assigned_driver_id,
+              confirmed_email_sent_at, rechnung_number, assigned_driver_id, luggage_count,
               DATE_FORMAT(pickup_datetime, '%Y-%m-%dT%H:%i') AS pickup
          FROM bookings WHERE calendar_auto = 1 AND calendar_event_uid IS NOT NULL`);
 
@@ -359,6 +362,7 @@ export async function syncCalendarAutoBookings(opts: { force?: boolean } = {}): 
       }
     }
 
+    const nowLocal = berlinNowSql().replace(' ', 'T').slice(0, 16);
     const autoByUid = new Map(autos.map((a: any) => [a.calendar_event_uid, a]));
     const seen = new Set<string>();
     const uidCount = new Map<string, number>();
@@ -385,7 +389,15 @@ export async function syncCalendarAutoBookings(opts: { force?: boolean } = {}): 
           res.cancelled++;
           continue;
         }
-        if (auto.calendar_hash === legHash(leg)) continue;
+        if (auto.calendar_hash === legHash(leg)) {
+          // Termin unverändert, Gepäck früher nicht erkannt („Anzahl Fahrgepäck“) → nur diese Zahl nachtragen, Preis & Co. bleiben
+          const luggage = auto.luggage_count || auto.pickup < nowLocal ? null : parseAutoDetails(ev).luggage;
+          if (luggage) {
+            await run(`UPDATE bookings SET luggage_count = ? WHERE id = ? AND calendar_locked = 0`, [luggage, auto.id]);
+            res.updated++;
+          }
+          continue;
+        }
         const { fields } = await rideFields(ev, c, leg);
         if (fields.price == null) { delete fields.price; delete fields.calendar_price_estimated; }   // weder Preis noch Schätzung → vorhandenen Preis behalten
         const keys = Object.keys(fields);
@@ -437,7 +449,7 @@ export async function syncCalendarAutoBookings(opts: { force?: boolean } = {}): 
 
     // Im Kalender gelöscht → still stornieren (nur kommende, nicht gesperrte)
     const gone = autos.filter((a: any) => !a.calendar_locked && a.status !== 'cancelled'
-      && inWindow(a.pickup) && a.pickup >= berlinNowSql().replace(' ', 'T').slice(0, 16) && !seen.has(a.calendar_event_uid));
+      && inWindow(a.pickup) && a.pickup >= nowLocal && !seen.has(a.calendar_event_uid));
     if (gone.length && events.length && gone.length <= MAX_CANCEL_PER_RUN) {
       for (const a of gone) {
         await run(`UPDATE bookings SET status = 'cancelled', cancel_reason = 'calendar', cancelled_at = NOW() WHERE id = ? AND calendar_locked = 0`, [a.id]);
