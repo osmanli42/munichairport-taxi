@@ -54,7 +54,7 @@ async function visitSummary(sessionId: string): Promise<string> {
  * (URL-Parameter) plus allen angezeigten Preisen (price_shown) — damit der Admin vor der
  * Antwort Strecke, Termin, Personen und Preis kennt.
  */
-async function tripContext(sessionId: string): Promise<any> {
+export async function tripContext(sessionId: string): Promise<any> {
   const [row] = await query<any>(
     `SELECT s.city, s.country, s.ua_device, s.utm_source, s.gclid, s.referrer,
        (SELECT p.path FROM visitor_pageviews p WHERE p.session_id = s.session_id

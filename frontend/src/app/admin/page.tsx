@@ -11,7 +11,8 @@ import {
   Zap, CheckCircle2, AlertCircle, CalendarDays, Percent, Car, ShieldCheck,
   Settings, Settings2, Route, Milestone, Moon, Plane, Megaphone, Workflow, Landmark, Clock, Phone, Ban, CarFront,
   ClipboardList, Bike, Save, Trash2, Bell, Handshake, Minus, Fuel, Wallet, ArrowLeftRight, CreditCard } from 'lucide-react';
-import LiveVisitorsTab from '@/components/LiveVisitorsTab';
+import LiveTab from '@/components/live/LiveTab';
+import type { Trip as VisitTrip } from '@/components/live/board/model';
 import HeatmapTab from '@/components/HeatmapTab';
 import SystemTab from '@/components/SystemTab';
 import ReplayTab from '@/components/ReplayTab';
@@ -717,6 +718,18 @@ export default function AdminPage() {
     setEditChildSeatSitzerhoehung(seats.sitzerhoehung);
   }
 
+  // Neue Buchung mit der Strecke, die ein Besucher auf der Seite gesucht hat (Live-Tab). Der Preis wird wie sonst berechnet.
+  function bookFromVisit(t: VisitTrip) {
+    openCreateModal();
+    setEditForm(prev => ({
+      ...prev, pickup_address: t.pickup, dropoff_address: t.dropoff, passengers: t.passengers || 1, vehicle_type: (t.vehicle || prev.vehicle_type) as Booking['vehicle_type'],
+      ...(t.date && t.time ? { pickup_datetime: `${t.date}T${t.time.slice(0, 5)}:00` } : {}),
+      ...(t.roundtrip ? { trip_type: 'roundtrip', ...(t.return_date && t.return_time ? { return_datetime: `${t.return_date}T${t.return_time.slice(0, 5)}:00` } : {}) } : {}),
+    }));
+    setEditPickupValid(t.pickup);
+    setEditDropoffValid(t.dropoff);
+  }
+
   // Auto-calculate price when both addresses are confirmed in edit/create modal
   useEffect(() => {
     if (!editPickupValid || !editDropoffValid) return;
@@ -1059,7 +1072,7 @@ export default function AdminPage() {
         ]}
       >
         {/* Live Visitors */}
-        {activeTab === 'live' && <LiveVisitorsTab token={token} />}
+        {activeTab === 'live' && <LiveTab token={token} onOpenBooking={openBookingById} onBook={bookFromVisit} />}
 
         {/* Heatmap */}
         {activeTab === 'heatmap' && <HeatmapTab token={token} />}

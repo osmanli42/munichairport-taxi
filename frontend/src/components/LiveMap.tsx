@@ -21,6 +21,9 @@ interface LiveMapProps {
   visitors: MapVisitor[];
 }
 
+/** Pfad und Quelle stammen vom Besucher und dürfen im Popup kein HTML werden */
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
 function fmtDuration(sec: number): string {
   if (sec < 60) return `${sec}s`;
   const m = Math.floor(sec / 60);
@@ -126,14 +129,14 @@ export default function LiveMap({ visitors }: LiveMapProps) {
       const popupHtml = `
         <div style="min-width:180px;font-family:system-ui,sans-serif;font-size:12px;line-height:1.5;">
           <div style="font-weight:700;font-size:13px;margin-bottom:4px;">
-            ${v.city || v.country || 'Bilinmiyor'}
+            ${esc(v.city || v.country || 'Bilinmiyor')}
           </div>
-          <div style="color:#6b7280;margin-bottom:6px;">${v.source_label}</div>
+          <div style="color:#6b7280;margin-bottom:6px;">${esc(v.source_label)}</div>
           <div style="
             display:inline-block;padding:2px 8px;border-radius:999px;
             background:${v.funnel_color};color:white;font-size:11px;font-weight:600;margin-bottom:6px;
-          ">${v.funnel_label}</div>
-          <div style="color:#374151;">📍 ${v.current_path}</div>
+          ">${esc(v.funnel_label)}</div>
+          <div style="color:#374151;">📍 ${esc(v.current_path)}</div>
           <div style="color:#9ca3af;margin-top:2px;">⏱ ${fmtDuration(v.session_seconds)} · ${v.idle_seconds <= 10 ? '🟢 Aktif' : v.idle_seconds <= 60 ? '🟡 Boşta' : '🔴 Pasif'}</div>
         </div>
       `;

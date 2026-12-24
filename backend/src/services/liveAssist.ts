@@ -29,6 +29,8 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   wa_prefill_enabled: '1',
   agent_name: 'Osman',
   ai_draft_enabled: '1',
+  ai_translate_enabled: '1',
+  quick_replies_enabled: '1', // passende fertige Antworten von selbst vorschlagen (neue Ansicht)
   voice_new_visitor: '1',
   returning_greet_enabled: '1', // greet visitors who booked before by name
   hesitate_min: '2',
@@ -45,7 +47,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
 };
 
 const BOOL_KEYS = new Set([
-  'enabled', 'auto_enabled', 'wa_prefill_enabled', 'ai_draft_enabled', 'voice_new_visitor', 'returning_greet_enabled',
+  'enabled', 'auto_enabled', 'wa_prefill_enabled', 'ai_draft_enabled', 'ai_translate_enabled', 'quick_replies_enabled', 'voice_new_visitor', 'returning_greet_enabled',
   ...ALERT_KINDS.flatMap((k) => [`notify_${k}_sound`, `notify_${k}_email`]),
 ]);
 const INT_RANGES: Record<string, [number, number]> = {

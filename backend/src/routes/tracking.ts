@@ -705,7 +705,7 @@ const HISTORY_COLS = `id, booking_number, visitor_id, name, phone, email, phone_
   pickup_datetime, return_datetime, trip_type, vehicle_type, passengers, price, payment_method, status, company_id,
   language, DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_utc`;
 
-async function customerHistories(visitorIds: string[]): Promise<Map<string, any>> {
+export async function customerHistories(visitorIds: string[]): Promise<Map<string, any>> {
   const out = new Map<string, any>();
   const ids = Array.from(new Set(visitorIds.filter(Boolean)));
   if (!ids.length) return out;
