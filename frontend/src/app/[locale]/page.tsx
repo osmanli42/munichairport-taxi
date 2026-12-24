@@ -19,10 +19,11 @@ import { heroTextFor, heroEffects } from '@/lib/heroSeasons';
 import { resolveHeroSeasonImg } from '@/lib/heroSeasonServer';
 import { CONTACT_INFO } from '@/lib/utils';
 import { Outfit } from 'next/font/google';
+import { withSeoOverride } from '@/lib/seoOverrides';
 
 const heroFont = Outfit({ subsets: ['latin', 'latin-ext'], weight: ['300', '400', '600'], display: 'swap' });
 
-export async function generateMetadata({
+async function baseMetadata({
   params: { locale },
 }: {
   params: { locale: string };
@@ -32,6 +33,11 @@ export async function generateMetadata({
     title: t('home_title'),
     description: t('home_description'),
   };
+}
+
+// Title and description can be changed in the admin (SEO → Sayfalar)
+export async function generateMetadata(props: { params: { locale: string } }): Promise<Metadata> {
+  return withSeoOverride(await baseMetadata(props), props.params.locale, '/');
 }
 
 const GOLD = '#d6a957';

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ArrowRight, Check, Clock, MapPin, MessageCircle, Phone, Ticket, Users } from 'lucide-react';
 import { CONTACT_INFO } from '@/lib/utils';
 import { DESTS, quote, eur } from '@/lib/guideQuote';
+import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Stadium & concert transfer (Allianz Arena, Olympiapark, SAP Garden, Zenith …): outward trip
 // plus return pickup at a meeting point agreed beforehand. Price from the airport live for the
@@ -22,7 +23,7 @@ const META: Record<Lang, { title: string; description: string }> = {
   tr: { title: 'Allianz Arena, Olympiapark & Konserlere Taksi – Gidiş-Dönüş | Münih', description: 'Münih’te maç ve konserlere taksi: Allianz Arena, Olimpiyat Stadı, Olympiahalle, SAP Garden, Zenith. Sabit buluşma noktasından dönüş, 8 kişiye kadar van, sabit fiyat.' },
 };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+async function baseMetadata({ params }: Props): Promise<Metadata> {
   const l = lang(params.locale);
   const m = META[l];
   return {
@@ -34,6 +35,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     },
     openGraph: { title: m.title, description: m.description, type: 'article', images: [`${BASE}/images/stadion/hero-v2.webp`] },
   };
+}
+
+// Title and description can be changed in the admin (SEO → Sayfalar)
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  return withSeoOverride(await baseMetadata(props), props.params.locale, PATH);
 }
 
 const VENUES: { name: string; area: string; text: Record<Lang, string> }[] = [

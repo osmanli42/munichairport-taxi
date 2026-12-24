@@ -1005,6 +1005,114 @@ export async function initializeDatabase(): Promise<void> {
       ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
     `);
 
+    // SEO cockpit (services/seo/providers, keywords, autopilot, overrides).
+    // API keys of paid SEO services: AES-256-GCM, never sent back to the browser.
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS seo_api_keys (
+        provider VARCHAR(20) NOT NULL,
+        secret TEXT NOT NULL,
+        hint VARCHAR(12) NOT NULL DEFAULT '',
+        enabled TINYINT(1) NOT NULL DEFAULT 1,
+        monthly_cap_usd DECIMAL(8,2) NOT NULL DEFAULT 5,
+        tested_at DATETIME DEFAULT NULL,
+        test_ok TINYINT(1) DEFAULT NULL,
+        test_message VARCHAR(300) DEFAULT NULL,
+        updated_at DATETIME NOT NULL,
+        PRIMARY KEY (provider)
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS seo_api_usage (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        provider VARCHAR(20) NOT NULL,
+        action VARCHAR(30) NOT NULL,
+        units DECIMAL(12,2) NOT NULL DEFAULT 0,
+        cost_usd DECIMAL(10,5) NOT NULL DEFAULT 0,
+        ok TINYINT(1) NOT NULL DEFAULT 1,
+        error VARCHAR(300) DEFAULT NULL,
+        created_at DATETIME NOT NULL,
+        KEY idx_seo_usage (provider, created_at)
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS seo_config (
+        k VARCHAR(40) NOT NULL PRIMARY KEY,
+        v MEDIUMTEXT NOT NULL,
+        updated_at DATETIME NOT NULL
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS seo_keyword_metrics (
+        keyword VARCHAR(190) NOT NULL PRIMARY KEY,
+        volume INT DEFAULT NULL,
+        cpc_usd DECIMAL(8,2) DEFAULT NULL,
+        competition DECIMAL(5,2) DEFAULT NULL,
+        difficulty INT DEFAULT NULL,
+        trend TEXT DEFAULT NULL,
+        provider VARCHAR(20) NOT NULL,
+        updated_at DATETIME NOT NULL
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS seo_serp (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        keyword VARCHAR(190) NOT NULL,
+        provider VARCHAR(20) NOT NULL,
+        checked_at DATETIME NOT NULL,
+        depth INT NOT NULL DEFAULT 10,
+        our_position INT DEFAULT NULL,
+        our_url VARCHAR(700) DEFAULT NULL,
+        features TEXT DEFAULT NULL,
+        results MEDIUMTEXT NOT NULL,
+        KEY idx_seo_serp_kw (keyword, checked_at)
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS seo_ref_domains (
+        domain VARCHAR(190) NOT NULL PRIMARY KEY,
+        rank_score INT DEFAULT NULL,
+        backlinks INT DEFAULT NULL,
+        provider VARCHAR(20) NOT NULL,
+        first_seen DATETIME NOT NULL,
+        last_seen DATETIME NOT NULL,
+        lost_at DATETIME DEFAULT NULL
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    // Title / description per page, set in the admin or by the autopilot; the page keeps its
+    // built-in text when there is no active row.
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS seo_overrides (
+        path VARCHAR(190) NOT NULL PRIMARY KEY,
+        title VARCHAR(200) DEFAULT NULL,
+        description VARCHAR(400) DEFAULT NULL,
+        active TINYINT(1) NOT NULL DEFAULT 1,
+        action_id INT DEFAULT NULL,
+        updated_at DATETIME NOT NULL
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    // Everything the autopilot proposes or does (and manual changes made in the tab).
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS seo_actions (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        dedupe_key CHAR(40) NOT NULL,
+        rule VARCHAR(30) NOT NULL,
+        kind VARCHAR(30) NOT NULL,
+        target VARCHAR(500) NOT NULL DEFAULT '',
+        title VARCHAR(300) NOT NULL,
+        reason TEXT DEFAULT NULL,
+        payload MEDIUMTEXT DEFAULT NULL,
+        before_state TEXT DEFAULT NULL,
+        status VARCHAR(12) NOT NULL DEFAULT 'proposed',
+        source VARCHAR(10) NOT NULL DEFAULT 'autopilot',
+        error VARCHAR(400) DEFAULT NULL,
+        created_at DATETIME NOT NULL,
+        decided_at DATETIME DEFAULT NULL,
+        reverted_at DATETIME DEFAULT NULL,
+        KEY idx_seo_actions_status (status, created_at),
+        KEY idx_seo_actions_key (dedupe_key)
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+
     // Rides from the operator's Google Calendar, mirrored for the statistics
     // (services/calendarRides.ts). kind tells whether an event is a ride of its own or
     // just the calendar copy of a booking / an imported booking / cancelled.

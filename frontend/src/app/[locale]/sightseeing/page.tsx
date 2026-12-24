@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRight, Camera, Car, Check, Clock, Hourglass, MapPin, MessageCircle, Phone, Plane, Route, Users } from 'lucide-react';
 import { CONTACT_INFO } from '@/lib/utils';
+import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Sightseeing & day trips by taxi from Munich / Munich Airport. Price per trip on request
 // (round trip incl. waiting on site, agreed before the trip) – no hourly chauffeur service.
@@ -19,7 +20,7 @@ const META: Record<Lang, { title: string; description: string }> = {
   tr: { title: 'Münih’ten Taksiyle Gezi & Günübirlik Turlar – Neuschwanstein, Königssee', description: 'Münih’ten ve havalimanından taksiyle günübirlik gezi: Neuschwanstein, Königssee, Chiemsee, Salzburg, Zugspitze, Dachau. Şoför orada bekler, paket fiyat önceden belli.' },
 };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+async function baseMetadata({ params }: Props): Promise<Metadata> {
   const l = lang(params.locale);
   const m = META[l];
   return {
@@ -31,6 +32,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     },
     openGraph: { title: m.title, description: m.description, type: 'article', images: [`${BASE}/images/sightseeing/hero.webp`] },
   };
+}
+
+// Title and description can be changed in the admin (SEO → Sayfalar)
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  return withSeoOverride(await baseMetadata(props), props.params.locale, PATH);
 }
 
 type Trip = { name: string; km: string; time: string; text: Record<Lang, string>; city?: string };

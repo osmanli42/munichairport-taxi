@@ -5,8 +5,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Users, ArrowRight, Plane, Check } from 'lucide-react';
 import { design, incIcons, trustIcons, featureIcons } from './design';
+import { withSeoOverride } from '@/lib/seoOverrides';
 
-export async function generateMetadata({
+async function baseMetadata({
   params: { locale },
 }: {
   params: { locale: string };
@@ -27,6 +28,11 @@ export async function generateMetadata({
       },
     },
   };
+}
+
+// Title and description can be changed in the admin (SEO → Sayfalar)
+export async function generateMetadata(props: { params: { locale: string } }): Promise<Metadata> {
+  return withSeoOverride(await baseMetadata(props), props.params.locale, '/vehicles');
 }
 
 export default function VehiclesPage() {

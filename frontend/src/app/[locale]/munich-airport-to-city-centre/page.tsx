@@ -4,6 +4,7 @@ import { ArrowRight, BadgeCheck, Bus, Car, Check, Clock, Luggage, MapPin, Phone,
 import { CONTACT_INFO } from '@/lib/utils';
 import CityBooking from '@/components/city/CityBooking';
 import { DESTS, quote, eur } from '@/lib/guideQuote';
+import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Guide: Munich Airport → city centre (taxi vs S-Bahn vs bus). Public-transport facts from
 // munich-airport.com and mvv-muenchen.de (checked 2 Oct 2026); taxi prices live from our engine.
@@ -22,7 +23,7 @@ const META = (k: Record<Lang, string>): Record<Lang, { title: string; descriptio
   tr: { title: 'Münih Havalimanı’ndan Şehir Merkezine: Taksi, S-Bahn, Otobüs', description: `Münih Havalimanı’ndan şehir merkezine karşılaştırma: Hauptbahnhof’a ${k.tr}’dan sabit fiyatlı taksi, S-Bahn S1/S8 (~40 dk, 17,50 €’dan), Lufthansa Express Bus.` },
 });
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+async function baseMetadata({ params }: Props): Promise<Metadata> {
   const l = lang(params.locale);
   const q = await quote(DESTS.hbf);
   const k = q?.kombi ?? 96;
@@ -36,6 +37,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     },
     openGraph: { title: m[l].title, description: m[l].description, type: 'article' },
   };
+}
+
+// Title and description can be changed in the admin (SEO → Sayfalar)
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  return withSeoOverride(await baseMetadata(props), props.params.locale, PATH, async () => {
+    const q = await quote(DESTS.hbf);
+    return { preis: q ? eur(q.kombi, lang(props.params.locale)) : undefined };
+  });
 }
 
 function texts(l: Lang, hbf: string) {

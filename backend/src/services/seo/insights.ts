@@ -148,7 +148,7 @@ export async function setTaskStatus(taskKey: string, status: string, title?: str
 
 // ---- Alerts ---------------------------------------------------------------------------------
 
-async function mail(subject: string, lines: string[]) {
+export async function mail(subject: string, lines: string[]) {
   if (!process.env.RESEND_API_KEY || process.env.NODE_ENV !== 'production') return;
   const from = 'info@flughafen-muenchen.taxi';
   await new Resend(process.env.RESEND_API_KEY).emails.send({

@@ -13,6 +13,7 @@ import DepartureCalc from '@/components/city/DepartureCalc';
 import RouteSketch from '@/components/city/RouteSketch';
 import PriceTabs from '@/components/city/PriceTabs';
 import { eur, getAreaPrices, type PricedRow } from '@/lib/blogAirportPrices';
+import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Same page template as the city pages (/blog/taxi-<ort>-flughafen-muenchen), for Munich itself.
 // Prices come live from the booking price engine (cached 1 h per request).
@@ -23,7 +24,7 @@ const AIRPORT_LNG = 11.7861;
 
 const cheapestMunich = (rows: PricedRow[]) => Math.min(...rows.filter((r) => r.group === 'stadt').map((r) => r.quote.kombi));
 
-export async function generateMetadata(): Promise<Metadata> {
+async function baseMetadata(): Promise<Metadata> {
   const rows = await getAreaPrices();
   const from = eur(cheapestMunich(rows));
   const title = `Taxi Flughafen München ab ${from}: Preise & Fahrzeit`;
@@ -42,6 +43,11 @@ export async function generateMetadata(): Promise<Metadata> {
       type: 'article',
     },
   };
+}
+
+// Title and description can be changed in the admin (SEO → Sayfalar)
+export async function generateMetadata(props: { params: { locale: string } }): Promise<Metadata> {
+  return withSeoOverride(await baseMetadata(), props.params.locale, '/blog/taxi-flughafen-muenchen', async () => ({ preis: eur(cheapestMunich(await getAreaPrices())) }));
 }
 
 const VEHICLES = [

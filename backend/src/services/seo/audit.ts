@@ -137,7 +137,8 @@ async function doAudit() {
         let links = 0;
         $('a[href]').each((_, el) => {
           const href = $(el).attr('href') || '';
-          if (!href || href.startsWith('#') || /^(mailto|tel|javascript):/i.test(href)) return;
+          // /cdn-cgi/ = Cloudflare's e-mail protection links; they work in the browser, but answer 404 to a crawler.
+          if (!href || href.startsWith('#') || /^(mailto|tel|javascript):/i.test(href) || /\/cdn-cgi\//.test(href)) return;
           try {
             const u = new URL(href, url);
             if (u.host.replace(/^www\./, '') !== 'flughafen-muenchen.taxi') return;

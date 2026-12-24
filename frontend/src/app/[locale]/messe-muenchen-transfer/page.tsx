@@ -4,6 +4,7 @@ import { ArrowRight, BadgeCheck, Building2, CalendarClock, Car, Check, Clock, Fi
 import { CONTACT_INFO } from '@/lib/utils';
 import CityBooking from '@/components/city/CityBooking';
 import { DESTS, quote, eur } from '@/lib/guideQuote';
+import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Guide: Munich Airport ↔ Messe München (Riem) taxi transfer for trade-fair visitors and exhibitors.
 // Price live from the engine (Messe has a fixed route price).
@@ -22,7 +23,7 @@ const META = (k: Record<Lang, string>): Record<Lang, { title: string; descriptio
   tr: { title: `Münih Havalimanı ↔ Messe München Taksi – Sabit ${k.tr}`, description: `Münih Havalimanı’ndan Messe München’e (Riem) ve ICM’e fuar transferi: ${k.tr}’dan sabit fiyat, A99 üzerinden yaklaşık 35 dk, isim tabelası, firmalara fatura.` },
 });
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+async function baseMetadata({ params }: Props): Promise<Metadata> {
   const l = lang(params.locale);
   const q = await quote(DESTS.messe);
   const k = q?.kombi ?? 90;
@@ -36,6 +37,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     },
     openGraph: { title: m[l].title, description: m[l].description, type: 'article', images: [`${BASE}/images/messe/hero-v2.webp`] },
   };
+}
+
+// Title and description can be changed in the admin (SEO → Sayfalar)
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  return withSeoOverride(await baseMetadata(props), props.params.locale, PATH, async () => {
+    const q = await quote(DESTS.messe);
+    return { preis: q ? eur(q.kombi, lang(props.params.locale)) : undefined };
+  });
 }
 
 const FAIRS = ['bauma', 'BAU', 'IFAT', 'EXPO REAL', 'electronica', 'productronica', 'analytica', 'transport logistic', 'drinktec', 'automatica', 'LASER World of PHOTONICS', 'The smarter E Europe', 'inhorgenta'];

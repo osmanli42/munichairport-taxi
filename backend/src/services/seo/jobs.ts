@@ -5,6 +5,7 @@
 //   Mon   05:30  PageSpeed (Core Web Vitals)
 //   daily 05:50  website check (headers, icons, redirects, SSL, speed)
 //   daily 06:20  Google index status of every sitemap URL (switchable: SEO → Indexierung)
+//   daily 07:10  autopilot rules (only while its main switch is on: SEO → Otopilot)
 //   start + 5 min  resubmit the sitemap to Google after a deploy (max. once a day, production)
 // First start: fills 16 months of Search Console history if the table is empty.
 
@@ -16,6 +17,7 @@ import { checkAuditAlerts, checkSeoAlerts } from './insights';
 import { query } from '../../db';
 import { siteCheckOnce } from './sitecheck';
 import { autoSubmitSitemap, indexMonitorEnabled, runIndexCheck } from './indexing';
+import { runAutopilot } from './autopilot';
 
 export async function auditWithAlerts() {
   const started = new Date(Date.now() - 1000);
@@ -58,4 +60,5 @@ export function startSeoJobs(): void {
       if (await indexMonitorEnabled()) await runIndexCheck();
     } catch (e: any) { console.error('[seo] index check:', e?.message || e); }
   }, { timezone: 'Europe/Berlin' });
+  cron.schedule('10 7 * * *', () => { runAutopilot('cron').catch((e: any) => console.error('[seo] autopilot:', e?.message || e)); }, { timezone: 'Europe/Berlin' });
 }

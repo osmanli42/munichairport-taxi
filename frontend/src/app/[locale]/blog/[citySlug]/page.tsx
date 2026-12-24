@@ -14,6 +14,7 @@ import CityBooking from '@/components/city/CityBooking';
 import DepartureCalc from '@/components/city/DepartureCalc';
 import RouteSketch from '@/components/city/RouteSketch';
 import { cityImages } from '@/lib/cityImages';
+import { withSeoOverride } from '@/lib/seoOverrides';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,7 +70,7 @@ const money = (n: number, l: Lang) => (l === 'en'
   ? `€${Number.isInteger(n) ? n : n.toFixed(2)}`
   : `${Number.isInteger(n) ? n : n.toFixed(2).replace('.', ',')} €`);
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+async function baseMetadata({ params }: Props): Promise<Metadata> {
   const city = citiesBySlug[params.citySlug];
   if (!city) return {};
   const l = lang(params.locale);
@@ -116,6 +117,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     },
     openGraph: { title: copy.title, description: copy.description, type: 'article' },
   };
+}
+
+// Title and description can be changed in the admin (SEO → Sayfalar)
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  return withSeoOverride(await baseMetadata(props), props.params.locale, `/blog/${props.params.citySlug}`, async () => {
+    const city = citiesBySlug[props.params.citySlug];
+    if (!city) return {};
+    const r = route(city);
+    return { preis: money((await livePrices(city)).kombi, lang(props.params.locale)), km: String(r.km), min: String(r.min) };
+  });
 }
 
 // Internal links: 8 neighbouring routes (same district / country, similar distance to MUC).

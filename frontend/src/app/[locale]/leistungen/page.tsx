@@ -8,6 +8,7 @@ import { cityImages } from '@/lib/cityImages';
 import { SERVICES, serviceHref, lang, type ServiceKey } from '@/lib/services';
 import { design, incIcons } from '../vehicles/design';
 import { texts, SKI, SKI_MORE, FAR } from './content';
+import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Overview of all services (Leistungen). Prices live from the engine (cached 1 h, see guideQuote).
 
@@ -29,7 +30,7 @@ async function prices(l: string) {
   return { messe: f(messe), hbf: f(hbf), kitz: f(kitz) };
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+async function baseMetadata({ params }: Props): Promise<Metadata> {
   const l = lang(params.locale);
   const t = texts(l, { messe: null, hbf: null, kitz: null });
   return {
@@ -41,6 +42,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     },
     openGraph: { title: t.metaTitle, description: t.metaDesc, type: 'website', images: ['/images/hero-taxis.webp'] },
   };
+}
+
+// Title and description can be changed in the admin (SEO → Sayfalar)
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  return withSeoOverride(await baseMetadata(props), props.params.locale, PATH);
 }
 
 const eyebrowCls = 'text-xs font-bold uppercase tracking-[0.2em] text-gold-600';

@@ -19,7 +19,7 @@ import ReplayHome from '@/components/replay/ReplayHome';
 import { InvoiceCustomerBookingCard, InvoiceCustomersList } from '@/components/InvoiceCustomerAdmin';
 import { Toggle, SectionCard, SettingCard, Field, BlockField, HourSelect, SectionNav } from '@/components/admin/SettingsUI';
 import AdminShell from '@/components/admin/AdminShell';
-import SeoTab from '@/components/SeoTab';
+import SeoScreen from '@/components/SeoScreen';
 import AdsTab from '@/components/AdsTab';
 import PflichtgebietTab from '@/components/PflichtgebietTab';
 import B2BTab from '@/components/B2BTab';
@@ -1088,7 +1088,7 @@ export default function AdminPage() {
         {activeTab === 'system' && <SystemTab token={token} />}
 
         {/* SEO */}
-        {activeTab === 'seo' && <SeoTab token={token} onRemindersChange={refreshSeoDue} />}
+        {activeTab === 'seo' && <SeoScreen token={token} onRemindersChange={refreshSeoDue} />}
 
         {/* Google Ads */}
         {activeTab === 'ads' && <AdsTab token={token} onRemindersChange={refreshAdsDue} />}

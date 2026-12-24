@@ -5,6 +5,7 @@ import {
   MessageCircle, Phone, Plane, ShieldCheck, Star, Stethoscope, UserRound, Users, X,
 } from 'lucide-react';
 import { CONTACT_INFO } from '@/lib/utils';
+import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Krankenfahrten (seated patient transport): for patients, statutory health insurers (Muster 4),
 // Berufsgenossenschaften / Unfallkassen, Rentenversicherung (rehab) and private insurers.
@@ -24,7 +25,7 @@ const META: Record<Lang, { title: string; description: string }> = {
   tr: { title: 'Hasta Yolculukları (oturarak) Münih & Freising – BG & sigorta ile faturalama', description: 'Diyaliz, kemoterapi, rehabilitasyon, klinik ve doktora oturarak hasta yolculukları. Berufsgenossenschaft ve özel sigortalarla doğrudan faturalama, Krankenkasse için makbuz – kendi IK numaramız, 7/24.' },
 };
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+async function baseMetadata({ params }: Props): Promise<Metadata> {
   const l = lang(params.locale);
   return {
     title: { absolute: META[l].title },
@@ -35,6 +36,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     },
     openGraph: { title: META[l].title, description: META[l].description, type: 'article', images: [`${BASE}/images/krankenfahrten/hero.webp`] },
   };
+}
+
+// Title and description can be changed in the admin (SEO → Sayfalar)
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  return withSeoOverride(await baseMetadata(props), props.params.locale, PATH);
 }
 
 const AUD_ICONS = [UserRound, HeartPulse, ShieldCheck, BadgeCheck, Building2, Hospital];
