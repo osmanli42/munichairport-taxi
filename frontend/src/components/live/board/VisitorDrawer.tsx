@@ -47,7 +47,7 @@ export default function VisitorDrawer(p: Props) {
   const r: Row | null = p.row || (d && d.visit.session_id === id ? rowOfVisit(d.visit) : null), mine = d && d.visit.session_id === id ? d : null;
   const customer = r?.live?.customer || mine?.customer || null, pred = r?.live?.prediction || mine?.prediction || null, smart = r?.live?.smart || mine?.smart || null, trip = r?.trip || null, booking = mine?.visit.booking || r?.booking || null;
   const steps = mine ? stepsOf(mine.timeline, mine.visit.ended) : [], shown = all ? steps : steps.slice(-6), prices = Object.entries(mine?.prices || {}).sort((a, b) => a[1] - b[1]);
-  const chatOn = p.la.settings?.enabled === '1' && canChat(r) && (live || (r?.chat || 0) > 0), assist = p.la.overview?.sessions?.[id], price = assist?.price_shown?.price ?? r?.price ?? null;
+  const chatOn = p.la.settings?.enabled === '1' && canChat(r) && (live || (r?.chat || 0) > 0), assist = p.la.overview?.sessions?.[id], price = r?.price ?? assist?.price_shown?.price ?? null;
   const start = r ? `${r.started.slice(0, 10) === new Date().toISOString().slice(0, 10) ? '' : `${shortDay(r.started.slice(0, 10))} `}${clock(r.started)}` : '';
 
   return (

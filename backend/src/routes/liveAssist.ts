@@ -9,7 +9,7 @@ import {
   createAlert, describeVisit, reactionDetail, ADMIN_EMAIL_DEFAULT, ALERT_KINDS,
   markAdminOnline, isAdminOnline, saveChatImage,
 } from '../services/liveAssist';
-import { cleanTrip, readTrip, tripPath } from '../services/liveQuote';
+import { cleanTrip, formPrice, readTrip, returnDiscounts, tripPath } from '../services/liveQuote';
 import { draftReply, isAiConfigured } from '../services/liveAssistAi';
 
 /**
@@ -80,7 +80,7 @@ export async function tripContext(sessionId: string): Promise<any> {
   if (draft) { row.path = draft.path; row.prices = null; } // der gemeldete Preis gehört noch zur vorigen Suche
   const qs = new URLSearchParams(row.path && row.path.includes('?') ? row.path.slice(row.path.indexOf('?') + 1) : '');
   // price_shown: "preis|km|fahrzeug" — je Fahrzeug den neuesten Wert
-  const prices: Record<string, number> = {};
+  let prices: Record<string, number> = {};
   let km: number | null = null;
   for (const p of String(row.prices || '').split(';').filter(Boolean)) {
     const [price, dist, vehicle] = p.split('|');
@@ -88,8 +88,9 @@ export async function tripContext(sessionId: string): Promise<any> {
     if (vehicle && !(vehicle in prices) && Number.isFinite(n) && n > 0) prices[vehicle] = Math.ceil(n * 2) / 2;
     if (km == null && Number(dist) > 0) km = Number(dist);
   }
-  const selPrice = Number(qs.get('price'));
-  if (qs.get('vehicle') && selPrice > 0) prices[qs.get('vehicle')!] = Math.ceil(selPrice * 2) / 2;
+  // Im Formular zählt nur noch der Preis des gewählten Fahrzeugs: die übrigen können von der einfachen Fahrt stammen
+  const chosen = qs.get('vehicle') ? formPrice(qs, await returnDiscounts()) : null;
+  if (chosen) prices = { [qs.get('vehicle')!]: chosen };
   return {
     pickup: qs.get('pickup'),
     dropoff: qs.get('dropoff'),

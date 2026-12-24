@@ -26,6 +26,31 @@ export async function visitorPrices(sessionId: string, pickup: string, dropoff: 
   return [first, ...(await Promise.all(cars.slice(1).map(one)))].filter((x): x is CarPrice => !!x);
 }
 
+let offCache: { at: number; map: Record<string, number> } | null = null;
+/** Hin-&-Rück-Rabatt je Fahrzeug in Prozent (Admin: Preise), eine Minute gemerkt */
+export async function returnDiscounts(): Promise<Record<string, number>> {
+  if (offCache && Date.now() - offCache.at < 60_000) return offCache.map;
+  const map: Record<string, number> = {};
+  for (const r of await query<any>('SELECT vehicle_type, roundtrip_discount FROM prices')) map[r.vehicle_type] = Number(r.roundtrip_discount) || 5; // 5 wie /buchen
+  offCache = { at: Date.now(), map };
+  return map;
+}
+
+/**
+ * Preis, den /buchen anzeigt. In der Adresse steht nur die einfache Fahrt; Rückfahrt, Rabatt und Anfahrt rechnet erst die Seite dazu.
+ * Dieselbe Rechnung: app/[locale]/buchen/page.tsx (roundtripPrice) und components/live/board/model.ts (formPrice).
+ */
+export function formPrice(q: URLSearchParams, off: Record<string, number>): number | null {
+  const n = (k: string) => Number(q.get(k)) || 0, one = n('price'), usual = off[q.get('vehicle') || ''] || 5, cut = (k: string) => 1 - (q.get(k) != null ? n(k) : usual) / 100;
+  if (!(one > 0)) return null;
+  let sum = one;
+  if (q.get('trip_type') === 'roundtrip') {
+    const other = q.get('return_pickup') && q.get('return_dropoff') && n('return_price') > 0; // Rückfahrt mit eigenen Adressen
+    sum = other ? one * cut('out_disc') + n('return_price') * cut('ret_disc') + n('return_anfahrt_cost') : one * 2 * (1 - usual / 100);
+  }
+  return Math.ceil((sum + n('anfahrt_cost')) * 2) / 2;
+}
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/, CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Prüft die Angaben einer Fahrtkarte; null = unvollständig oder unbrauchbar */

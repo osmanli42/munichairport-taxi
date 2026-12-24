@@ -3,6 +3,7 @@
 import { query } from '../db';
 import { berlinMidnightUtcSql } from '../utils/berlinTime';
 import { FMT_PATH_PREFIX, PARTNER_HUMAN } from '../utils/partnerSite';
+import { formPrice, returnDiscounts } from './liveQuote';
 import { Act, kindOf, lastAct } from './liveSteps';
 
 const HUMAN = `s.is_bot IN (0, ${PARTNER_HUMAN})`;
@@ -21,19 +22,19 @@ export type Trip = {
   passengers: number | null; km: number | null; minutes: number | null; vehicle: string | null; price: number | null;
 };
 
-export function tripOf(path: string | null | undefined): Trip | null {
+export function tripOf(path: string | null | undefined, off: Record<string, number>): Trip | null {
   const p = String(path || ''), i = p.indexOf('?');
   if (i < 0 || !/\/(ergebnisse|buchen|anfrage)/.test(p.slice(0, i))) return null;
   const q = new URLSearchParams(p.slice(i + 1));
   const pickup = q.get('pickup') || q.get('from') || '', dropoff = q.get('dropoff') || q.get('to') || '';
   if (!pickup || !dropoff) return null;
   const num = (k: string) => { const n = Number(q.get(k)); return Number.isFinite(n) && n > 0 ? n : null; };
-  const date = q.get('date'), price = num('price');
+  const date = q.get('date');
   return {
     pickup, dropoff, via: q.get('zwischenstopp_address') || null,
     date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null, time: q.get('time'),
     roundtrip: q.get('trip_type') === 'roundtrip', return_date: q.get('return_date'), return_time: q.get('return_time'),
-    passengers: num('passengers'), km: num('distance_km'), minutes: num('duration'), vehicle: q.get('vehicle'), price: price ? up50(price) : null,
+    passengers: num('passengers'), km: num('distance_km'), minutes: num('duration'), vehicle: q.get('vehicle'), price: formPrice(q, off),
   };
 }
 
@@ -89,7 +90,8 @@ async function loadVisits(scope: Scope): Promise<Visit[]> {
   if (!sessions.length) return [];
   const ids = sessions.map((s) => s.session_id), ph = ids.map(() => '?').join(','), visitors = Array.from(new Set(sessions.map((s) => s.visitor_id).filter(Boolean)));
 
-  const [views, events, bookings, chats, records] = await Promise.all([
+  const [off, views, events, bookings, chats, records] = await Promise.all([
+    returnDiscounts(),
     query<any>(`SELECT session_id, path, ${utc('viewed_at', 'ts')} FROM visitor_pageviews WHERE session_id IN (${ph}) ORDER BY id`, ids),
     query<any>(`SELECT session_id, type, target, path, ${utc('occurred_at', 'ts')} FROM visitor_events WHERE session_id IN (${ph}) AND type IN (${SIGNALS.map((t) => `'${t}'`).join(',')}) ORDER BY id`, ids),
     query<any>(
@@ -109,7 +111,7 @@ async function loadVisits(scope: Scope): Promise<Visit[]> {
     const until = Date.parse(s.ended) + 10 * 60_000;
     const booked = bookings.filter((b) => b.session_id === s.session_id || (b.visitor_id && b.visitor_id === s.visitor_id && b.created >= s.started && Date.parse(b.created) <= until)).pop();
     const last = [...paths].reverse();
-    const trip = last.map(tripOf).find(Boolean) || null, shown = [...ev].reverse().map((e) => (e.type === 'price_shown' ? shownPrice(e.target) : null)).find(Boolean) || null;
+    const trip = last.map((p) => tripOf(p, off)).find(Boolean) || null, shown = [...ev].reverse().map((e) => (e.type === 'price_shown' ? shownPrice(e.target) : null)).find(Boolean) || null;
     const form = paths.some((p) => /\/buchen/.test(p) || (s.site === 'fmt' && /\/anfrage/.test(p))), prices = paths.some((p) => /\/ergebnisse/.test(p));
     return {
       session_id: s.session_id, visitor_id: s.visitor_id, device: s.ua_device, browser: s.ua_browser, country: s.country, city: s.city,
@@ -164,13 +166,13 @@ async function typicalHours(): Promise<{ hours: number[]; days: number }> {
 }
 
 export async function liveToday() {
-  const [visits, web, yesterday, typical] = await Promise.all([loadVisits({ since: berlinMidnightUtcSql(0) }), countUntilNow(0), countUntilNow(-1), typicalHours()]);
+  const [visits, web, yesterday, typical, off] = await Promise.all([loadVisits({ since: berlinMidnightUtcSql(0) }), countUntilNow(0), countUntilNow(-1), typicalHours(), returnDiscounts()]);
   const hours = Array.from({ length: 24 }, () => ({ visitors: 0, bookings: 0 }));
   for (const v of visits) {
     hours[Number(berlin(v.started).slice(11, 13))].visitors++;
     if (v.booking && v.booking.status !== 'cancelled') hours[Number(berlin(v.booking.created).slice(11, 13))].bookings++;
   }
-  return { visits, today: web, yesterday, hours, typical: typical.hours, typical_days: typical.days };
+  return { visits, today: web, yesterday, hours, typical: typical.hours, typical_days: typical.days, return_discount: off };
 }
 
 // ---- Ein Besuch im Detail ---------------------------------------------------------------------
@@ -194,13 +196,15 @@ export async function liveVisit(id: string) {
   ]);
 
   // Preise je Fahrzeug, nur aus der letzten Suche (sie stehen neben der letzten Strecke), und jede Strecke, die in diesem Besuch gesucht wurde
-  const prices: Record<string, number> = {}, since = views.filter((v) => /\/ergebnisse/.test(v.path || '')).pop()?.ts || '';
+  const off = await returnDiscounts();
+  let prices: Record<string, number> = {};
+  const since = views.filter((v) => /\/ergebnisse/.test(v.path || '')).pop()?.ts || '';
   for (const e of events) { const p = e.type === 'price_shown' && e.ts >= since ? shownPrice(e.target) : null; if (p?.vehicle) prices[p.vehicle] = p.price; }
   const searches = new Map<string, Trip>();
   for (const v of views) {
-    const t = tripOf(v.path);
+    const t = tripOf(v.path, off);
     if (!t) continue;
-    if (t.vehicle && t.price && v.ts >= since) prices[t.vehicle] = t.price;
+    if (t.vehicle && t.price && v.ts >= since) prices = { [t.vehicle]: t.price }; // im Formular zählt nur noch das gewählte Fahrzeug
     const key = [t.pickup, t.dropoff, t.date, t.time, t.roundtrip].join('|');
     searches.delete(key); searches.set(key, t);
   }
@@ -292,7 +296,7 @@ export async function liveStats(range: Range) {
   for (const p of pages) { const k = cleanPath(String(p.path)); if (!k.startsWith(FMT_PATH_PREFIX)) pageViews.set(k, (pageViews.get(k) || 0) + Number(p.views)); }
   const routes = new Map<string, { from: string; to: string; ids: Set<string> }>();
   for (const s of searched) {
-    const t = tripOf(s.path);
+    const t = tripOf(s.path, {}); // nur die Strecke
     if (!t) continue;
     const a = area(t.pickup), b = area(t.dropoff), k = `${a}|${b}`, r = routes.get(k) || { from: a, to: b, ids: new Set<string>() };
     r.ids.add(s.session_id); routes.set(k, r);

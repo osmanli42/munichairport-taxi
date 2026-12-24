@@ -31,7 +31,7 @@ export type Visit = {
   prev_visits: number; past_bookings: number; recorded: boolean; act: Act | null; booking: { id: number; number: string; price: number; status: string; created: string } | null;
 };
 export type Count = { visitors: number; prices: number; form: number; bookings: number; revenue: number };
-export type Today = { visits: Visit[]; today: Count; yesterday: Count; hours: Array<{ visitors: number; bookings: number }>; typical: number[]; typical_days: number };
+export type Today = { visits: Visit[]; today: Count; yesterday: Count; hours: Array<{ visitors: number; bookings: number }>; typical: number[]; typical_days: number; return_discount?: Record<string, number> };
 export type Moment = { ts: string; type: string; target: string | null; path: string | null; act?: string | null };
 export type Detail = {
   visit: Visit; prices: Record<string, number>; searches: Trip[]; os: string | null; lang: string | null; screen: string | null; referrer: string | null; matchtype: string | null; scroll: number | null; load_ms: number | null;
@@ -64,16 +64,28 @@ export function sourceOf(s: { gclid?: string | null; utm_source?: string | null;
   return /google\./i.test(r) ? 'Google' : /bing\./i.test(r) ? 'Bing' : /duckduckgo\./i.test(r) ? 'DuckDuckGo' : /chatgpt|openai/i.test(r) ? 'ChatGPT' : /facebook|instagram/i.test(r) ? 'Social' : 'Diğer site';
 }
 
-export function tripOf(path: string | null | undefined): Trip | null {
+/** Preis, den /buchen anzeigt: in der Adresse steht nur die einfache Fahrt. Dieselbe Rechnung wie formPrice in backend/src/services/liveQuote.ts */
+function formPrice(q: URLSearchParams, off: Record<string, number>): number | null {
+  const n = (k: string) => Number(q.get(k)) || 0, one = n('price'), usual = off[q.get('vehicle') || ''] || 5, cut = (k: string) => 1 - (q.get(k) != null ? n(k) : usual) / 100;
+  if (!(one > 0)) return null;
+  let sum = one;
+  if (q.get('trip_type') === 'roundtrip') {
+    const other = q.get('return_pickup') && q.get('return_dropoff') && n('return_price') > 0;
+    sum = other ? one * cut('out_disc') + n('return_price') * cut('ret_disc') + n('return_anfahrt_cost') : one * 2 * (1 - usual / 100);
+  }
+  return Math.ceil((sum + n('anfahrt_cost')) * 2) / 2;
+}
+
+export function tripOf(path: string | null | undefined, off: Record<string, number>): Trip | null {
   const p = String(path || ''), i = p.indexOf('?');
   if (i < 0 || !/\/(ergebnisse|buchen|anfrage)/.test(p.slice(0, i))) return null;
   const q = new URLSearchParams(p.slice(i + 1)), pickup = q.get('pickup') || q.get('from') || '', dropoff = q.get('dropoff') || q.get('to') || '';
   if (!pickup || !dropoff) return null;
-  const num = (k: string) => { const n = Number(q.get(k)); return Number.isFinite(n) && n > 0 ? n : null; }, date = q.get('date'), price = num('price');
+  const num = (k: string) => { const n = Number(q.get(k)); return Number.isFinite(n) && n > 0 ? n : null; }, date = q.get('date');
   return {
     pickup, dropoff, via: q.get('zwischenstopp_address') || null, date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null, time: q.get('time'),
     roundtrip: q.get('trip_type') === 'roundtrip', return_date: q.get('return_date'), return_time: q.get('return_time'),
-    passengers: num('passengers'), km: num('distance_km'), minutes: num('duration'), vehicle: q.get('vehicle'), price: price ? Math.ceil(price * 2) / 2 : null,
+    passengers: num('passengers'), km: num('distance_km'), minutes: num('duration'), vehicle: q.get('vehicle'), price: formPrice(q, off),
   };
 }
 
@@ -177,9 +189,9 @@ export function doing(r: Row): string {
 /** Hängt schon länger an derselben Stelle */
 export const stuckFor = (r: Row): string => (r.live && r.stage < 4 && r.idle <= 30 && r.act && r.act.age >= 60 && !/^(timeset|car|prices)$/.test(r.act.kind) ? dur(Math.floor(r.act.age / 60) * 60) : '');
 
-export function rowOfLive(s: Live, v: Visit | undefined, delta: number, act: Act | null): Row {
+export function rowOfLive(s: Live, v: Visit | undefined, delta: number, act: Act | null, off: Record<string, number>): Row {
   const history = [s.current_path, ...(s.page_history ? s.page_history.split('|||') : []), s.landing_page], stage = liveStage(s);
-  const trip = history.map(tripOf).find(Boolean) || v?.trip || null, now = Date.now();
+  const trip = history.map(p => tripOf(p, off)).find(Boolean) || v?.trip || null, now = Date.now();
   return {
     session_id: s.session_id, visitor_id: s.visitor_id, device: s.ua_device, browser: s.ua_browser, country: s.country, city: s.city, lat: s.lat != null ? Number(s.lat) : null, lng: s.lng != null ? Number(s.lng) : null,
     source: v?.source || sourceOf(s), keyword: v?.keyword || null, campaign: s.utm_campaign, site: s.site || null, landing: s.landing_page,

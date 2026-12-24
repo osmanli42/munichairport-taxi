@@ -119,7 +119,7 @@ export function useLiveData(token: string) {
   useEffect(() => () => clearTimeout(bannerTimer.current), []);
 
   const visits = useMemo(() => new Map((today?.visits || []).map(v => [v.session_id, v])), [today]);
-  const online: Row[] = useMemo(() => (live || []).map(s => rowOfLive(s, visits.get(s.session_id), deltas.current.get(s.session_id) || 0, acts[s.session_id] || null)), [live, visits, acts]);
+  const online: Row[] = useMemo(() => (live || []).map(s => rowOfLive(s, visits.get(s.session_id), deltas.current.get(s.session_id) || 0, acts[s.session_id] || null, today?.return_discount || {})), [live, visits, acts, today]);
   const all: Row[] = useMemo(() => {
     const on = new Set(online.map(r => r.session_id));
     return [...online, ...(today?.visits || []).filter(v => !on.has(v.session_id)).map(rowOfVisit)].sort((a, b) => b.started.localeCompare(a.started));
