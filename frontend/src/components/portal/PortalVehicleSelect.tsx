@@ -253,22 +253,22 @@ export default function PortalVehicleSelect({
         }
 
         const rtDiscount = priceData.roundtrip_discount || 0;
-        const oneWayWithToll = oneWayPrice + onewayToll;
-        const fullRoundtripPrice = oneWayWithToll * 2;
+        const oneWayTotal = oneWayPrice + onewayToll + plzSurcharge; // Maut und PLZ-Zuschlag je Strecke, wie bookings.ts
+        const fullRoundtripPrice = oneWayTotal * 2;
         const discountedRoundtripPrice = fullRoundtripPrice * (1 - rtDiscount / 100);
-        const tripPrice = isRoundtrip ? discountedRoundtripPrice : oneWayWithToll;
-        const originalPrice = tripPrice + anfahrtCost + plzSurcharge; // regular-customer price
+        const tripPrice = isRoundtrip ? discountedRoundtripPrice : oneWayTotal;
+        const originalPrice = tripPrice + anfahrtCost; // regular-customer price
 
         // ── Company layer (mirrors backend bookings.ts) ──
         // kombinierbar=0 + roundtrip: skip roundtrip discount, apply only company %
         const corpBase = (isRoundtrip && corpPct > 0 && !company.discount_kombinierbar)
-          ? fullRoundtripPrice + anfahrtCost + plzSurcharge
+          ? fullRoundtripPrice + anfahrtCost
           : originalPrice;
         let companyPrice = corpPct > 0 ? corpBase * (1 - corpPct / 100) : corpBase;
 
         // Pflichtgebiet floor: discount may not push price below mandatory tariff (unless override)
         if (corpPct > 0 && pgMandatoryOneWay > 0 && !company.pg_discount_override) {
-          const pgFloorTotal = (pgMandatoryOneWay + onewayToll) * (isRoundtrip ? 2 : 1) + anfahrtCost + plzSurcharge;
+          const pgFloorTotal = (pgMandatoryOneWay + onewayToll + plzSurcharge) * (isRoundtrip ? 2 : 1) + anfahrtCost;
           companyPrice = Math.max(companyPrice, pgFloorTotal);
         }
         companyPrice = Math.round(companyPrice * 100) / 100;

@@ -22,11 +22,11 @@ export async function quoteTrip(f: TripForm, prices: (o: { pickup: string; dropo
   ]);
   const km = Number(way.distance_km), plz = s.plz_surcharge_enabled === '1' ? f.pickup.match(/\b(\d{5})\b/)?.[1] : undefined;
   const [cars, zones] = await Promise.all([prices({ pickup: f.pickup, dropoff: f.dropoff, distance_km: km }), plz ? json('/plz-surcharges').catch(() => { throw new Error('Fiyat ayarları yüklenemedi, tekrar dene.'); }) : []]);
-  const toll = calculateTripToll(f.pickup, f.dropoff), way2 = Number(way.anfahrt_distance_km) || 0, extra = way2 * (parseFloat(s.anfahrt_price_per_km) || 1.7) + (Number(zones.find((z: any) => z.plz === plz)?.surcharge) || 0);
+  const toll = calculateTripToll(f.pickup, f.dropoff), way2 = Number(way.anfahrt_distance_km) || 0, extra = way2 * (parseFloat(s.anfahrt_price_per_km) || 1.7), zone = Number(zones.find((z: any) => z.plz === plz)?.surcharge) || 0; // Zuschlag je Strecke, wie die Maut
   const hours = parseFloat(s.min_advance_hours) || 1.5, soon = Date.parse(`${f.date}T${f.time}:00`) < Date.now() + hours * 36e5;
   return {
     card: { pickup: f.pickup, dropoff: f.dropoff, date: f.date, time: f.time, passengers: f.passengers, distance_km: km, duration: Number(way.duration_minutes) || 0, roundtrip: f.roundtrip, return_date: f.roundtrip ? f.return_date : null, return_time: f.roundtrip ? f.return_time : null, anfahrt_km: way2 || null },
-    cars: cars.map(c => ({ car: c.car, price: Math.ceil(((c.exact + toll) * (f.roundtrip ? 2 * (1 - c.roundtrip_discount / 100) : 1) + extra) * 2 - 1e-9) / 2, max: c.max_passengers, fits: c.max_passengers === null || f.passengers <= c.max_passengers })).sort((a, b) => a.price - b.price),
+    cars: cars.map(c => ({ car: c.car, price: Math.ceil(((c.exact + toll + zone) * (f.roundtrip ? 2 * (1 - c.roundtrip_discount / 100) : 1) + extra) * 2 - 1e-9) / 2, max: c.max_passengers, fits: c.max_passengers === null || f.passengers <= c.max_passengers })).sort((a, b) => a.price - b.price),
     blocked: !airport && s.stadtfahrt_enabled !== '1' ? 'Havalimanı olmayan yolculuk sitede kapalı, müşteri bunu kendisi rezerve edemez.' : soon ? `Sitede en erken ${String(hours).replace('.', ',')} saat sonrası seçilebilir, müşteri bunu kendisi rezerve edemez.` : '',
   };
 }

@@ -918,20 +918,21 @@ function ResultsContent() {
             }
 
             const discount = priceData.roundtrip_discount || 0;
-            const oneWayWithToll = oneWayPrice + onewayToll;
+            // Einzelpreis je Strecke inkl. Maut und PLZ-Zuschlag: beides zählt bei Hin & Rück zweimal (wie /buchen und POST /api/bookings)
+            const oneWayTotal = oneWayPrice + onewayToll + plzSurcharge;
             // Rückfahrt mit anderer Adresse: jede Strecke zum eigenen Preis, Rabatt je Strecke
             // (im Pflichtfahrgebiet nur, wenn dort erlaubt) — wie POST /api/bookings
             const retLeg = customReturnActive ? returnLegs[vehicle.type] : null;
             const pgNoDiscount = pgConfig?.roundtrip_discount_enabled === 0;
             const outDisc = retLeg && outPflicht && pgNoDiscount ? 0 : discount;
             const retDisc = retLeg && retLeg.pflichtgebiet && pgNoDiscount ? 0 : discount;
-            const returnWithToll = retLeg ? retLeg.total_price + returnToll : 0;
-            const fullRoundtripPrice = retLeg ? oneWayWithToll + returnWithToll : oneWayWithToll * 2;
+            const returnTotal = retLeg ? retLeg.total_price + returnToll + returnPlzSurcharge : 0;
+            const fullRoundtripPrice = retLeg ? oneWayTotal + returnTotal : oneWayTotal * 2;
             const discountedRoundtripPrice = retLeg
-              ? oneWayWithToll * (1 - outDisc / 100) + returnWithToll * (1 - retDisc / 100)
+              ? oneWayTotal * (1 - outDisc / 100) + returnTotal * (1 - retDisc / 100)
               : fullRoundtripPrice * (1 - discount / 100);
-            const tripPrice = isRoundtrip ? discountedRoundtripPrice : oneWayWithToll;
-            const legExtras = anfahrtCost + plzSurcharge + (retLeg ? returnAnfahrtCost + returnPlzSurcharge : 0);
+            const tripPrice = isRoundtrip ? discountedRoundtripPrice : oneWayTotal;
+            const legExtras = anfahrtCost + (retLeg ? returnAnfahrtCost : 0);
             const preAutoDiscountPrice = tripPrice + legExtras;
             const autoDiscount = autoDiscounts[vehicle.type] || null;
             const redBadge = !!autoDiscount && autoDiscount.badge !== 'classic';
@@ -1108,7 +1109,7 @@ function ResultsContent() {
                         <p className="text-sm text-red-500 font-semibold md:text-right">{t.notSuitable} {passengers} {t.passengers_label}</p>
                       ) : (
                         <button
-                          onClick={() => handleBook(vehicle.type, oneWayWithToll + plzSurcharge, retLeg ? { price: returnWithToll + returnPlzSurcharge, outDisc, retDisc } : undefined)}
+                          onClick={() => handleBook(vehicle.type, oneWayTotal, retLeg ? { price: returnTotal, outDisc, retDisc } : undefined)}
                           className="w-full flex items-center justify-center gap-2 bg-gold-400 hover:bg-[#f0b92b] active:bg-gold-500 text-primary-800 font-bold px-3 py-3.5 rounded-xl transition-colors text-sm shadow-sm whitespace-nowrap"
                         >
                           {t.book} <ArrowRight size={16} />

@@ -408,7 +408,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
     const parsedTollAmount = toll_amount ? parseFloat(toll_amount) : 0;
     const parsedReturnToll = customReturn && return_toll_amount ? parseFloat(return_toll_amount) || 0 : 0;
 
-    let plzSurcharge = 0;
+    let plzOut = 0, plzReturn = 0; // je Strecke
     const [plzSetting] = await query<{ setting_value: string }>(
       "SELECT setting_value FROM settings WHERE setting_key = 'plz_surcharge_enabled'"
     );
@@ -419,22 +419,24 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
           'SELECT surcharge FROM plz_surcharges WHERE plz = ?',
           [plzMatch[1]]
         );
-        if (surchargeRow) plzSurcharge = surchargeRow.surcharge;
+        if (surchargeRow) plzOut = Number(surchargeRow.surcharge) || 0;
       }
       // Rückfahrt mit anderer Abholadresse: deren PLZ-Zuschlag kommt dazu
       const retPlz = customReturn?.from.match(/\b(\d{5})\b/);
       if (retPlz) {
         const [retRow] = await query<{ surcharge: number }>('SELECT surcharge FROM plz_surcharges WHERE plz = ?', [retPlz[1]]);
-        if (retRow) plzSurcharge += retRow.surcharge;
+        if (retRow) plzReturn = Number(retRow.surcharge) || 0;
       }
     }
 
-    // Maut bei Hin- & Rückfahrt wie auf der Webseite: (Einfach + Maut) × 2 × (1 − Rabatt).
+    // Maut und PLZ-Zuschlag gelten je Strecke, wie auf der Webseite: (Einfach + Maut + Zuschlag) × 2 × (1 − Rabatt).
     // tripPrice / effectiveOneWay ist genau dieser Faktor (1 bei Einzelfahrt, 2 × (1 − Rabatt) bei Hin & Rück),
     // egal ob Festpreisroute, Pflichtgebiet oder Promo den Rabatt verändert haben.
-    const tollTotal = customReturn
-      ? parsedTollAmount * (1 - customReturn.outDiscount / 100) + parsedReturnToll * (1 - customReturn.retDiscount / 100)
-      : effectiveOneWay > 0 ? parsedTollAmount * tripPrice / effectiveOneWay : parsedTollAmount;
+    const perLeg = (out: number, ret: number) => customReturn
+      ? out * (1 - customReturn.outDiscount / 100) + ret * (1 - customReturn.retDiscount / 100)
+      : effectiveOneWay > 0 ? out * tripPrice / effectiveOneWay : out;
+    const tollTotal = perLeg(parsedTollAmount, parsedReturnToll);
+    const plzSurcharge = perLeg(plzOut, plzReturn);
 
     const baseTotal = tripPrice + fahrradCost + parsedAnfahrtCost + tollTotal + plzSurcharge;
 
@@ -855,12 +857,12 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       language: language || 'de',
       trip_type: trip_type || 'oneway',
       return_datetime: return_datetime || undefined,
-      oneway_price: isRoundtrip && !validatedPromoCode ? effectiveOneWay : undefined,
+      oneway_price: isRoundtrip && !validatedPromoCode ? effectiveOneWay + plzOut : undefined, // inkl. PLZ-Zuschlag, wie im Formular
       roundtrip_discount: isRoundtrip && !validatedPromoCode ? effectiveRoundtripDiscount : undefined,
       return_pickup_address: customReturn?.from,
       return_dropoff_address: customReturn?.to,
       return_flight_number: customReturn && return_flight_number ? String(return_flight_number).trim() : undefined,
-      return_price: customReturn?.legPrice,
+      return_price: customReturn ? customReturn.legPrice + plzReturn : undefined,
       fahrrad_count: fahrradCount || 0,
       fahrrad_price: fahrradCount > 0 ? priceRow.fahrrad_price : undefined,
       fahrrad_total: fahrradCount > 0 ? fahrradCost : undefined,
