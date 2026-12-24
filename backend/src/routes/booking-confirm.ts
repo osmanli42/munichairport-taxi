@@ -9,6 +9,7 @@ import { sendFinalConfirmation } from '../services/bookingConfirmed';
 import { stopLegs } from '../utils/stopLeg';
 import { returnLeg } from '../utils/returnLeg';
 import { formatPhoneDisplay } from '../utils/phone';
+import { brandOf } from '../services/mailBrand';
 
 const router = Router();
 
@@ -54,7 +55,7 @@ async function loadBooking(bn: string): Promise<any | null> {
             trip_type, price, status, language, confirmed_email_sent_at,
             flight_number, flight_info, return_flight_number, return_pickup_address, return_dropoff_address,
             zwischenstopp_address, zwischenstopp_leg, vehicle_type, passengers, luggage_count, pickup_sign,
-            payment_method, child_seat
+            payment_method, child_seat, site, notes
        FROM bookings WHERE booking_number = ?`, [bn]);
   return b || null;
 }
@@ -131,8 +132,9 @@ function whatsappText(b: any): string {
   L.push(`${t.payment}: ${t[pay] || t.cash}`, '');
   L.push(t.outro, '');
   L.push(t.regards, '');
-  L.push('Flughafen München Taxi', 'Eisvogelweg 2, 85356 Freising', `${t.tel}: +49 151 41620000`, 'WhatsApp: +49 151 41620000',
-    'www.flughafen-muenchen.taxi', 'info@flughafen-muenchen.taxi');
+  const tf = brandOf(b).key === 'tf'; // Buchung von taxifreising.de
+  L.push(tf ? 'Taxi Freising' : 'Flughafen München Taxi', 'Eisvogelweg 2, 85356 Freising', `${t.tel}: +49 151 41620000`, 'WhatsApp: +49 151 41620000',
+    tf ? 'www.taxifreising.de' : 'www.flughafen-muenchen.taxi', 'info@flughafen-muenchen.taxi');
   return L.join('\n');
 }
 
@@ -165,7 +167,8 @@ function summary(b: any): string {
 }
 
 function head(b: any, title: string): string {
-  return `<div class="head"><small>${esc(b?.booking_number || 'Buchung')}</small><h1>${esc(title)}</h1></div>`;
+  const tf = !!b && brandOf(b).key === 'tf';
+  return `${tf ? '<div style="height:10px;background:repeating-linear-gradient(90deg,#FFCC00 0 10px,#122B40 10px 20px)"></div>' : ''}<div class="head"${tf ? ' style="background:#122B40"' : ''}><small${tf ? ' style="color:#FFCC00"' : ''}>${esc(b?.booking_number || 'Buchung')}${tf ? ' · TaxiFreising.de' : ''}</small><h1>${esc(title)}</h1></div>`;
 }
 
 // GET /api/booking-confirm/:token — booking + confirm button

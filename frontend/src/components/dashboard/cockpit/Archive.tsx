@@ -69,7 +69,7 @@ function rowsOf(d: Data): Row[] {
     ...d.web.items.map((b): Row => ({
       key: `b${b.id}`, id: b.id, no: b.booking_number, name: b.name, company: b.company, from: b.from, to: b.to, booked: b.booked_at, ride: b.pickup, roundtrip: b.trip_type === 'roundtrip',
       vehicle: b.vehicle, price: b.price, estimated: false, check: b.check, driver: driver(b.costs), pay: PAY[b.payment_method || 'cash'] || b.payment_method || 'Bar', costs: b.costs,
-      source: b.source === 'portal' ? 'Firmenportal' : b.source === 'admin' ? 'Im Büro angelegt' : b.source === 'calendar' ? 'Kalender' : b.site === 'fmt' ? 'flughafen-muenchen-taxi.de' : 'Website',
+      source: b.source === 'portal' ? 'Firmenportal' : b.source === 'admin' ? 'Im Büro angelegt' : b.source === 'calendar' ? 'Kalender' : b.site === 'fmt' ? 'flughafen-muenchen-taxi.de' : b.site === 'tf' ? 'taxifreising.de' : 'Website',
     })),
     ...d.calendar.items.map((c, i): Row => ({
       key: `c${i}|${c.ride_time}`, id: null, no: null, name: c.summary || 'Kalender-Fahrt', company: null, from: c.from, to: c.to, booked: c.entered, ride: c.ride_time, roundtrip: false,

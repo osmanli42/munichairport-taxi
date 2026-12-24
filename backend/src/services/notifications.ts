@@ -6,7 +6,7 @@ import { formatPhoneDisplay } from '../utils/phone';
 import { customerRecipient } from '../utils/recipient';
 import { customerConfirmationEmail, adminNotificationEmail, customerCancellationEmail, adminCancellationEmail, customerChangeEmail, adminChangeEmail, BookingChanges } from './bookingEmailTemplates';
 import { hasCustomReturn, returnLeg } from '../utils/returnLeg';
-import { brandOf, senderFields, isUnverifiedDomainError } from './mailBrand';
+import { brandOf, polishMail, senderFields, isUnverifiedDomainError } from './mailBrand';
 
 dotenv.config();
 
@@ -576,7 +576,8 @@ export async function sendReminderEmail(booking: BookingNotificationData): Promi
   const lang = ['de', 'en', 'tr'].includes(booking.language) ? booking.language : 'de';
   // Marke der Buchung (services/mailBrand.ts): fmt-Buchungen in Farben/Namen von flughafen-muenchen-taxi.de
   const br = brandOf(booking);
-  const fmt = br.key === 'fmt';
+  const fmt = br.key !== 'main';
+  const light = !!br.topHtml; // taxifreising.de: heller Kopf mit Logo
   const NAVY = fmt ? br.colors.navy : '#1a365d';
   const GOLD = fmt ? br.colors.gold : '#f6c644';
   const NAME = fmt ? br.name : 'Flughafen-muenchen.TAXI';
@@ -646,7 +647,7 @@ export async function sendReminderEmail(booking: BookingNotificationData): Promi
       <p style="color:#aaa;font-size:12px;margin:0;">© ${new Date().getFullYear()} ${NAME} · <a href="${br.site}" style="color:${GOLD};">${br.siteLabel}</a></p>
     </div>`;
 
-  const headerSubtitle = lang === 'de'
+  const headerSubtitle = br.key === 'tf' ? '' : lang === 'de'
     ? 'Ihr zuverlässiger Flughafentransfer'
     : lang === 'en' ? 'Your reliable airport transfer'
     : 'Güvenilir havalimanı transferiniz';
@@ -685,9 +686,9 @@ export async function sendReminderEmail(booking: BookingNotificationData): Promi
 <head><meta charset="utf-8"></head>
 <body style="font-family:${fmt ? br.font : 'Arial,sans-serif'};background:${fmt ? br.pageBg : '#f4f4f4'};margin:0;padding:0;">
   <div style="max-width:600px;margin:30px auto;background:#ffffff;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.1);">
-    <div style="background:${NAVY};padding:30px;text-align:center;">
+    <div style="background:${light ? '#ffffff' : NAVY};padding:${light ? '20px' : '30px'};text-align:center;${light ? `border-bottom:6px solid ${GOLD};` : ''}">
       ${fmt ? `<table align="center" cellpadding="0" cellspacing="0" style="margin:0 auto"><tr><td>${br.logoHtml}</td></tr></table>` : `<h1 style="color:${GOLD};margin:0;font-size:22px;">Flughafen-muenchen.TAXI</h1>`}
-      <p style="color:#ffffff;margin:8px 0 0;font-size:14px;">${headerSubtitle}</p>
+      ${headerSubtitle ? `<p style="color:#ffffff;margin:8px 0 0;font-size:14px;">${headerSubtitle}</p>` : ''}
     </div>
     <div style="padding:30px;">
       ${bodyHtml}
@@ -700,8 +701,7 @@ export async function sendReminderEmail(booking: BookingNotificationData): Promi
   await sendViaResend({
     ...senderFields(br),
     to: customerRecipient(booking.email),
-    subject,
-    html,
+    ...polishMail(br, { subject, html }),
   });
 }
 

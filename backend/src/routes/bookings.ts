@@ -669,7 +669,9 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       : [];
     // Herkunftsseite: flughafen-muenchen-taxi.de kennzeichnet seine Buchungen in der Notiz
     // (services/mailBrand.ts). Steuert das Erscheinungsbild der Kundenmails.
-    const bookingSite = !companyAuth && brandOf({ notes }).key === 'fmt' ? 'fmt' : null;
+    // Ebenso taxifreising.de ("[taxifreising.de]" → 'tf').
+    const brandKey = brandOf({ notes }).key;
+    const bookingSite = !companyAuth && brandKey !== 'main' ? brandKey : null;
     const experimentVariant = partnerVisit || bookingSite ? null : (variantString(visitor_id, expSettings) || null);
 
     const result = await run(`

@@ -4,7 +4,7 @@
 
 import { Resend } from 'resend';
 import { customerRecipient } from '../utils/recipient';
-import { brandOf, senderFields, MailBrand } from './mailBrand';
+import { brandOf, polishMail, senderFields, MailBrand } from './mailBrand';
 import { sendViaResend } from './notifications';
 import type { AlertKind, L3, MeetingPointKey } from './driverTracking';
 
@@ -33,7 +33,7 @@ function plateHtml(plate: string): string {
 }
 
 // Kundenmails einer fmt-Buchung im Erscheinungsbild von flughafen-muenchen-taxi.de (services/mailBrand.ts)
-const brandColors = (br: MailBrand) => br.key === 'fmt'
+const brandColors = (br: MailBrand) => br.key !== 'main'
   ? { navy: br.colors.navy, gold: br.colors.gold, page: br.pageBg, font: br.font }
   : { navy: '#1a365d', gold: '#f6c644', page: '#eef2f7', font: 'Arial,Helvetica,sans-serif' };
 
@@ -49,8 +49,8 @@ function layout(title: string, inner: string, lang: 'de' | 'en', br: MailBrand):
   <table width="100%" cellpadding="0" cellspacing="0" style="background:${k.page};">
     <tr><td align="center" style="padding:24px 12px;">
       <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 4px 18px rgba(0,0,0,0.08);">
-        <tr><td style="background:${k.navy};padding:24px 32px;text-align:center;${br.key === 'fmt' ? `border-bottom:3px solid ${k.gold};` : ''}">
-          ${br.key === 'fmt'
+        <tr><td style="background:${br.topHtml ? '#ffffff' : k.navy};padding:24px 32px;text-align:center;${br.key !== 'main' ? `border-bottom:${br.topHtml ? 6 : 3}px solid ${k.gold};` : ''}">
+          ${br.key !== 'main'
             ? `<table align="center" cellpadding="0" cellspacing="0" style="margin:0 auto"><tr><td>${br.logoHtml}</td></tr></table>`
             : '<h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:bold;letter-spacing:0.5px;">Flughafen-muenchen.TAXI</h1>'}
         </td></tr>
@@ -63,7 +63,7 @@ function layout(title: string, inner: string, lang: 'de' | 'en', br: MailBrand):
           </div>
         </td></tr>
         <tr><td style="background:#f9fafb;padding:14px 32px;text-align:center;border-top:1px solid #e5e7eb;">
-          <p style="margin:0;color:#9ca3af;font-size:11px;">${br.key === 'fmt' ? `${br.name} · Eisvogelweg 2, 85356 Freising · <a href="${br.site}" style="color:#9ca3af">${br.siteLabel}</a>` : 'Flughafen-muenchen.TAXI · Eisvogelweg 2, 85356 Freising'}</p>
+          <p style="margin:0;color:#9ca3af;font-size:11px;">${br.key !== 'main' ? `${br.name} · Eisvogelweg 2, 85356 Freising · <a href="${br.site}" style="color:#9ca3af">${br.siteLabel}</a>` : 'Flughafen-muenchen.TAXI · Eisvogelweg 2, 85356 Freising'}</p>
           <p style="margin:6px 0 0;color:#9ca3af;font-size:10px;">${why}</p>
         </td></tr>
       </table>
@@ -168,7 +168,7 @@ export function buildTrackingCustomerEmail(kind: 'link' | 'enroute' | 'arrived',
     ${button(input.trackUrl, en ? 'Track ride live' : 'Fahrt live verfolgen', br)}
     <p style="margin:6px 0 0;text-align:center;color:#9ca3af;font-size:11px;">${en ? 'Booking' : 'Buchung'} ${esc(b.booking_number)}</p>`;
 
-  return { subject, html: layout(subject, inner, lang, br) };
+  return polishMail(br, { subject, html: layout(subject, inner, lang, br) });
 }
 
 const ADMIN_LABEL: Record<AlertKind, string> = {

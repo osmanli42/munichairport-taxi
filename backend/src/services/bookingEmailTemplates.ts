@@ -9,7 +9,7 @@ import { BOOKING_CANCEL_REASONS, isBookingCancelReason } from './cancelReasons';
 import { formatPhoneDisplay } from '../utils/phone';
 import { hasCustomReturn, returnLeg } from '../utils/returnLeg';
 import { stopLegs } from '../utils/stopLeg';
-import { MAIN_BRAND, MailBrand, brandOf, customerNotes } from './mailBrand';
+import { MAIN_BRAND, MailBrand, brandOf, customerNotes, payWish, polishMail } from './mailBrand';
 
 const SITE = 'https://flughafen-muenchen.taxi';
 const PHONE = '+49 151 41620000';
@@ -21,10 +21,10 @@ const WHATSAPP = 'https://wa.me/4915141620000';
 // Rendern ist synchron, daher reicht ein Modul-Zustand, der danach zurückgesetzt wird.
 let C: MailBrand['colors'] = MAIN_BRAND.colors;
 let BR: MailBrand = MAIN_BRAND;
-function withBrand<T>(brand: MailBrand, render: () => T): T {
+function withBrand<T extends { subject: string; html: string }>(brand: MailBrand, render: () => T): T {
   const prevC = C, prevBR = BR;
   C = brand.colors; BR = brand;
-  try { return render(); } finally { C = prevC; BR = prevBR; }
+  try { return polishMail(brand, render()); } finally { C = prevC; BR = prevBR; }
 }
 
 /** Startseite der Marke (fmt hat keine /en- oder /tr-Seiten). */
@@ -76,6 +76,12 @@ const PAYMENT: Record<string, Record<Lang, string>> = {
   ueberweisung: { de: 'Überweisung', en: 'Bank transfer', tr: 'Havale' },
 };
 const payLabel = (m: string, l: Lang) => PAYMENT[m]?.[l] || PAYMENT.cash[l];
+// Zahlungswunsch von taxifreising.de (Karte / Firmenrechnung statt bar)
+const PAY_WISH: Record<'card' | 'invoice', Record<Lang, string>> = {
+  card: { de: 'Mit Karte im Fahrzeug', en: 'By card in the vehicle', tr: 'Araçta kartla' },
+  invoice: { de: 'Auf Rechnung (Firma)', en: 'By invoice (company)', tr: 'Faturalı (firma)' },
+};
+const payText = (b: BookingNotificationData, l: Lang) => { const w = payWish(b); return w ? PAY_WISH[w][l] : payLabel(b.payment_method, l); };
 const ADMIN_PAY: Record<string, string> = { cash: 'Bar', card: 'Kreditkarte', rechnung: 'Rechnung', invoice: 'Rechnung', ueberweisung: 'Überweisung' };
 const adminPay = (m: string) => ADMIN_PAY[m] || 'Bar';
 
@@ -284,8 +290,8 @@ function renderCustomerConfirmation(
   const html = `
 <div style="background:${BR.pageBg};padding:20px 10px;font-family:${BR.font}">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#fff;border-radius:18px;overflow:hidden;border:1px solid ${C.line}">
-  <tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
-    ${BR.logoHtml}
+  ${BR.topHtml || ''}<tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
+    ${BR.topHtml ? '' : BR.logoHtml}
     <div style="margin-top:18px">
       <span style="display:inline-block;background:#10b981;color:#fff;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px">✓ ${t.status}</span>
     </div>
@@ -332,7 +338,7 @@ function renderCustomerConfirmation(
       <td style="text-align:right;font-size:28px;color:${C.navy};font-weight:800;white-space:nowrap">${money(b.price)}</td>
     </tr></table>
     <div style="margin-top:10px;font-size:13px;color:${C.text}">
-      ${t.payment}: <b>${payLabel(b.payment_method, lang)}</b>
+      ${t.payment}: <b>${payText(b, lang)}</b>
       ${b.payment_method === 'card' && !b.company_name ? `<div style="color:${C.muted};font-size:12px;margin-top:3px">${t.cardHint}</div>` : ''}
     </div>
     <div style="margin-top:8px;font-size:12px;color:${C.green}">✓ ${t.fixed}</div>
@@ -396,7 +402,9 @@ function renderCustomerConfirmation(
 
 export function adminNotificationEmail(b: BookingNotificationData): { subject: string; html: string } {
   const t = T.de;
-  const fmtSite = brandOf(b).key === 'fmt';
+  const site = brandOf(b).key;
+  // Herkunft im Kopf und im Betreff: fmt = flughafen-muenchen-taxi.de, TaxiFreising = taxifreising.de
+  const siteTag = site === 'fmt' ? 'fmt' : site === 'tf' ? 'TaxiFreising' : '';
   const out = when(b.pickup_datetime, 'de');
   const back = b.return_datetime ? when(b.return_datetime, 'de') : null;
   const vehicle = VEHICLE[b.vehicle_type] || VEHICLE.kombi;
@@ -413,6 +421,8 @@ export function adminNotificationEmail(b: BookingNotificationData): { subject: s
   if (b.pickup_sign) flags.push(`🪧 Abholschild: ${esc(b.pickup_sign)}`);
   const { pet, rest: notes } = splitPet(b.notes);
   if (pet) flags.push('🐾 Haustier dabei — im Käfig / in der Transportbox (vom Kunden bestätigt)');
+  const wish = payWish(b);
+  if (wish) flags.push(`💳 Kunde möchte ${wish === 'card' ? 'mit Karte im Fahrzeug' : 'auf Rechnung (Firma)'} zahlen`);
   if (b.rechnung_adresse) flags.push('🧾 Rechnung gewünscht — PDF geht nach der Fahrt automatisch raus');
 
   const payColor: Record<string, [string, string]> = {
@@ -428,7 +438,7 @@ export function adminNotificationEmail(b: BookingNotificationData): { subject: s
   <tr><td style="background:${C.navy};padding:18px 20px">
     <table width="100%" cellpadding="0" cellspacing="0"><tr>
       <td>
-        <div style="font-size:12px;color:${C.gold};font-weight:700;letter-spacing:.08em;text-transform:uppercase">🚕 Neue Buchung · ${esc(b.booking_number)}${fmtSite ? ' · <span style="background:#C9A76B;color:#0D121B;padding:1px 6px;border-radius:4px">fmt</span>' : ''}</div>
+        <div style="font-size:12px;color:${C.gold};font-weight:700;letter-spacing:.08em;text-transform:uppercase">🚕 Neue Buchung · ${esc(b.booking_number)}${siteTag ? ` · <span style="background:${site === 'tf' ? '#FFCC00' : '#C9A76B'};color:#0D121B;padding:1px 6px;border-radius:4px">${siteTag}</span>` : ''}</div>
         <div style="font-size:15px;color:#cbd5e1;margin-top:6px">${esc(out.day)}</div>
         <div style="font-size:28px;color:#fff;font-weight:800;line-height:1.1">${esc(out.time)}</div>
         ${back ? `<div style="font-size:14px;color:#cbd5e1;margin-top:2px">⇄ Rückfahrt ${esc(back.day)} · ${esc(back.time)}</div>` : ''}
@@ -495,7 +505,7 @@ export function adminNotificationEmail(b: BookingNotificationData): { subject: s
 </div>`;
 
   // fmt = Buchung über flughafen-muenchen-taxi.de (services/mailBrand.ts)
-  const subject = `🚕 Neue Buchung${fmtSite ? ' (fmt)' : ''} · ${out.day} ${out.time} · ${money(b.price)} · ${adminPay(b.payment_method)} · ${b.name}`;
+  const subject = `🚕 Neue Buchung${siteTag ? ` (${siteTag})` : ''} · ${out.day} ${out.time} · ${money(b.price)} · ${adminPay(b.payment_method)} · ${b.name}`;
   return { subject, html };
 }
 
@@ -563,8 +573,8 @@ function renderCustomerCancellation(b: BookingNotificationData): { subject: stri
   const html = `
 <div style="background:${BR.pageBg};padding:20px 10px;font-family:${BR.font}">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#fff;border-radius:18px;overflow:hidden;border:1px solid ${C.line}">
-  <tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
-    ${BR.logoHtml}
+  ${BR.topHtml || ''}<tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
+    ${BR.topHtml ? '' : BR.logoHtml}
     <div style="margin-top:18px">
       <span style="display:inline-block;background:#ef4444;color:#fff;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px">✕ ${c.status}</span>
     </div>
@@ -741,8 +751,8 @@ function renderCustomerChange(b: BookingNotificationData, ch: BookingChanges): {
   const html = `
 <div style="background:${BR.pageBg};padding:20px 10px;font-family:${BR.font}">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#fff;border-radius:18px;overflow:hidden;border:1px solid ${C.line}">
-  <tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
-    ${BR.logoHtml}
+  ${BR.topHtml || ''}<tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
+    ${BR.topHtml ? '' : BR.logoHtml}
     <div style="margin-top:18px">
       <span style="display:inline-block;background:${C.green};color:#fff;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px">✓ ${c.status}</span>
     </div>
@@ -966,8 +976,8 @@ export function customerGutscheinEmail(g: GutscheinMailData): { subject: string;
   const html = `
 <div style="background:${BR.pageBg};padding:20px 10px;font-family:${BR.font}">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#fff;border-radius:18px;overflow:hidden;border:1px solid ${C.line}">
-  <tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
-    ${BR.logoHtml}
+  ${BR.topHtml || ''}<tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
+    ${BR.topHtml ? '' : BR.logoHtml}
     <div style="margin-top:18px">
       <span style="display:inline-block;background:${C.gold};color:${C.navy};font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px">🎁 ${t.badge}</span>
     </div>
@@ -1124,8 +1134,8 @@ export function customerCampaignEmail(m: CampaignMailData): { subject: string; h
   const html = `
 <div style="background:${BR.pageBg};padding:20px 10px;font-family:${BR.font}">
 <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#fff;border-radius:18px;overflow:hidden;border:1px solid ${C.line}">
-  <tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
-    ${BR.logoHtml}
+  ${BR.topHtml || ''}<tr><td style="background:${C.navy};padding:22px 20px 20px${BR.key === 'fmt' ? `;border-bottom:3px solid ${C.gold}` : ''}">
+    ${BR.topHtml ? '' : BR.logoHtml}
     ${m.badge ? `<div style="margin-top:18px"><span style="display:inline-block;background:${C.gold};color:${C.navy};font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px">${esc(m.badge)}</span></div>` : ''}
     <div style="font-size:22px;color:#fff;font-weight:700;margin-top:${m.badge ? 10 : 18}px">${t.hello}${name ? ` ${esc(name)}` : ''},</div>
   </td></tr>
