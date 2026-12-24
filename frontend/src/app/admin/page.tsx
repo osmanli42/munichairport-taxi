@@ -15,7 +15,7 @@ import LiveTab from '@/components/live/LiveTab';
 import type { Trip as VisitTrip } from '@/components/live/board/model';
 import HeatmapTab from '@/components/HeatmapTab';
 import SystemTab from '@/components/SystemTab';
-import ReplayTab from '@/components/ReplayTab';
+import ReplayHome from '@/components/replay/ReplayHome';
 import { InvoiceCustomerBookingCard, InvoiceCustomersList } from '@/components/InvoiceCustomerAdmin';
 import { Toggle, SectionCard, SettingCard, Field, BlockField, HourSelect, SectionNav } from '@/components/admin/SettingsUI';
 import AdminShell from '@/components/admin/AdminShell';
@@ -1078,7 +1078,7 @@ export default function AdminPage() {
         {activeTab === 'heatmap' && <HeatmapTab token={token} />}
 
         {/* Replay */}
-        {activeTab === 'replay' && <ReplayTab token={token} />}
+        {activeTab === 'replay' && <ReplayHome token={token} onOpenBooking={openBookingById} onOpenLive={() => setActiveTab('live')} />}
 
         {/* System */}
         {activeTab === 'system' && <SystemTab token={token} />}

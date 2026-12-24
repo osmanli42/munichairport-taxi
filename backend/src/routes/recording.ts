@@ -21,10 +21,15 @@ import { query, run } from '../db';
 import { authenticateAdmin, AuthRequest } from '../middleware/auth';
 import { smartDecisions } from '../services/rabattAutopilot';
 import { FMT_PATH_PREFIX, PARTNER_HUMAN } from '../utils/partnerSite';
+import replayBoardRouter from './replay-board';
+import { dropOrphans } from '../services/replayBoard';
+import { startReplayAnalysisJob } from '../services/replayAnalysis';
 
 const gzipAsync = promisify(zlib.gzip);
 
 const router = Router();
+// Yeni Replay panosu (pano, etiketler, notlar, sorun durumu)
+router.use('/admin/replay', replayBoardRouter);
 
 // ---------- Table init ----------
 let tableReady = false;
@@ -74,7 +79,7 @@ async function ensureTable(): Promise<void> {
 // enabled=0 → yeni kayıt saklanmaz; sample_pct → oturumların yüzde kaçı saklanır;
 // retention_days>0 → bu günden eski kayıtlar otomatik silinir (⭐ ve rezervasyonlu
 // oturumlar keep_* açıkken korunur). Varsayılanlar bugünkü davranışla aynıdır.
-const SETTING_DEFAULTS = { enabled: 1, sample_pct: 100, retention_days: 0, keep_starred: 1, keep_booked: 1 };
+const SETTING_DEFAULTS = { enabled: 1, sample_pct: 100, retention_days: 0, keep_starred: 1, keep_booked: 1, analyze: 1 };
 type RecSettings = typeof SETTING_DEFAULTS;
 let settingsCache: { at: number; v: RecSettings } | null = null;
 
@@ -682,6 +687,7 @@ router.put('/admin/recordings/settings', authenticateAdmin, async (req: AuthRequ
     if ('retention_days' in body) next.retention_days = clamp(body.retention_days, 0, 3650);
     if ('keep_starred' in body) next.keep_starred = body.keep_starred ? 1 : 0;
     if ('keep_booked' in body) next.keep_booked = body.keep_booked ? 1 : 0;
+    if ('analyze' in body) next.analyze = body.analyze ? 1 : 0;
     for (const [k, v] of Object.entries(next)) {
       await run(
         `INSERT INTO recording_settings (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)`,
@@ -993,6 +999,7 @@ router.delete('/admin/recordings/:id', authenticateAdmin, async (req: AuthReques
     const sessionId = req.params.id;
     const r = await run(`DELETE FROM session_recordings WHERE session_id = ?`, [sessionId]);
     await run(`DELETE FROM session_recording_marks WHERE session_id = ?`, [sessionId]);
+    dropOrphans().catch(() => {});
     res.json({ ok: true, deleted: r.affectedRows });
   } catch (err: any) {
     res.status(500).json({ error: 'failed' });
@@ -1027,6 +1034,8 @@ export function startRecordingRetentionJob(): void {
   const tick = () => { runRetention().catch((e) => console.error('[recording-retention]', e.message)); };
   setTimeout(tick, 2 * 60_000);
   setInterval(tick, 6 * 60 * 60_000);
+  setInterval(() => { dropOrphans().catch((e) => console.error('[replay-orphans]', e.message)); }, 24 * 60 * 60_000);
+  startReplayAnalysisJob(async () => !!(await getSettings()).analyze);
 }
 
 export default router;
