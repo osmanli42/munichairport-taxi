@@ -183,7 +183,7 @@ router.post('/import', authenticateAdmin, async (req: AuthRequest, res: Response
             source, calendar_event_uid, imported_at
           ) VALUES (?, 'confirmed', ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 'invoice', 'de', 'oneway', ?, ?, 'calendar', ?, NOW())`,
           [
-            generateBookingNumber(),
+            await uniqueBookingNumber(),
             ride.pickup_address.trim(),
             ride.dropoff_address.trim(),
             ride.pickup_datetime,

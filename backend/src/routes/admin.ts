@@ -4,6 +4,7 @@ import { validatePassword, MIN_LENGTH, MAX_LENGTH } from '../utils/passwordPolic
 import PDFDocument from 'pdfkit';
 import Stripe from 'stripe';
 import { query, run } from '../db';
+import { freeBookingNumber } from '../utils/bookingNumber';
 import { authenticateAdmin, generateToken, checkAdminLoginRateLimit, resetAdminLoginAttempts, AuthRequest , checkPasswordChangeRateLimit, resetPasswordChangeAttempts, bustTokenVersionCache, generateMfaPendingToken, generateTrustedDeviceToken, verifyAdminHelperToken, checkTotpRateLimit, resetTotpAttempts } from '../middleware/auth';
 import { decryptSecret, verifyCode, consumeRecoveryCode } from '../services/adminTotp';
 import { stornoSingleInvoice, getStorno, renderStornoPdf, sendStornoEmail, listStornos } from '../services/storno';
@@ -694,12 +695,7 @@ router.post('/bookings', authenticateAdmin, async (req: AuthRequest, res: Respon
     return;
   }
 
-  const date = new Date();
-  const year = date.getFullYear().toString().slice(-2);
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  const random = Math.floor(1000 + Math.random() * 9000);
-  const booking_number = `MAT${year}${month}${day}-${random}`;
+  const booking_number = await freeBookingNumber();
 
   // §12 Abs. 2 Nr. 10 UStG: Personenbeförderung per Taxi ist bis 50 km ermäßigt (7%), darüber regulär (19%).
   const km = parseFloat(distance_km) || 0;

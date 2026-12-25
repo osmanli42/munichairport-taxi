@@ -5,6 +5,7 @@ import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
 import { query, run } from '../db';
+import { freeBookingNumber } from '../utils/bookingNumber';
 import { sendAllNotifications, sendPartnerBookingCopy, BookingNotificationData } from '../services/notifications';
 import { tripInZone, haversineKm, PgConfig, Coords } from '../utils/geo';
 import { geocodeAddress } from './maps';
@@ -59,19 +60,6 @@ const router = Router();
 (async () => {
   try { await run(`ALTER TABLE bookings ADD COLUMN visitor_id VARCHAR(64) DEFAULT NULL`); } catch {}
 })();
-
-function generateBookingNumber(): string {
-  // Server runs in UTC; use Berlin-local date parts so the number matches the
-  // calendar day customers/admin see (raw local getters would misdate bookings
-  // made 00:00–02:00 Berlin time, since UTC hasn't rolled over yet).
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Europe/Berlin', year: '2-digit', month: '2-digit', day: '2-digit',
-  }).formatToParts(new Date());
-  const map: Record<string, string> = {};
-  for (const p of parts) map[p.type] = p.value;
-  const random = Math.floor(1000 + Math.random() * 9000);
-  return `MAT${map.year}${map.month}${map.day}-${random}`;
-}
 
 interface PriceRow {
   base_price: number;
@@ -601,7 +589,7 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
     // damit der angezeigte und der abgerechnete/in Rechnung gestellte Betrag immer übereinstimmen.
     price = roundPriceUp(price);
 
-    const booking_number = generateBookingNumber();
+    const booking_number = await freeBookingNumber();
 
     // Regular (non-company) card bookings: the client already tokenized the card via
     // Stripe SetupIntent — verify the payment method server-side and store only the
