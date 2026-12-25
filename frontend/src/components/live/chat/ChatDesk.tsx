@@ -2,7 +2,7 @@
 
 // Chat-Arbeitsplatz im Live-Tab: links wer wartet, wer gerade auf der Seite ist und das Archiv, in der Mitte das Gespräch.
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, MessageCircle, MessagesSquare, Bot, Search, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, Hand, MessageCircle, MessagesSquare, Bot, Search, SlidersHorizontal } from 'lucide-react';
 import { cn, formatPrice } from '@/lib/utils';
 import type { LiveAssistState } from '../../LiveAssistAdmin';
 import { FOCUS, Segmented, Tag } from '../../bookings/parts';
@@ -11,6 +11,7 @@ import { CARD, Chance } from '../board/bits';
 import { canChat, clock, doing, dayOf, dur, flag, type Row, spot, type Trip } from '../board/model';
 import Conversation from './Conversation';
 import { type AiState, type Chat, waited } from './replies';
+import GreetPicker from './GreetPicker';
 import BusyButton, { busyNow } from './BusyButton';
 import NightPanel from './NightPanel';
 import type { Chats } from './useChats';
@@ -51,7 +52,7 @@ function ChatLine({ c, row, on, today, now, onClick }: { c: Chat; row: Row | nul
 
 export default function ChatDesk(p: Props) {
   const { la, chats, selected, today } = p;
-  const [box, setBox] = useState<Box>('chats'), [q, setQ] = useState(''), [days, setDays] = useState(30), [found, setFound] = useState<Chat[] | null>(null), [error, setError] = useState(false), [menu, setMenu] = useState(false), [night, setNight] = useState(false), [now, setNow] = useState(Date.now), menuBox = useRef<HTMLDivElement>(null), archive = useRef(chats.archive), desk = useRef<HTMLElement>(null);
+  const [box, setBox] = useState<Box>('chats'), [q, setQ] = useState(''), [days, setDays] = useState(30), [found, setFound] = useState<Chat[] | null>(null), [error, setError] = useState(false), [menu, setMenu] = useState(false), [night, setNight] = useState(false), [greet, setGreet] = useState(false), [now, setNow] = useState(Date.now), menuBox = useRef<HTMLDivElement>(null), archive = useRef(chats.archive), desk = useRef<HTMLElement>(null);
   archive.current = chats.archive;
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 10_000); return () => clearInterval(t); }, []);
   useEffect(() => { if (!menu) return; const f = (e: MouseEvent) => { if (!menuBox.current?.contains(e.target as Node)) setMenu(false); }; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(false); }; document.addEventListener('mousedown', f); document.addEventListener('keydown', k); return () => { document.removeEventListener('mousedown', f); document.removeEventListener('keydown', k); }; }, [menu]);
@@ -79,12 +80,14 @@ export default function ChatDesk(p: Props) {
         {p.views}
         {d && <p className={cn('mr-auto px-1 text-sm text-gray-700 max-sm:order-last max-sm:w-[calc(100%-56px)]', busy && 'sm:max-[1439px]:hidden', selected && 'max-lg:hidden')}>{d.chats === 0 ? 'Bugün henüz yazan olmadı' : <>Bugün <b className="text-gray-900">{d.chats}</b> kişi yazdı, <b className="text-gray-900">{d.answered}</b> cevaplandı{d.first_reply !== null && <>, ilk cevap ort. <b className="text-gray-900">{dur(d.first_reply)}</b></>}{d.bookings > 0 && <>, <b className="text-emerald-800">{d.bookings} rezervasyon</b></>}</>}</p>}
         <button type="button" onClick={p.onManage} title="Cevapları düzenle" className={cn(BTN.plain, busy ? 'max-[1439px]:ml-auto' : d && !selected ? 'max-sm:ml-auto' : 'ml-auto')}><BookOpen size={16} aria-hidden /><span className="max-[1439px]:sr-only">Cevapları düzenle</span></button>
+        <button type="button" onClick={() => setGreet(true)} title="Açılış yazısı" className={cn(BTN.plain, 'max-sm:hidden')}><Hand size={16} aria-hidden /><span className="max-[1439px]:sr-only">Açılış yazısı</span></button>
         <BusyButton la={la} now={now} say={p.say} onSetup={() => setNight(true)} />
         <button type="button" onClick={() => setNight(true)} title="Yapay zekâ asistanı" className={BTN.plain}><Bot size={16} aria-hidden /><span className="max-sm:sr-only">Asistan</span></button>
-        <div ref={menuBox} className="relative">
+        <div ref={menuBox} className="relative max-sm:ml-auto">
           <button type="button" onClick={() => setMenu(m => !m)} aria-expanded={menu} aria-label="Sohbet ayarları" title="Sohbet ayarları" className={BTN.icon}><SlidersHorizontal size={16} /></button>
           {menu && (
             <div className="absolute right-0 top-12 z-30 w-80 max-w-[calc(100vw-2rem)] rounded-2xl bg-white p-2 shadow-xl ring-1 ring-gray-200">
+              <button type="button" onClick={() => { setMenu(false); setGreet(true); }} className={cn(BTN.plain, 'mb-1 w-full sm:hidden')}><Hand size={16} aria-hidden />Açılış yazısını değiştir</button>
               <Switch k="enabled" title="Canlı Asistan açık" text="Kapalıyken ziyaretçiler sohbeti görmez" def="0" />
               <Switch k="quick_replies_enabled" title="Uyan hazır cevapları öner" text="Müşterinin sorusuna ve bulunduğu adıma göre" />
               <Switch k="ai_draft_enabled" title="Yapay zekâ önerileri" text="Sorduğunda üç cevap hazırlar, sen gönderirsin" />
@@ -112,6 +115,7 @@ export default function ChatDesk(p: Props) {
             : <div className="grid flex-1 place-items-center p-8 text-center"><div><MessagesSquare size={32} aria-hidden className="mx-auto text-gray-400" /><p className="mt-3 text-base font-bold text-gray-900">{waiting ? `${waiting} kişi cevap bekliyor` : 'Bir sohbet seç'}</p><p className="mt-1 text-sm text-gray-600">{waiting ? 'En uzun bekleyen listenin başında.' : 'Soldan birini seç ya da sitedeki bir ziyaretçiye ilk mesajı yaz.'}</p>{(waiting > 0 || visitors.length > 0) && <button type="button" onClick={() => { if (waiting) p.onSelect(list[0].session_id); else { setBox('online'); p.onSelect(visitors[0].session_id); } }} className={cn(BTN.main, 'mt-4')}>{waiting ? 'Cevapla' : 'İlk mesajı yaz'}</button>}</div></div>}
         </div>
       </div>
+      {greet && <GreetPicker la={la} chats={chats} say={p.say} onClose={() => setGreet(false)} />}
       {night && <NightPanel la={la} chats={chats} today={today} say={p.say} onOpen={id => { setNight(false); p.onSelect(id); }} onClose={() => setNight(false)} />}
     </section>
   );

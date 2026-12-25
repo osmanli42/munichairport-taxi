@@ -1,3 +1,4 @@
+import { activeGreeting } from '../services/liveGreet';
 import { Router, Request, Response } from 'express';
 import { query, run } from '../db';
 import { authenticateAdmin, AuthRequest } from '../middleware/auth';
@@ -128,6 +129,7 @@ router.get('/live-assist/config', async (_req: Request, res: Response) => {
       agent_online: s.enabled === '1' && isAdminOnline(),
       assistant: assistantLive(s), // KI-Assistent antwortet gerade selbst
       returning_greet: s.enabled === '1' && s.returning_greet_enabled === '1',
+      greet: s.enabled === '1' ? await activeGreeting(s.greet_key) : null,
     });
   } catch (err: any) {
     console.error('live-assist config error:', err.message);

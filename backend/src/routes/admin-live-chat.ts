@@ -8,6 +8,7 @@ import { chatFacts } from '../services/liveWish';
 import { composeNight, nightReport } from '../services/liveNight';
 import { type ChatMessage, chatThread, chatToday, liveChats } from '../services/liveChat';
 import { cleanTrip, visitorPrices } from '../services/liveQuote';
+import { greetings, resetGreeting, saveGreeting } from '../services/liveGreet';
 import { liveReplies, resetReply, saveReply } from '../services/liveReplies';
 import { tripContext } from './liveAssist';
 
@@ -55,6 +56,22 @@ const store = (key: (req: Request) => string | null) => send(async (req) => {
 router.post('/replies', store(() => null));
 router.put('/replies/:key', store((req) => req.params.key));
 router.delete('/replies/:key', send(async (req) => { await resetReply(req.params.key); return { replies: await liveReplies() }; }));
+
+// Erste Zeile im Chatfenster; welche gilt, steht in der Einstellung greet_key
+router.get('/greetings', send(async () => ({ greetings: await greetings() })));
+const storeGreeting = (key: (req: Request) => string | null) => send(async (req) => {
+  const saved = await saveGreeting(key(req), req.body && typeof req.body === 'object' ? req.body : {});
+  if ('error' in saved) throw new Refused(400, saved.error);
+  return { key: saved.key, greetings: await greetings() };
+});
+router.post('/greetings', storeGreeting(() => null));
+router.put('/greetings/:key', storeGreeting((req) => req.params.key));
+router.delete('/greetings/:key', send(async (req) => {
+  const key = req.params.key;
+  if (key.startsWith('own_') && (await getLiveAssistSettings()).greet_key === key) throw new Refused(409, 'Bu yazı şu an kullanılıyor, önce başka birini seç');
+  await resetGreeting(key);
+  return { greetings: await greetings() };
+}));
 
 // Nachtassistent: was er getan hat, und „Dene“: ein erfundenes Gespräch, ohne etwas zu senden oder zu speichern
 router.get('/night', send((req) => nightReport(Math.min(Math.max(parseInt(String(req.query.days || '1'), 10) || 1, 1), 90))));

@@ -10,6 +10,7 @@
  * Hier liegen Tabellen, Einstellungen und Admin-Alarme (Ton im Live-Tab + E-Mail),
  * damit Route und Hintergrundjob dieselbe Logik benutzen.
  */
+import { GREET_DEFAULT, greetings } from './liveGreet';
 import { Resend } from 'resend';
 import { query, run } from '../db';
 
@@ -48,6 +49,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   day_max_total: '40',
   busy_until: '0', // '0' | 'on' | Unix-Sekunden
   busy_since: '0', // setzt der Server
+  greet_key: GREET_DEFAULT, // erste Zeile im Chatfenster, Texte in liveGreet.ts
   voice_new_visitor: '1',
   returning_greet_enabled: '1', // greet visitors who booked before by name
   hesitate_min: '2',
@@ -213,6 +215,8 @@ export async function saveLiveAssistSettings(updates: Record<string, unknown>): 
       continue;
     } else if (key === 'busy_since') {
       continue;
+    } else if (key === 'greet_key') {
+      if (!(await greetings()).some((g) => g.key === value)) return 'Bu yazı bulunamadı';
     } else if (key === 'busy_until') {
       if (!/^(on|\d{1,11})$/.test(value)) return 'Geçersiz süre';
       if (value !== (await getLiveAssistSettings()).busy_until) clean.push(['busy_since', String(Math.floor(Date.now() / 1000))]);

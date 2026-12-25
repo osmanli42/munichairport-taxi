@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API } from '../board/model';
 import type { CarPrice } from './quote';
+import type { Greeting, GreetInput } from './GreetPicker';
 import type { NightReply, NightReport } from './NightPanel';
 import type { ChatFacts, Offer } from './WishStrip';
 import type { AiState, Chat, ChatDay, ChatMessage, Context, Reply, Suggestions, TripCard } from './replies';
@@ -54,6 +55,9 @@ export function useChats(token: string, active: boolean, onIncoming: (c: Chat) =
     prices: async (id: string, o: { pickup: string; dropoff: string; distance_km: number }): Promise<CarPrice[]> => (await call('/prices', 'POST', { session_id: id, ...o })).cars,
     saveReply: async (key: string | null, input: (ReplyInput & { hidden?: boolean }) | { hidden: boolean }): Promise<Reply> => { const j = await call(key ? `/replies/${key}` : '/replies', key ? 'PUT' : 'POST', input); setReplies(j.replies); return (j.replies as Reply[]).find(r => r.key === j.key)!; },
     resetReply: async (key: string) => { setReplies((await call(`/replies/${key}`, 'DELETE')).replies); },
+    greetings: async (): Promise<Greeting[]> => (await call('/greetings')).greetings,
+    saveGreeting: async (key: string | null, input: GreetInput): Promise<{ key: string; greetings: Greeting[] }> => call(key ? `/greetings/${key}` : '/greetings', key ? 'PUT' : 'POST', input),
+    resetGreeting: async (key: string): Promise<Greeting[]> => (await call(`/greetings/${key}`, 'DELETE')).greetings,
     closeAtVisitor: async (id: string) => {
       const r = await fetch(`${API}/admin/live-assist/close`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: id }) });
       if (!r.ok) throw new ChatError('Müşteride kapatılamadı');

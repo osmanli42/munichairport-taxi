@@ -38,7 +38,7 @@ interface Msg { id: number; from: 'agent' | 'visitor'; body: string; promo: Prom
 const T = {
   de: {
     online: 'jetzt online', offline: 'gerade nicht im Chat', team: 'Munich Airport Taxi',
-    greet: 'Hallo 👋 Haben Sie Fragen zum Preis oder zur Fahrt? Schreiben Sie mir einfach hier.',
+    greet: 'Herzlich willkommen! 👋\nWohin dürfen wir Sie bringen?\n\nNennen Sie uns Abholort, Ziel und Uhrzeit, und Sie erhalten hier Ihren Festpreis. Auch bei Fragen helfen wir Ihnen gern.',
     welcomeBack: (n: string | null) => (n ? `Willkommen zurück, ${n}! 👋` : 'Willkommen zurück! 👋'),
     againRoute: (f: string, to: string) => `Wieder ${f} → ${to}? Ich helfe gern – schreiben Sie mir einfach hier.`,
     againDefault: 'Schön, Sie wiederzusehen. Haben Sie Fragen zu Ihrer nächsten Fahrt? Schreiben Sie mir einfach hier.',
@@ -53,7 +53,7 @@ const T = {
   },
   en: {
     online: 'online now', offline: 'not in chat right now', team: 'Munich Airport Taxi',
-    greet: 'Hi 👋 Any questions about the price or your ride? Just write to me here.',
+    greet: 'Welcome! 👋\nWhere may we take you?\n\nTell us your pickup, destination and time, and you will get your fixed price right here. We are happy to answer any questions, too.',
     welcomeBack: (n: string | null) => (n ? `Welcome back, ${n}! 👋` : 'Welcome back! 👋'),
     againRoute: (f: string, to: string) => `${f} → ${to} again? Happy to help – just write to me here.`,
     againDefault: 'Great to see you again. Any questions about your next ride? Just write to me here.',
@@ -68,7 +68,7 @@ const T = {
   },
   tr: {
     online: 'şu an çevrimiçi', offline: 'şu an chat\'te değiliz', team: 'Munich Airport Taxi',
-    greet: 'Merhaba 👋 Fiyat veya yolculuk hakkında sorunuz var mı? Buraya yazmanız yeterli.',
+    greet: 'Hoş geldiniz! 👋\nSizi nereye götürelim?\n\nAlınacağınız yeri, varış yerinizi ve saati yazın, sabit fiyatınızı buradan iletelim. Sorularınızı da memnuniyetle cevaplarız.',
     welcomeBack: (n: string | null) => (n ? `Tekrar hoş geldiniz, ${n}! 👋` : 'Tekrar hoş geldiniz! 👋'),
     againRoute: (f: string, to: string) => `Yine ${f} → ${to} mi? Yardımcı olayım – buraya yazmanız yeterli.`,
     againDefault: 'Sizi tekrar görmek güzel. Bir sonraki yolculuğunuzla ilgili sorunuz var mı? Buraya yazmanız yeterli.',
@@ -382,7 +382,7 @@ export default function LiveAssist() {
           {canChat ? (
             !hasThread && <Bubble from="agent" body={byAi ? t.aiGreet : welcome
               ? `${t.welcomeBack(welcome.name ?? null)} ${welcome.last && welcome.last.from && welcome.last.to ? t.againRoute(welcome.last.from, welcome.last.to) : t.againDefault}`
-              : t.greet} />
+              : cfg?.greet?.[locale as 'de' | 'en' | 'tr'] || t.greet} />
           ) : (
             <Bubble from="agent" body={welcome ? `${t.welcomeBack(welcome.name ?? null)} ${t.offlineText}` : t.offlineText} />
           )}

@@ -17,6 +17,8 @@ export interface LiveAssistConfig {
   assistant?: boolean;
   /** Greet visitors who booked before by name (admin switch). */
   returning_greet?: boolean;
+  /** Erste Zeile im Chat, im Admin gewählt; fehlt sie, gilt der Text im Bundle */
+  greet?: { de: string; en: string; tr: string } | null;
 }
 
 export interface LiveAssistWelcome {
