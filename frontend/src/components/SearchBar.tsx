@@ -341,8 +341,11 @@ const DAYS_DE = ['Mo','Di','Mi','Do','Fr','Sa','So'];
 const DAYS_EN = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 const DAYS_TR = ['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'];
 
+const POPUP_WIDTH = 340;
+const POPUP_MARGIN = 10;
+
 export function DateTimeField({
-  label, date, time, onDateChange, onTimeChange, minDate, locale, bare,
+  label, date, time, onDateChange, onTimeChange, minDate, locale, bare, stacked,
 }: {
   label: string;
   date: string;
@@ -353,6 +356,8 @@ export function DateTimeField({
   locale: string;
   /** Startseiten-Hero: transparenter Hintergrund, Gold-Icon, größere Schrift */
   bare?: boolean;
+  /** Handy mit Hin- und Rückfahrt nebeneinander: Uhrzeit unter dem Datum, sonst ragt die Zeile über den Rand */
+  stacked?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [pickerStep, setPickerStep] = useState<'date' | 'time'>('date');
@@ -365,6 +370,22 @@ export function DateTimeField({
   const [pendingMinute, setPendingMinute] = useState('00');
   const hourColRef = useRef<HTMLDivElement>(null);
   const minuteColRef = useRef<HTMLDivElement>(null);
+
+  // Das Fenster ist breiter als das halbe Handy: beim rechten Feld (Rückfahrt) so weit nach
+  // links rücken, dass es ganz auf den Bildschirm passt.
+  const [popLeft, setPopLeft] = useState(0);
+  function placePopup() {
+    if (!ref.current) return;
+    const { left } = ref.current.getBoundingClientRect();
+    const screen = document.documentElement.clientWidth;
+    const width = Math.min(POPUP_WIDTH, screen - 2 * POPUP_MARGIN);
+    setPopLeft(Math.min(0, Math.max(POPUP_MARGIN, screen - POPUP_MARGIN - width) - left));
+  }
+  useEffect(() => {
+    if (!open) return;
+    window.addEventListener('resize', placePopup);
+    return () => window.removeEventListener('resize', placePopup);
+  }, [open]);
 
   // Close on outside click
   useEffect(() => {
@@ -447,16 +468,18 @@ export function DateTimeField({
       {/* Button */}
       <button
         type="button"
-        onClick={() => { setOpen(!open); if (!open) setPickerStep('date'); }}
+        onClick={() => { setOpen(!open); if (!open) { setPickerStep('date'); placePopup(); } }}
         className={bare
-          ? 'flex items-center gap-3 min-[1360px]:gap-4 bg-transparent px-3.5 min-[1360px]:px-6 py-3 h-full hover:bg-black/[.03] transition-colors w-full text-left'
-          : 'flex items-center gap-2.5 bg-white px-4 py-3 h-full hover:bg-gray-50 transition-colors w-full text-left'}
+          ? cn('flex items-center bg-transparent py-3 h-full hover:bg-black/[.03] transition-colors w-full text-left', stacked ? 'gap-2 px-3 sm:gap-3 sm:px-3.5' : 'gap-3 min-[1360px]:gap-4 px-3.5 min-[1360px]:px-6')
+          : cn('flex items-center bg-white py-3 h-full hover:bg-gray-50 transition-colors w-full text-left', stacked ? 'gap-2 px-3 sm:gap-2.5 sm:px-4' : 'gap-2.5 px-4')}
       >
-        <Calendar size={bare ? 24 : 18} strokeWidth={bare ? 1.6 : 2} className={bare ? 'text-[#c9a052] shrink-0' : 'text-gray-400 shrink-0'} />
+        <Calendar size={bare ? 24 : 18} strokeWidth={bare ? 1.6 : 2} className={cn('shrink-0', bare ? 'text-[#c9a052]' : 'text-gray-400', stacked && 'max-[349px]:hidden')} />
         <div>
           <div className={bare ? 'text-[12px] font-medium text-[#444] uppercase tracking-[.14em] leading-none' : 'text-[10px] font-semibold text-gray-400 uppercase tracking-wider leading-none'}>{label}</div>
           <div className={bare ? 'text-[16px] min-[1360px]:text-[18px] font-bold text-[#1c1e22] mt-1.5 whitespace-nowrap' : 'text-[15px] font-bold text-gray-800 mt-0.5 whitespace-nowrap'}>
-            {dateFormatted} - {time}
+            {stacked ? (
+              <><span className="block sm:inline">{dateFormatted}</span><span className="hidden sm:inline"> - </span><span className="block sm:inline">{time}</span></>
+            ) : <>{dateFormatted} - {time}</>}
           </div>
         </div>
       </button>
@@ -464,12 +487,12 @@ export function DateTimeField({
       {/* Popup */}
       {open && (
         <div
-          className="absolute z-[9999] top-full mt-2 bg-white rounded-2xl shadow-2xl border border-gray-200" style={{ width: '340px' }}
+          className="absolute z-[9999] top-full mt-2 bg-white rounded-2xl shadow-2xl border border-gray-200" style={{ width: POPUP_WIDTH, maxWidth: `calc(100vw - ${2 * POPUP_MARGIN}px)`, left: popLeft }}
           onMouseDown={e => e.stopPropagation()}
         >
           {pickerStep === 'date' ? (
             /* ── Calendar ── */
-            <div className="p-5">
+            <div className="px-2 py-5 min-[350px]:px-5">
               <div className="flex items-center justify-between mb-4">
                 <button type="button" onClick={prevMonth} className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-gray-100 transition-colors">
                   <span className="text-primary-600 text-lg font-bold">‹</span>
@@ -1142,6 +1165,7 @@ export default function SearchBar({ initialValues, onSearchComplete, compact, re
               <div className={`flex-1 border-r ${H ? 'border-[#e3d6bd]' : 'border-gray-100'}`}>
                 <DateTimeField
                   bare={H}
+                  stacked={hasReturn}
                   label={l.arrival}
                   date={date}
                   time={time}
@@ -1155,10 +1179,11 @@ export default function SearchBar({ initialValues, onSearchComplete, compact, re
               {/* Return */}
               <div className="flex-1">
                 {hasReturn ? (
-                  <div className="flex items-center h-full">
+                  <div className={cn('flex items-center h-full', !H && 'bg-white')}>
                     <div className="flex-1 min-w-0">
                       <DateTimeField
                         bare={H}
+                        stacked
                         label={l.returnFlight}
                         date={returnDate}
                         time={returnTime}
@@ -1180,7 +1205,7 @@ export default function SearchBar({ initialValues, onSearchComplete, compact, re
                     onClick={() => setHasReturn(true)}
                     className={H ? 'flex items-center gap-2.5 bg-transparent px-3.5 py-3 w-full h-full text-left' : 'flex items-center gap-2 bg-white px-3 min-[380px]:px-4 py-3 w-full h-full'}
                   >
-                    <Calendar size={H ? 22 : 16} strokeWidth={H ? 1.6 : 2} className={H ? 'text-[#c9a052] shrink-0' : 'text-gray-400 shrink-0'} />
+                    <Calendar size={H ? 22 : 16} strokeWidth={H ? 1.6 : 2} className={H ? 'text-[#c9a052] shrink-0 max-[379px]:hidden' : 'text-gray-400 shrink-0 max-[379px]:hidden'} />
                     <span className={H ? 'text-[15px] leading-tight text-[#3d3d3d]' : 'text-sm text-gray-400'}>{l.addReturn}</span>
                   </button>
                 )}
