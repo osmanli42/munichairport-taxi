@@ -649,6 +649,9 @@ function BuchenContent() {
   // either the outbound pickup is at the airport, or a Rückfahrt was added and the
   // outbound dropoff is the airport (so the return leg picks the customer up there).
   const flightNumberRequired = isAirportPickup || (tripType === 'roundtrip' && isAirportDropoff);
+  // Hinfahrt ab Adresse: gefragt ist allein der Rückflug. Das muss dranstehen, sonst tragen
+  // Kunden den Hinflug ein oder wundern sich, warum die Nummer Pflicht ist.
+  const flightIsReturn = flightNumberRequired && !isAirportPickup;
 
   // Debounced, best-effort flight-number check against the backend's AeroDataBox proxy.
   // Never blocks booking — only shows a confirmation card or a non-blocking warning.
@@ -698,7 +701,7 @@ function BuchenContent() {
     if (field === 'lastName' && !value.trim()) err = locale === 'de' ? 'Nachname erforderlich' : locale === 'en' ? 'Last name required' : 'Soyad gerekli';
     if (field === 'phone' && !value.trim()) err = tx.err_phone;
     if (field === 'email' && (!value.trim() || !value.includes('@'))) err = tx.err_email;
-    if (field === 'flightNumber' && flightNumberRequired && !value.trim()) err = locale === 'de' ? 'Flugnummer erforderlich' : locale === 'en' ? 'Flight number required' : 'Uçuş numarası gerekli';
+    if (field === 'flightNumber' && flightNumberRequired && !value.trim()) err = flightMissing;
     if (field === 'pickupSign' && flightNumberRequired && !value.trim()) err = locale === 'de' ? 'Abholschild erforderlich' : locale === 'en' ? 'Pickup sign required' : 'Tabela gerekli';
     setErrors(prev => err ? { ...prev, [field]: err } : (({ [field]: _, ...rest }) => rest)(prev));
   }
@@ -709,7 +712,7 @@ function BuchenContent() {
     if (!lastName.trim()) errs.lastName = locale === 'de' ? 'Nachname erforderlich' : locale === 'en' ? 'Last name required' : 'Soyad gerekli';
     if (!phone.trim()) errs.phone = tx.err_phone;
     if (!email.trim() || !email.includes('@')) errs.email = tx.err_email;
-    if (flightNumberRequired && !flightNumber.trim()) errs.flightNumber = locale === 'de' ? 'Flugnummer erforderlich' : locale === 'en' ? 'Flight number required' : 'Uçuş numarası gerekli';
+    if (flightNumberRequired && !flightNumber.trim()) errs.flightNumber = flightMissing;
     if (flightNumberRequired && !pickupSign.trim()) errs.pickupSign = locale === 'de' ? 'Abholschild erforderlich' : locale === 'en' ? 'Pickup sign required' : 'Tabela gerekli';
     if (transferNeedsAddress()) errs.rechnung = L('Für die Zahlung per Überweisung ist eine Rechnungsadresse erforderlich.', 'A billing address is required for payment by bank transfer.', 'Havale ile ödeme için fatura adresi zorunludur.');
     if (petEnabled && !petCageConfirmed) errs.pet = L('Bitte bestätigen Sie, dass Ihr Haustier während der gesamten Fahrt im Käfig/in der Transportbox bleibt.', 'Please confirm that your pet will stay in its cage/carrier for the entire ride.', 'Lütfen evcil hayvanınızın yolculuk boyunca kafes/taşıma kutusu içinde kalacağını onaylayın.');
@@ -927,6 +930,11 @@ function BuchenContent() {
   }
 
   const L = (de: string, en: string, tr: string) => (locale === 'en' ? en : locale === 'tr' ? tr : de);
+  const returnDay = returnDate ? returnDate.split('-').reverse().join('.') : '';
+  const flightLabel = flightIsReturn ? L('Flugnummer Rückflug', 'Return flight number', 'Dönüş uçuş numarası') : L('Flugnummer', 'Flight number', 'Uçuş numarası');
+  const flightMissing = flightIsReturn
+    ? L('Flugnummer des Rückflugs erforderlich', 'Return flight number required', 'Dönüş uçuş numarası gerekli')
+    : L('Flugnummer erforderlich', 'Flight number required', 'Uçuş numarası gerekli');
   const zwStopAddress = params.get('zwischenstopp_address') || localZwischenstopp;
   const vehicleDesc = VEHICLE_DESC[vehicle]?.[locale] || VEHICLE_DESC[vehicle]?.de || '';
   const kmText = effectiveDistanceKm.toFixed(1).replace('.', locale === 'en' ? '.' : ',');
@@ -1529,7 +1537,7 @@ function BuchenContent() {
                       {line(User, name)}
                       {line(Phone, phone ? toSubmitValue(phone, phoneCountry) : '')}
                       {line(Mail, email)}
-                      {flightNumber && line(Plane, <>{tx.review_flight_label}: <span className="font-medium">{flightNumber}</span></>)}
+                      {flightNumber && line(Plane, <>{flightIsReturn ? flightLabel : tx.review_flight_label}: <span className="font-medium">{flightNumber}</span></>)}
                       {pickupSign && line(Tag, <>{L('Abholschild', 'Pickup sign', 'Tabela')}: <span className="font-medium">{pickupSign}</span></>)}
                     </div>
                     {notes && (
@@ -1800,9 +1808,18 @@ function BuchenContent() {
                 <input type="email" value={email} onChange={e => setEmail(e.target.value)} onBlur={e => validateField('email', e.target.value)} autoComplete="email" inputMode="email" autoCapitalize="off" enterKeyHint="next" className={inputCls} placeholder="max.mustermann@example.com" />
               </FieldBox>
               <div>
-                <FieldBox as="label" icon={Plane} label={flightNumberRequired ? L('Flugnummer', 'Flight number', 'Uçuş numarası') : L('Flugnummer (optional)', 'Flight number (optional)', 'Uçuş numarası (isteğe bağlı)')} required={flightNumberRequired} error={errors.flightNumber}>
+                <FieldBox as="label" icon={Plane} label={flightNumberRequired ? flightLabel : L('Flugnummer (optional)', 'Flight number (optional)', 'Uçuş numarası (isteğe bağlı)')} required={flightNumberRequired} error={errors.flightNumber}>
                   <input value={flightNumber} onChange={e => { setFlightNumber(e.target.value); setFlightToCheck(''); }} onBlur={e => { validateField('flightNumber', e.target.value); setFlightToCheck(e.target.value.trim()); }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} className={inputCls} placeholder={L('z. B. LH1234', 'e.g. LH1234', 'örn. LH1234')} />
                 </FieldBox>
+                {flightIsReturn && (
+                  <p className="text-xs text-gray-500 mt-1 ml-1">
+                    {L(
+                      `Ihr Flug zurück nach München${returnDay ? ` am ${returnDay}` : ''}. Für die Hinfahrt brauchen wir keine Flugnummer.`,
+                      `Your flight back to Munich${returnDay ? ` on ${returnDay}` : ''}. We don't need a flight number for the outbound ride.`,
+                      `Münih'e dönüş uçuşunuz${returnDay ? ` (${returnDay})` : ''}. Gidiş için uçuş numarası gerekmiyor.`
+                    )}
+                  </p>
+                )}
                 {flightCheckStatus === 'checking' && (
                   <p className="text-gray-400 text-xs mt-1.5 flex items-center gap-1">
                     <Loader2 size={12} className="animate-spin" /> {tx.flightChecking}
@@ -1817,7 +1834,11 @@ function BuchenContent() {
                 {flightCheckStatus === 'wrongairport' && flightCheckResult && (
                   <div className="mt-1.5 bg-orange-50 border border-orange-200 rounded-lg px-2.5 py-1.5 text-xs text-orange-700 flex items-start gap-1.5">
                     <AlertCircle size={13} className="mt-0.5 shrink-0" />
-                    <span>{tx.flightWrongAirport} ({buildFlightInfo()})</span>
+                    <span>{flightCheckResult.origin?.includes('(MUC)')
+                      ? flightIsReturn
+                        ? L('Dieser Flug startet in München. Bitte geben Sie Ihren Rückflug ein, der in München landet.', 'This flight departs from Munich. Please enter your return flight, the one landing in Munich.', 'Bu uçuş Münih\'ten kalkıyor. Lütfen Münih\'e inen dönüş uçuşunuzu yazın.')
+                        : L('Dieser Flug startet in München. Bitte geben Sie den Flug ein, mit dem Sie in München landen.', 'This flight departs from Munich. Please enter the flight you are landing in Munich with.', 'Bu uçuş Münih\'ten kalkıyor. Lütfen Münih\'e indiğiniz uçuşu yazın.')
+                      : <>{tx.flightWrongAirport} ({buildFlightInfo()})</>}</span>
                   </div>
                 )}
                 {flightCheckStatus === 'notfound' && (
@@ -1847,7 +1868,9 @@ function BuchenContent() {
                   <FieldBox as="label" icon={Signpost} label={L('Abholschild', 'Pickup sign', 'Karşılama tabelası')} required error={errors.pickupSign}>
                     <input value={pickupSign} onChange={e => setPickupSign(e.target.value)} onBlur={e => validateField('pickupSign', e.target.value)} className={inputCls} placeholder={L('z. B. Familie Müller', 'e.g. Smith family', 'örn. Müller ailesi')} />
                   </FieldBox>
-                  {!errors.pickupSign && <p className="text-xs text-gray-400 mt-1 ml-1">{L('Name auf dem Abholschild am Flughafen', 'Name on the pickup sign at the airport', 'Havalimanında karşılama tabelasındaki isim')}</p>}
+                  {!errors.pickupSign && <p className="text-xs text-gray-400 mt-1 ml-1">{flightIsReturn
+                    ? L('Name auf dem Abholschild am Flughafen bei der Rückfahrt', 'Name on the pickup sign at the airport for your return ride', 'Dönüşte havalimanında karşılama tabelasındaki isim')
+                    : L('Name auf dem Abholschild am Flughafen', 'Name on the pickup sign at the airport', 'Havalimanında karşılama tabelasındaki isim')}</p>}
                 </div>
               )}
               <div className="sm:col-span-2">
