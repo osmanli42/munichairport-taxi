@@ -2,7 +2,7 @@
 
 // Chat-Arbeitsplatz im Live-Tab: links wer wartet, wer gerade auf der Seite ist und das Archiv, in der Mitte das Gespräch.
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, MessageCircle, MessagesSquare, Moon, Search, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, MessageCircle, MessagesSquare, Bot, Search, SlidersHorizontal } from 'lucide-react';
 import { cn, formatPrice } from '@/lib/utils';
 import type { LiveAssistState } from '../../LiveAssistAdmin';
 import { FOCUS, Segmented, Tag } from '../../bookings/parts';
@@ -11,6 +11,7 @@ import { CARD, Chance } from '../board/bits';
 import { canChat, clock, doing, dayOf, dur, flag, type Row, spot, type Trip } from '../board/model';
 import Conversation from './Conversation';
 import { type AiState, type Chat, waited } from './replies';
+import BusyButton, { busyNow } from './BusyButton';
 import NightPanel from './NightPanel';
 import type { Chats } from './useChats';
 
@@ -36,7 +37,7 @@ function ChatLine({ c, row, on, today, now, onClick }: { c: Chat; row: Row | nul
         <span className="flex items-baseline gap-2"><b className="min-w-0 truncate text-sm text-gray-900">{c.city || 'Konum bilinmiyor'}</b><span className="sr-only">{c.online ? 'sitede' : 'ayrıldı'}</span><span className="ml-auto shrink-0 text-xs tabular-nums text-gray-600">{when(c.last_at, today)}</span></span>
         <span className={cn('block truncate text-sm', c.unread ? 'font-semibold text-gray-900' : 'text-gray-700')}>{c.last.from === 'admin' ? (c.last.ai ? 'Asistan: ' : 'Sen: ') : ''}{c.last.body || (c.last.image ? 'Resim' : c.last.promo ? `İndirim ${c.last.promo}` : '')}</span>
         {(wait !== null || missed || c.booking || c.night || row?.live) && <span className="mt-1 flex flex-wrap items-center gap-1.5">
-          {c.night && <Tag tone={c.night === 'urgent' ? 'bad' : 'warn'}>{c.night === 'urgent' ? 'Gece: acil yolculuk' : 'Gece: seni bekliyor'}</Tag>}
+          {c.night && <Tag tone={c.night === 'urgent' ? 'bad' : 'warn'}>{c.night === 'urgent' ? 'Acil yolculuk' : 'Seni bekliyor'}</Tag>}
           {wait !== null && <Tag tone={wait >= 120 ? 'bad' : 'warn'}>{wait < 60 ? 'Cevap bekliyor' : `${waited(wait)} bekliyor`}</Tag>}
           {missed && <Tag tone="quiet">Cevap almadan ayrıldı</Tag>}
           {c.booking && <Tag tone="good">Rezervasyon yaptı</Tag>}
@@ -67,18 +68,19 @@ export default function ChatDesk(p: Props) {
   // Auf dem Telefon füllt das Gespräch den Bildschirm: Kopf des Arbeitsplatzes nach oben holen
   useEffect(() => { if (selected && window.innerWidth < 1024) desk.current?.scrollIntoView({ block: 'start' }); }, [selected]);
   const chat = selected ? list.find(c => c.session_id === selected) || found?.find(c => c.session_id === selected) || null : null, row = selected ? rowOf.get(selected) || null : null;
-  const enabled = la.settings?.enabled === '1', d = chats.day;
+  const busy = busyNow(la.settings, now), enabled = la.settings?.enabled === '1', d = chats.day;
   const save = async (key: string, on: boolean) => { const e = await la.save({ [key]: on ? '1' : '0' }); if (e) p.say('bad', e); };
   const Switch = ({ k, title, text, def = '1' }: { k: string; title: string; text: string; def?: string }) => <label className="flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 hover:bg-gray-50"><input type="checkbox" checked={(la.settings?.[k] ?? def) === '1'} disabled={!la.settings} onChange={e => void save(k, e.target.checked)} className="mt-0.5 h-4 w-4 accent-primary-600" /><span><span className="block text-sm font-semibold text-gray-900">{title}</span><span className="block text-sm text-gray-600">{text}</span></span></label>;
   const nothing = (title: string, text: string) => <div className="px-5 py-10 text-center"><p className="text-sm font-bold text-gray-900">{title}</p><p className="mt-1 text-sm text-gray-600">{text}</p></div>;
 
   return (
-    <section ref={desk} aria-label="Sohbetler" className={cn(CARD, 'scroll-mt-[72px] flex min-w-0 flex-col overflow-hidden')}>
+    <section ref={desk} aria-label="Sohbetler" className={cn(CARD, 'scroll-mt-[72px] flex min-w-0 flex-col overflow-hidden max-lg:min-h-[420px]')}>
       <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 p-3">
         {p.views}
-        {d && <p className={cn('mr-auto px-1 text-sm text-gray-700 max-sm:order-last max-sm:w-full', selected && 'max-lg:hidden')}>{d.chats === 0 ? 'Bugün henüz yazan olmadı' : <>Bugün <b className="text-gray-900">{d.chats}</b> kişi yazdı, <b className="text-gray-900">{d.answered}</b> cevaplandı{d.first_reply !== null && <>, ilk cevap ort. <b className="text-gray-900">{dur(d.first_reply)}</b></>}{d.bookings > 0 && <>, <b className="text-emerald-800">{d.bookings} rezervasyon</b></>}</>}</p>}
-        <button type="button" onClick={p.onManage} title="Cevapları düzenle" className={cn(BTN.plain, d && !selected ? 'max-sm:ml-auto' : 'ml-auto')}><BookOpen size={16} aria-hidden /><span className="max-[1439px]:sr-only">Cevapları düzenle</span></button>
-        <button type="button" onClick={() => setNight(true)} className={BTN.plain}><Moon size={16} aria-hidden /><span className="max-sm:sr-only">Gece asistanı{la.settings?.night_mode === 'live' ? ': açık' : la.settings?.night_mode === 'trial' ? ': deneme' : ''}</span></button>
+        {d && <p className={cn('mr-auto px-1 text-sm text-gray-700 max-sm:order-last max-sm:w-[calc(100%-56px)]', busy && 'sm:max-[1439px]:hidden', selected && 'max-lg:hidden')}>{d.chats === 0 ? 'Bugün henüz yazan olmadı' : <>Bugün <b className="text-gray-900">{d.chats}</b> kişi yazdı, <b className="text-gray-900">{d.answered}</b> cevaplandı{d.first_reply !== null && <>, ilk cevap ort. <b className="text-gray-900">{dur(d.first_reply)}</b></>}{d.bookings > 0 && <>, <b className="text-emerald-800">{d.bookings} rezervasyon</b></>}</>}</p>}
+        <button type="button" onClick={p.onManage} title="Cevapları düzenle" className={cn(BTN.plain, busy ? 'max-[1439px]:ml-auto' : d && !selected ? 'max-sm:ml-auto' : 'ml-auto')}><BookOpen size={16} aria-hidden /><span className="max-[1439px]:sr-only">Cevapları düzenle</span></button>
+        <BusyButton la={la} now={now} say={p.say} onSetup={() => setNight(true)} />
+        <button type="button" onClick={() => setNight(true)} title="Yapay zekâ asistanı" className={BTN.plain}><Bot size={16} aria-hidden /><span className="max-sm:sr-only">Asistan</span></button>
         <div ref={menuBox} className="relative">
           <button type="button" onClick={() => setMenu(m => !m)} aria-expanded={menu} aria-label="Sohbet ayarları" title="Sohbet ayarları" className={BTN.icon}><SlidersHorizontal size={16} /></button>
           {menu && (

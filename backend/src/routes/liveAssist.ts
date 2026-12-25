@@ -10,7 +10,7 @@ import {
   markAdminOnline, isAdminOnline, saveChatImage,
 } from '../services/liveAssist';
 import { cleanTrip, formPrice, readTrip, returnDiscounts, tripPath } from '../services/liveQuote';
-import { nightIncoming, nightLive } from '../services/liveNight';
+import { assistantFor, assistantLive, nightIncoming, wakeWaiting } from '../services/liveNight';
 import { draftReply, isAiConfigured } from '../services/liveAssistAi';
 
 /**
@@ -126,7 +126,7 @@ router.get('/live-assist/config', async (_req: Request, res: Response) => {
       wa_prefill_enabled: s.wa_prefill_enabled === '1',
       agent_name: s.agent_name,
       agent_online: s.enabled === '1' && isAdminOnline(),
-      assistant: nightLive(s), // KI-Nachtassistent antwortet gerade
+      assistant: assistantLive(s), // KI-Assistent antwortet gerade selbst
       returning_greet: s.enabled === '1' && s.returning_greet_enabled === '1',
     });
   } catch (err: any) {
@@ -212,7 +212,7 @@ router.get('/live-assist/inbox', async (req: Request, res: Response) => {
         ...(ride ? { trip: { pickup: ride.pickup, dropoff: ride.dropoff, date: ride.date, time: ride.time, return_date: ride.return_date, return_time: ride.return_time, path: tripPath(ride) } } : {}),
       });
     }
-    res.json({ enabled: true, agent_name: s.agent_name, agent_online: isAdminOnline(), assistant: nightLive(s), messages });
+    res.json({ enabled: true, agent_name: s.agent_name, agent_online: isAdminOnline(), assistant: await assistantFor(sessionId, s), messages });
   } catch (err: any) {
     console.error('live-assist inbox error:', err.message);
     res.status(500).json({ messages: [] });
@@ -352,6 +352,7 @@ router.put('/admin/live-assist/settings', authenticateAdmin, async (req: AuthReq
     const error = await saveLiveAssistSettings(req.body || {});
     if (error) { res.status(400).json({ error }); return; }
     res.json({ settings: await getLiveAssistSettings() });
+    if (['busy_until', 'day_mode', 'day_wait', 'night_mode'].some((k) => k in (req.body || {}))) void wakeWaiting().catch((e) => console.error('[live-night]', e?.message));
   } catch (err: any) {
     res.status(500).json({ error: 'failed', detail: err.message });
   }

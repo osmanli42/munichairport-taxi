@@ -192,7 +192,7 @@ export default function Conversation(p: ConversationProps) {
                     {m.promo_code && <p className={cn('mt-1.5 rounded-lg px-2.5 py-1.5 text-sm font-bold', mine ? 'bg-white/15 text-gold-400' : 'bg-amber-50 text-amber-900')}>İndirim {m.promo_code}{m.action === 'book' ? ', müşteri aldı' : ''}</p>}
                   </div>
                   {known && <p className="mt-1 max-w-[85%] text-sm text-gray-700"><span className="font-semibold">Türkçesi:</span> {known}</p>}
-                  {end && <p className="mt-0.5 flex items-center gap-2 px-1 text-xs text-gray-600">{m.template === 'ai' && <span className="font-semibold">Gece asistanı</span>}{clock(m.created_at)}{mine ? `, ${m.action && ACTION[m.action] ? ACTION[m.action] : m.seen_at ? 'görüldü' : m.delivered_at ? 'iletildi' : 'gönderildi'}` : ''}{!mine && !known && canTranslate && m.body && detectLang(m.body) !== 'tr' && <button type="button" onClick={() => void explain(m)} className={cn('font-semibold text-primary-700 underline', FOCUS)}>Türkçeye çevir</button>}</p>}
+                  {end && <p className="mt-0.5 flex items-center gap-2 px-1 text-xs text-gray-600">{m.template === 'ai' && <span className="font-semibold">Asistan</span>}{clock(m.created_at)}{mine ? `, ${m.action && ACTION[m.action] ? ACTION[m.action] : m.seen_at ? 'görüldü' : m.delivered_at ? 'iletildi' : 'gönderildi'}` : ''}{!mine && !known && canTranslate && m.body && detectLang(m.body) !== 'tr' && <button type="button" onClick={() => void explain(m)} className={cn('font-semibold text-primary-700 underline', FOCUS)}>Türkçeye çevir</button>}</p>}
                 </div>
               )}
             </div>

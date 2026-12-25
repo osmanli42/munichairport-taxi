@@ -81,6 +81,8 @@ async function purgeOldChats(): Promise<void> {
 
 export function startLiveAssistAlertJob(): void {
   setInterval(tick, TICK_MS);
+  // Wer beim Neustart auf eine Antwort wartete, dessen Zeitgeber ist weg
+  setTimeout(() => import('./liveNight').then((n) => n.wakeWaiting()).catch((e) => console.error('[live-night]', e?.message)), 15_000);
   setTimeout(purgeOldChats, 60_000);
   setInterval(purgeOldChats, 24 * 60 * 60 * 1000);
   console.log('[live-assist] Alarm-Job gestartet — alle 20 s');

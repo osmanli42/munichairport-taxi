@@ -41,6 +41,13 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   night_max_total: '60',
   night_alert_email: '1',
   night_alert_whatsapp: '0',
+  // Tagsüber: sofort, solange „Meşgulüm“ läuft, sonst erst nach day_wait Minuten ohne Antwort (0 = nie von selbst)
+  day_mode: 'trial',
+  day_wait: '2',
+  day_rush_hours: '2',
+  day_max_total: '40',
+  busy_until: '0', // '0' | 'on' | Unix-Sekunden
+  busy_since: '0', // setzt der Server
   voice_new_visitor: '1',
   returning_greet_enabled: '1', // greet visitors who booked before by name
   hesitate_min: '2',
@@ -63,6 +70,9 @@ const BOOL_KEYS = new Set([
 const INT_RANGES: Record<string, [number, number]> = {
   night_max_chat: [3, 50],
   night_max_total: [10, 500],
+  day_wait: [0, 30],
+  day_rush_hours: [1, 12],
+  day_max_total: [5, 500],
   auto_delay_sec: [10, 600],
   hesitate_min: [1, 30],
   email_max_per_hour: [0, 60],
@@ -150,6 +160,7 @@ export async function ensureLiveAssistTables(): Promise<void> {
       INDEX idx_created (created_at)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+  try { await run(`ALTER TABLE live_night_log ADD COLUMN shift VARCHAR(5) NOT NULL DEFAULT 'night'`); } catch { /* existiert */ }
   tablesReady = true;
 }
 
@@ -200,7 +211,12 @@ export async function saveLiveAssistSettings(updates: Record<string, unknown>): 
       if (!Number.isFinite(n) || n < min || n > max) return `${key} must be between ${min} and ${max}`;
       clean.push([key, String(n)]);
       continue;
-    } else if (key === 'night_mode') {
+    } else if (key === 'busy_since') {
+      continue;
+    } else if (key === 'busy_until') {
+      if (!/^(on|\d{1,11})$/.test(value)) return 'Geçersiz süre';
+      if (value !== (await getLiveAssistSettings()).busy_until) clean.push(['busy_since', String(Math.floor(Date.now() / 1000))]);
+    } else if (key === 'night_mode' || key === 'day_mode') {
       if (!['off', 'trial', 'live'].includes(value)) return 'Geçersiz mod';
     } else if (key === 'night_from' || key === 'night_to') {
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return 'Saat 23:00 biçiminde olmalı';
@@ -276,7 +292,7 @@ export function describeVisit(v: {
 }
 
 const KIND_SUBJECT: Record<AlertKind | 'night', string> = {
-  night: '🌙 Gece asistanı: müşterinin sana ihtiyacı var',
+  night: '🤖 Asistan: müşterinin sana ihtiyacı var',
   chat: '💬 Ziyaretçi chat\'e yazdı',
   reaction: '💬 Ziyaretçi mesajına tepki verdi',
   price_view: '👀 Yeni ziyaretçi fiyat gördü',

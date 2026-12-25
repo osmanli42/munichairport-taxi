@@ -1,6 +1,6 @@
 'use client';
 
-// Nachtassistent: ein- und ausschalten, Zeiten und Grenzen, Bericht der Nacht und ein Probegespräch, das niemand sonst sieht.
+// Assistent (nachts und wenn tagsüber niemand frei ist): ein- und ausschalten, Zeiten und Grenzen, Bericht der Nacht und ein Probegespräch, das niemand sonst sieht.
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { MapPin, RotateCcw, Send, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -13,17 +13,15 @@ import type { Chats } from './useChats';
 
 type Kind = 'answer' | 'urgent' | 'human' | 'error' | 'limit';
 export type NightReply = { kind: Kind; body: string; tr: string; note: string; trip: TripCard | null; usd: number };
-export type NightRow = NightReply & { id: number; session_id: string; mode: 'trial' | 'live'; sent_id: number | null; at: string; question: string | null; city: string | null; country: string | null; booking: string | null };
-export type NightReport = { active: boolean; usd: number; rows: NightRow[] };
+export type NightRow = NightReply & { id: number; session_id: string; mode: 'trial' | 'live'; sent_id: number | null; at: string; question: string | null; city: string | null; country: string | null; booking: string | null; shift: Shift };
+type Shift = 'night' | 'day';
+export type NightReport = { duty: { shift: Shift; mode: 'trial' | 'live'; instant: boolean } | null; usd: number; rows: NightRow[] };
 type Mode = 'off' | 'trial' | 'live';
 type Turn = { from: 'visitor' | 'agent'; text: string; reply?: NightReply };
 
 const KIND: Record<Kind, [string, 'good' | 'bad' | 'warn' | 'quiet']> = { answer: ['Cevaplandı', 'good'], urgent: ['Acil yolculuk', 'bad'], human: ['Seni bekliyor', 'warn'], error: ['Yapay zekâ cevap veremedi', 'bad'], limit: ['Sınır doldu', 'warn'] };
-const MODE: Record<Mode, string> = {
-  off: 'Kapalı. Gece yazan müşteri WhatsApp ve geri arama seçeneklerini görür.',
-  trial: 'Deneme. Gece gelen mesajlara cevap hazırlar ama müşteriye göndermez, sabah burada okursun. Müşteri tarafında hiçbir şey değişmez.',
-  live: 'Açık. Bu saatlerde müşteriye kendisi cevap verir ve yapay zekâ olduğunu söyler. Sen yazınca o sohbette bir saat susar.',
-};
+const MODE: Record<Mode, string> = { off: 'Kapalı, cevap vermez.', trial: 'Deneme: cevabı yazar ama müşteriye göndermez, sen burada okursun.', live: 'Açık: müşteriye kendisi cevap verir ve yapay zekâ olduğunu söyler. Sen yazınca o sohbette bir saat susar.' };
+const SHIFT: Record<Shift, string> = { night: 'Gece', day: 'Gündüz' };
 const FIELD = 'h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 focus:border-primary-600 focus:outline-none focus:ring-1 focus:ring-primary-600';
 const cents = (usd: number) => (usd <= 0 ? '0 cent' : usd < 0.01 ? '1 centten az' : usd < 1 ? `${Math.round(usd * 100)} cent` : `${usd.toFixed(2).replace('.', ',')} $`);
 
@@ -33,9 +31,9 @@ function Card({ t }: { t: TripCard }) {
 const Turkish = ({ r }: { r: NightReply }) => (r.tr && r.tr !== r.body ? <p className="mt-1 text-sm text-gray-700"><span className="font-semibold">Türkçesi:</span> {r.tr}</p> : null);
 
 export default function NightPanel({ la, chats, today, say, onOpen, onClose }: { la: LiveAssistState; chats: Chats; today: string; say: (tone: 'good' | 'bad' | 'info', text: string) => void; onOpen: (id: string) => void; onClose: () => void }) {
-  const [tab, setTab] = useState<'report' | 'try' | 'set'>('report'), [days, setDays] = useState(1), [report, setReport] = useState<NightReport | null>(null), [failed, setFailed] = useState(false), [sure, setSure] = useState(false);
+  const [tab, setTab] = useState<'report' | 'try' | 'set'>('report'), [days, setDays] = useState(1), [report, setReport] = useState<NightReport | null>(null), [failed, setFailed] = useState(false), [sure, setSure] = useState<Shift | null>(null), [part, setPart] = useState<Shift>('day');
   const [talk, setTalk] = useState<Turn[]>([]), [text, setText] = useState(''), [busy, setBusy] = useState(false), end = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
-  const s = la.settings, mode = (s?.night_mode || 'off') as Mode, load = useRef(chats.night), close = useRef(onClose);
+  const s = la.settings, mode: Record<Shift, Mode> = { night: (s?.night_mode || 'off') as Mode, day: (s?.day_mode || 'off') as Mode }, anyOn = mode.night !== 'off' || mode.day !== 'off', wait = Number(s?.day_wait || 0), load = useRef(chats.night), close = useRef(onClose);
   load.current = chats.night; close.current = onClose;
   useEffect(() => { box.current?.focus(); const f = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close.current(); } }; window.addEventListener('keydown', f, true); return () => window.removeEventListener('keydown', f, true); }, []);
   const fetchReport = useCallback(() => { setFailed(false); load.current(days).then(setReport).catch(() => setFailed(true)); }, [days]);
@@ -43,14 +41,14 @@ export default function NightPanel({ la, chats, today, say, onOpen, onClose }: {
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [talk, busy]);
 
   const save = async (o: Record<string, string>, ok = 'Kaydedildi.') => { const e = await la.save(o); say(e ? 'bad' : 'good', e || ok); };
-  const pick = (m: Mode) => { if (m === mode) { setSure(false); return; } if (m === 'live') { setSure(true); return; } setSure(false); void save({ night_mode: m }, m === 'off' ? 'Gece asistanı kapatıldı.' : 'Gece asistanı deneme modunda.'); };
+  const pick = (k: Shift, m: Mode) => { setSure(null); if (m === mode[k]) return; if (m === 'live') { setSure(k); return; } void save({ [`${k}_mode`]: m }, m === 'off' ? `${SHIFT[k]} asistanı kapatıldı.` : `${SHIFT[k]} asistanı deneme modunda.`); };
   const ask = async (e: FormEvent) => {
     e.preventDefault();
     const q = text.trim();
     if (!q || busy) return;
     const next: Turn[] = [...talk, { from: 'visitor', text: q }];
     setTalk(next); setText(''); setBusy(true);
-    try { const r = await chats.nightTry(next.map(t => ({ from: t.from, text: t.text, trip: t.reply?.trip }))); setTalk([...next, { from: 'agent', text: r.body, reply: r }]); }
+    try { const r = await chats.nightTry(next.map(t => ({ from: t.from, text: t.text, trip: t.reply?.trip })), part); setTalk([...next, { from: 'agent', text: r.body, reply: r }]); }
     catch (err) { setTalk(talk); setText(q); say('bad', err instanceof Error ? err.message : 'Cevap alınamadı'); } finally { setBusy(false); }
   };
 
@@ -62,28 +60,31 @@ export default function NightPanel({ la, chats, today, say, onOpen, onClose }: {
 
   return (
     <div className="fixed inset-0 z-[44] flex items-stretch justify-center bg-gray-900/50 sm:items-center sm:p-6" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Gece asistanı" className="flex w-full max-w-2xl flex-col overflow-hidden bg-white outline-none sm:h-[min(760px,90vh)] sm:rounded-2xl">
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Yapay zekâ asistanı" className="flex w-full max-w-2xl flex-col overflow-hidden bg-white outline-none sm:h-[min(760px,90vh)] sm:rounded-2xl">
         <header className="flex items-start gap-3 border-b border-gray-200 px-4 py-3">
-          <div className="mr-auto min-w-0"><h2 className="text-lg font-bold text-gray-900">Gece asistanı</h2><p className="text-sm text-gray-600">Siz uyurken müşterinin sorularını yapay zekâ cevaplar, {s?.night_from}–{s?.night_to} arası.</p></div>
+          <div className="mr-auto min-w-0"><h2 className="text-lg font-bold text-gray-900">Yapay zekâ asistanı</h2><p className="text-sm text-gray-600">Sen uyurken ya da meşgulken müşterinin sorularını cevaplar.</p></div>
           <button type="button" onClick={onClose} aria-label="Kapat" className={BTN.icon}><X size={17} /></button>
         </header>
         <div className="space-y-2 border-b border-gray-200 px-4 py-3">
-          <Segmented label="Çalışma şekli" value={mode} onChange={pick} options={[['off', 'Kapalı'], ['trial', 'Deneme'], ['live', 'Açık']]} />
-          <p className="text-sm text-gray-700">{MODE[mode]}</p>
-          {sure && mode !== 'live' && <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"><span className="mr-auto">Müşterilere sormadan cevap verecek. Açılsın mı?</span><button type="button" onClick={() => { setSure(false); void save({ night_mode: 'live' }, 'Gece asistanı açıldı.'); }} className={BTN.main}>Aç</button><button type="button" onClick={() => setSure(false)} className={BTN.plain}>Vazgeç</button></div>}
-          {mode !== 'off' && s?.enabled !== '1' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Canlı Asistan kapalı olduğu için gece asistanı da çalışmaz.</p>}
-          {mode !== 'off' && /^(no_key|bad_key|no_credit)$/.test(chats.ai) && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Claude anahtarı ya da bakiyesi hazır değil, asistan cevap veremez.</p>}
+          {(['night', 'day'] as const).map(k => <div key={k} className="grid gap-x-3 gap-y-1 sm:grid-cols-[110px_auto_minmax(0,1fr)] sm:items-center">
+            <p className="text-sm font-bold text-gray-900">{SHIFT[k]}<span className="block text-xs font-normal text-gray-600">{k === 'night' ? `${s?.night_from}–${s?.night_to}` : wait ? `Meşgulken hemen, yoksa ${wait} dk sonra` : 'Yalnızca meşgulken'}</span></p>
+            <Segmented label={`${SHIFT[k]} çalışma şekli`} value={mode[k]} onChange={m => pick(k, m)} options={[['off', 'Kapalı'], ['trial', 'Deneme'], ['live', 'Açık']]} />
+            <p className="text-sm text-gray-700">{MODE[mode[k]]}</p>
+          </div>)}
+          {sure && mode[sure] !== 'live' && <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"><span className="mr-auto">{SHIFT[sure]} müşterilere sana sormadan cevap verecek. Açılsın mı?</span><button type="button" onClick={() => { const k = sure; setSure(null); void save({ [`${k}_mode`]: 'live' }, `${SHIFT[k]} asistanı açıldı.`); }} className={BTN.main}>Aç</button><button type="button" onClick={() => setSure(null)} className={BTN.plain}>Vazgeç</button></div>}
+          {anyOn && s?.enabled !== '1' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Canlı Asistan kapalı olduğu için asistan da çalışmaz.</p>}
+          {anyOn && /^(no_key|bad_key|no_credit)$/.test(chats.ai) && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Claude anahtarı ya da bakiyesi hazır değil, asistan cevap veremez.</p>}
         </div>
-        <div className="px-4 pt-3"><Segmented label="Bölüm" value={tab} onChange={setTab} options={[['report', 'Gece raporu'], ['try', 'Kendin dene'], ['set', 'Ayarlar']]} /></div>
+        <div className="px-4 pt-3"><Segmented label="Bölüm" value={tab} onChange={setTab} options={[['report', 'Rapor'], ['try', 'Kendin dene'], ['set', 'Ayarlar']]} /></div>
 
         {tab === 'report' && <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-          <div className="mb-3 flex items-center justify-between gap-2"><p className="text-sm text-gray-700">{report?.active ? 'Şu an çalışıyor' : 'Şu an gece saati değil ya da kapalı'}</p><select aria-label="Zaman aralığı" value={days} onChange={e => setDays(Number(e.target.value))} className={FIELD}><option value={1}>Son 24 saat</option><option value={7}>Son 7 gün</option><option value={30}>Son 30 gün</option></select></div>
+          <div className="mb-3 flex items-center justify-between gap-2"><p className="text-sm text-gray-700">{!report ? '' : !report.duty ? 'Şu an çalışmıyor' : `${report.duty.instant ? 'Şu an hemen cevaplıyor' : `Şu an ${wait} dakika seni bekliyor, sonra cevaplıyor`}${report.duty.mode === 'trial' ? ' (deneme)' : ''}`}</p><select aria-label="Zaman aralığı" value={days} onChange={e => setDays(Number(e.target.value))} className={FIELD}><option value={1}>Son 24 saat</option><option value={7}>Son 7 gün</option><option value={30}>Son 30 gün</option></select></div>
           {failed ? <p className="py-6 text-center text-sm text-red-700">Rapor yüklenemedi. <button type="button" onClick={fetchReport} className="font-semibold underline">Tekrar dene</button></p> : !report ? <p className="py-6 text-center text-sm text-gray-600">Yükleniyor</p> : <>
             <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4"><Stat n={people} l="Müşteri" /><Stat n={need} l="Seni bekleyen" /><Stat n={booked} l="Sonradan rezervasyon" /><Stat n={cents(report.usd)} l="Yapay zekâ masrafı" /></div>
-            {!rows.length && <p className="py-6 text-center text-sm text-gray-600">Bu aralıkta gece yazan olmadı. Nasıl cevap verdiğini “Kendin dene” bölümünde görebilirsin.</p>}
+            {!rows.length && <p className="py-6 text-center text-sm text-gray-600">Bu aralıkta asistanın cevapladığı mesaj yok. Nasıl cevap verdiğini “Kendin dene” bölümünde görebilirsin.</p>}
             <ul className="space-y-3">{rows.map(r => (
               <li key={r.id} className="rounded-xl p-3 ring-1 ring-gray-200">
-                <div className="flex flex-wrap items-center gap-2"><b className="text-sm text-gray-900">{flag(r.country)} {r.city || 'Konum bilinmiyor'}</b><span className="text-xs tabular-nums text-gray-600">{new Date(r.at).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }) === today ? '' : `${dayOf(new Date(r.at).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }), { day: 'numeric', month: 'short' })} `}{clock(r.at)}</span><Tag tone={KIND[r.kind][1]}>{KIND[r.kind][0]}</Tag>{!r.sent_id && <Tag tone="quiet">Gönderilmedi</Tag>}{r.booking && <Tag tone="good">Rezervasyon {r.booking}</Tag>}<button type="button" onClick={() => onOpen(r.session_id)} className={cn('ml-auto min-h-[36px] text-sm font-semibold text-primary-700 underline', FOCUS)}>Sohbeti aç</button></div>
+                <div className="flex flex-wrap items-center gap-2"><b className="text-sm text-gray-900">{flag(r.country)} {r.city || 'Konum bilinmiyor'}</b><span className="text-xs tabular-nums text-gray-600">{new Date(r.at).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }) === today ? '' : `${dayOf(new Date(r.at).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }), { day: 'numeric', month: 'short' })} `}{clock(r.at)}</span><Tag tone={KIND[r.kind][1]}>{KIND[r.kind][0]}</Tag><Tag tone="quiet">{SHIFT[r.shift]}</Tag>{!r.sent_id && <Tag tone="quiet">Gönderilmedi</Tag>}{r.booking && <Tag tone="good">Rezervasyon {r.booking}</Tag>}<button type="button" onClick={() => onOpen(r.session_id)} className={cn('ml-auto min-h-[36px] text-sm font-semibold text-primary-700 underline', FOCUS)}>Sohbeti aç</button></div>
                 {r.note && <p className="mt-1 text-sm font-semibold text-gray-900">{r.note}</p>}
                 <p className="mt-2 whitespace-pre-line break-words text-sm text-gray-700"><span className="font-semibold">Müşteri:</span> {r.question || 'Resim gönderdi'}</p>
                 <p className="mt-1 whitespace-pre-line break-words text-sm text-gray-900"><span className="font-semibold">Asistan:</span> {r.body}</p>
@@ -94,6 +95,7 @@ export default function NightPanel({ la, chats, today, say, onOpen, onClose }: {
 
         {tab === 'try' && <div className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 py-3">
+            <Segmented label="Hangi durumda" value={part} onChange={v => { setPart(v); setTalk([]); }} options={[['day', 'Gündüz, meşgulken'], ['night', 'Gece']]} />
             {!talk.length && <p className="text-sm text-gray-700">Müşteri gibi yaz, asistanın vereceği cevabı gör. Kimseye bir şey gitmez, rezervasyon oluşmaz. Her deneme birkaç cent harcar.</p>}
             {talk.map((t, i) => t.from === 'visitor' ? <p key={i} className="ml-auto w-fit max-w-[85%] whitespace-pre-line break-words rounded-2xl rounded-br-md bg-primary-600 px-3.5 py-2 text-sm text-white">{t.text}</p> : (
               <div key={i} className="max-w-[90%]"><div className="rounded-2xl rounded-bl-md bg-white px-3.5 py-2 text-sm text-gray-900 ring-1 ring-gray-200"><p className="whitespace-pre-line break-words">{t.text}</p>{t.reply?.trip && <Card t={t.reply.trip} />}</div>
@@ -108,10 +110,14 @@ export default function NightPanel({ la, chats, today, say, onOpen, onClose }: {
         </div>}
 
         {tab === 'set' && <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
-          <div className="flex flex-wrap gap-4">{Time({ k: 'night_from', l: 'Başlangıç' })}{Time({ k: 'night_to', l: 'Bitiş' })}</div>
-          <p className="text-sm text-gray-700">Bitişten sonraki bir buçuk saate kadar olan yolculuklar acil sayılır: asistan kart göndermez, müşteriden aramasını ister.</p>
-          <div className="space-y-3"><h3 className="text-sm font-bold text-gray-900">Haber verme</h3>{Check({ k: 'night_alert_email', l: 'E-posta', t: 'Acil yolculukta ve asistanın çözemediği konularda' })}{Check({ k: 'night_alert_whatsapp', l: 'WhatsApp', t: 'Yalnızca acil yolculukta, gece telefonun ses çıkarabilir' })}</div>
-          <div className="space-y-3"><h3 className="text-sm font-bold text-gray-900">Masraf sınırı</h3>{Num({ k: 'night_max_chat', l: 'Bir sohbette en çok cevap', min: 3, max: 50 })}{Num({ k: 'night_max_total', l: 'Bir gecede toplam en çok cevap', min: 10, max: 500 })}<p className="text-sm text-gray-600">Sınır dolunca müşteriye telefon numarası verilir.</p></div>
+          <div className="space-y-3"><h3 className="text-sm font-bold text-gray-900">Gece</h3><div className="flex flex-wrap gap-4">{Time({ k: 'night_from', l: 'Başlangıç' })}{Time({ k: 'night_to', l: 'Bitiş' })}</div>
+            <p className="text-sm text-gray-700">Bitişten sonraki bir buçuk saate kadar olan yolculuklar acil sayılır: asistan kart göndermez, müşteriden aramasını ister.</p></div>
+          <div className="space-y-3"><h3 className="text-sm font-bold text-gray-900">Gündüz</h3>
+            <label className="flex items-center justify-between gap-3 text-sm text-gray-900">Cevap vermezsem devreye girsin<select value={s?.day_wait} disabled={!s} onChange={e => void save({ day_wait: e.target.value })} className={cn(FIELD, 'w-40')}>{[0, 1, 2, 3, 5, 10, wait].filter((n, i, a) => a.indexOf(n) === i).sort((a, b) => a - b).map(n => <option key={n} value={n}>{n ? `${n} dakika sonra` : 'Hayır'}</option>)}</select></label>
+            {Num({ k: 'day_rush_hours', l: 'Kaç saat içindeki yolculuk acil sayılsın', min: 1, max: 12 })}
+            <p className="text-sm text-gray-700">“Meşgulüm” düğmesine basınca beklemeden cevaplar. Live sayfası kapalıyken ve meşgul değilken yeni müşteri yine WhatsApp ve geri arama seçeneklerini görür.</p></div>
+          <div className="space-y-3"><h3 className="text-sm font-bold text-gray-900">Haber verme</h3>{Check({ k: 'night_alert_email', l: 'E-posta', t: 'Acil yolculukta ve asistanın çözemediği konularda' })}{Check({ k: 'night_alert_whatsapp', l: 'WhatsApp', t: 'Yalnızca acil yolculukta, gece de telefonun ses çıkarabilir' })}</div>
+          <div className="space-y-3"><h3 className="text-sm font-bold text-gray-900">Masraf sınırı</h3>{Num({ k: 'night_max_chat', l: 'Bir sohbette en çok cevap', min: 3, max: 50 })}{Num({ k: 'night_max_total', l: 'Bir gecede toplam en çok cevap', min: 10, max: 500 })}{Num({ k: 'day_max_total', l: 'Bir gündüzde toplam en çok cevap', min: 5, max: 500 })}<p className="text-sm text-gray-600">Sınır dolunca müşteriye telefon numarası verilir.</p></div>
         </div>}
       </div>
     </div>

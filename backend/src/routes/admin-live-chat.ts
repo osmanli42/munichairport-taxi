@@ -63,7 +63,7 @@ router.post('/night/try', send(async (req) => {
   if (!list.length || list[list.length - 1].source !== 'visitor' || !list[list.length - 1].body) throw new Refused(400, 'Müşteri mesajı yaz');
   // Schlüssel aus dem Inhalt: der Zwischenspeicher für den Fahrtwunsch darf zwei Versuche nicht verwechseln
   const key = createHash('sha1').update(JSON.stringify(list.map((m: ChatMessage) => [m.source, m.body]))).digest('hex').slice(0, 20);
-  return composeNight(`try-${key}`, list, null, 'de', await getLiveAssistSettings());
+  return composeNight(`try-${key}`, list, null, 'de', await getLiveAssistSettings(), req.body?.shift === 'day');
 }));
 
 router.get('/ai', send(async () => ({ state: aiState() })));
