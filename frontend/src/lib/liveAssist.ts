@@ -13,6 +13,8 @@ export interface LiveAssistConfig {
   wa_prefill_enabled: boolean;
   agent_name: string;
   agent_online?: boolean;
+  /** Nachts antwortet der KI-Assistent (Admin: Gece asistanı) */
+  assistant?: boolean;
   /** Greet visitors who booked before by name (admin switch). */
   returning_greet?: boolean;
 }

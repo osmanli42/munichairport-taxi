@@ -4,7 +4,7 @@ import { query } from '../db';
 import { berlinDateSql, berlinNowSql } from '../utils/berlinTime';
 import { drivingRoute } from './calendarInvoice';
 import { directionOf, occupancyAt, ridesNear } from './demandPace';
-import { type AiContext, askWish, type Wish } from './liveAi';
+import { type AiContext, askWish, type Meter, type Wish } from './liveAi';
 import type { ChatMessage } from './liveChat';
 
 export type LegPlan = { date: string; time: string; busy: number; vehicles: number; near: number; state: 'free' | 'tight' | 'full' };
@@ -54,12 +54,12 @@ async function calendarFresh(last: string): Promise<boolean> {
 
 const wishes = new Map<string, Wish>();
 /** Gleiche Nachricht → gleiche Auskunft; der Fahrtenplan wird jedes Mal neu gelesen */
-export async function chatFacts(sessionId: string, thread: ChatMessage[], ctx: AiContext['trip']): Promise<ChatFacts | null> {
+export async function chatFacts(sessionId: string, thread: ChatMessage[], ctx: AiContext['trip'], meter?: Meter): Promise<ChatFacts | null> {
   const msgs = thread.filter((m) => m.source !== 'auto' && m.template !== 'close').slice(-30), key = `${sessionId}:${msgs[msgs.length - 1]?.id || 0}`;
   if (!msgs.some((m) => m.source === 'visitor' && m.body)) return null;
   let w = wishes.get(key);
   if (!w) {
-    w = await askWish(msgs, ctx, berlinNowSql().slice(0, 16));
+    w = await askWish(msgs, ctx, berlinNowSql().slice(0, 16), meter);
     if (wishes.size > 300) wishes.clear();
     wishes.set(key, w);
   }

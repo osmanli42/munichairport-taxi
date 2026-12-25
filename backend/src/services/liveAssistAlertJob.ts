@@ -70,6 +70,7 @@ async function purgeOldChats(): Promise<void> {
     const f = await run(`DELETE FROM live_chat_files WHERE created_at < NOW() - INTERVAL 2 YEAR`);
     const m = await run(`DELETE FROM live_messages WHERE created_at < NOW() - INTERVAL 2 YEAR`);
     const a = await run(`DELETE FROM live_assist_alerts WHERE created_at < NOW() - INTERVAL 2 YEAR`);
+    await run(`DELETE FROM live_night_log WHERE created_at < NOW() - INTERVAL 2 YEAR`);
     if (f.affectedRows || m.affectedRows || a.affectedRows) {
       console.log(`[live-assist] Aufbewahrung: ${m.affectedRows} Nachrichten, ${f.affectedRows} Bilder, ${a.affectedRows} Alarme gelöscht (> 2 Jahre)`);
     }

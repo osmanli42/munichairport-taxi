@@ -10,6 +10,7 @@ import {
   markAdminOnline, isAdminOnline, saveChatImage,
 } from '../services/liveAssist';
 import { cleanTrip, formPrice, readTrip, returnDiscounts, tripPath } from '../services/liveQuote';
+import { nightIncoming, nightLive } from '../services/liveNight';
 import { draftReply, isAiConfigured } from '../services/liveAssistAi';
 
 /**
@@ -125,6 +126,7 @@ router.get('/live-assist/config', async (_req: Request, res: Response) => {
       wa_prefill_enabled: s.wa_prefill_enabled === '1',
       agent_name: s.agent_name,
       agent_online: s.enabled === '1' && isAdminOnline(),
+      assistant: nightLive(s), // KI-Nachtassistent antwortet gerade
       returning_greet: s.enabled === '1' && s.returning_greet_enabled === '1',
     });
   } catch (err: any) {
@@ -206,10 +208,11 @@ router.get('/live-assist/inbox', async (req: Request, res: Response) => {
       const ride = readTrip(r.trip);
       messages.push({
         id: r.id, from: r.source === 'visitor' ? 'visitor' : 'agent', body: r.body, promo, attachment_id: r.attachment_id, created_at: r.created_at,
+        ...(r.template === 'ai' ? { ai: true } : {}),
         ...(ride ? { trip: { pickup: ride.pickup, dropoff: ride.dropoff, date: ride.date, time: ride.time, return_date: ride.return_date, return_time: ride.return_time, path: tripPath(ride) } } : {}),
       });
     }
-    res.json({ enabled: true, agent_name: s.agent_name, agent_online: isAdminOnline(), messages });
+    res.json({ enabled: true, agent_name: s.agent_name, agent_online: isAdminOnline(), assistant: nightLive(s), messages });
   } catch (err: any) {
     console.error('live-assist inbox error:', err.message);
     res.status(500).json({ messages: [] });
@@ -237,6 +240,7 @@ router.post('/live-assist/reply', async (req: Request, res: Response) => {
       [sessionId, body, attachmentId]
     );
     res.json({ ok: true, id: r.insertId });
+    nightIncoming(sessionId);
 
     // Antwort auf Admin-Nachricht / Auto-Blase als Reaktion vermerken (Status im Live-Tab)
     await run(

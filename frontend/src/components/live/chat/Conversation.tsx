@@ -179,7 +179,7 @@ export default function Conversation(p: ConversationProps) {
         {msgs && !msgs.some(m => m.source !== 'auto') && <p className="py-4 text-center text-sm text-gray-600">{canSend ? 'Henüz mesaj yok. İlk mesajı sen yazabilirsin.' : 'Bu ziyaretçiyle mesajlaşılmadı.'}</p>}
         {msgs?.map((m, i) => {
           const day = berlinDay(m.created_at), head = day !== shownDay ? (shownDay = day, day === p.today ? 'Bugün' : dayOf(day, { weekday: 'long', day: 'numeric', month: 'long' })) : '', mine = m.source === 'admin', next = msgs[i + 1], end = !next || next.source !== m.source || next.template === 'close' || Date.parse(next.created_at) - Date.parse(m.created_at) > 120_000;
-          const sys = m.source === 'auto' ? `Otomatik yardım balonu gösterildi${m.action && ACTION[m.action] ? `, müşteri ${ACTION[m.action]}` : ''}` : m.template === 'close' ? `Sohbet müşteride kapatıldı${m.delivered_at ? '' : ', henüz ulaşmadı'}` : '', known = turkish[m.id] || '';
+          const sys = m.source === 'auto' ? `Otomatik yardım balonu gösterildi${m.action && ACTION[m.action] ? `, müşteri ${ACTION[m.action]}` : ''}` : m.template === 'close' ? `Sohbet müşteride kapatıldı${m.delivered_at ? '' : ', henüz ulaşmadı'}` : '', known = turkish[m.id] || (m.tr && m.tr !== m.body ? m.tr : '');
           return (
             <div key={m.id}>
               {head && <p className="py-1.5 text-center text-xs font-semibold text-gray-600">{head}</p>}
@@ -192,7 +192,7 @@ export default function Conversation(p: ConversationProps) {
                     {m.promo_code && <p className={cn('mt-1.5 rounded-lg px-2.5 py-1.5 text-sm font-bold', mine ? 'bg-white/15 text-gold-400' : 'bg-amber-50 text-amber-900')}>İndirim {m.promo_code}{m.action === 'book' ? ', müşteri aldı' : ''}</p>}
                   </div>
                   {known && <p className="mt-1 max-w-[85%] text-sm text-gray-700"><span className="font-semibold">Türkçesi:</span> {known}</p>}
-                  {end && <p className="mt-0.5 flex items-center gap-2 px-1 text-xs text-gray-600">{clock(m.created_at)}{mine ? `, ${m.action && ACTION[m.action] ? ACTION[m.action] : m.seen_at ? 'görüldü' : m.delivered_at ? 'iletildi' : 'gönderildi'}` : ''}{!mine && !known && canTranslate && m.body && detectLang(m.body) !== 'tr' && <button type="button" onClick={() => void explain(m)} className={cn('font-semibold text-primary-700 underline', FOCUS)}>Türkçeye çevir</button>}</p>}
+                  {end && <p className="mt-0.5 flex items-center gap-2 px-1 text-xs text-gray-600">{m.template === 'ai' && <span className="font-semibold">Gece asistanı</span>}{clock(m.created_at)}{mine ? `, ${m.action && ACTION[m.action] ? ACTION[m.action] : m.seen_at ? 'görüldü' : m.delivered_at ? 'iletildi' : 'gönderildi'}` : ''}{!mine && !known && canTranslate && m.body && detectLang(m.body) !== 'tr' && <button type="button" onClick={() => void explain(m)} className={cn('font-semibold text-primary-700 underline', FOCUS)}>Türkçeye çevir</button>}</p>}
                 </div>
               )}
             </div>

@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useLocale } from 'next-intl';
-import { X, MapPin, MessageCircle, PhoneCall, Gift, Send, ImagePlus, Loader2, ArrowRight } from 'lucide-react';
+import { Bot, X, MapPin, MessageCircle, PhoneCall, Gift, Send, ImagePlus, Loader2, ArrowRight } from 'lucide-react';
 import CallbackRequest from '@/components/CallbackRequest';
 import { buildWhatsAppLink } from '@/lib/utils';
 import {
@@ -33,7 +33,7 @@ const AUTO_FLAG = 'mt_la_auto_shown';
 interface Promo { code: string; type: 'fixed' | 'percent'; value: number }
 /** Fahrt, die wir im Chat vorbereitet haben; path kommt fertig vom Server */
 interface Ride { pickup: string; dropoff: string; date: string; time: string; return_date: string | null; return_time: string | null; path: string }
-interface Msg { id: number; from: 'agent' | 'visitor'; body: string; promo: Promo | null; trip?: Ride; attachment_id: number | null; created_at?: string; pending?: boolean; localImage?: string; control?: 'close' }
+interface Msg { id: number; from: 'agent' | 'visitor'; body: string; promo: Promo | null; trip?: Ride; attachment_id: number | null; created_at?: string; pending?: boolean; localImage?: string; control?: 'close'; ai?: boolean }
 
 const T = {
   de: {
@@ -43,6 +43,8 @@ const T = {
     againRoute: (f: string, to: string) => `Wieder ${f} → ${to}? Ich helfe gern – schreiben Sie mir einfach hier.`,
     againDefault: 'Schön, Sie wiederzusehen. Haben Sie Fragen zu Ihrer nächsten Fahrt? Schreiben Sie mir einfach hier.',
     offlineText: 'Wir sind gerade nicht im Chat. Schreiben Sie uns auf WhatsApp – oder wir rufen Sie kostenlos zurück.',
+    ai: 'KI-Assistent', aiSub: 'antwortet sofort', aiTyping: 'KI-Assistent schreibt…',
+    aiGreet: 'Hallo 👋 Ich bin der KI-Assistent von Munich Airport Taxi. Nachts beantworte ich Ihre Fragen und nenne Ihnen den Preis. Von wo nach wo möchten Sie fahren?',
     placeholder: 'Nachricht schreiben…', wa: 'WhatsApp', cb: 'Rückruf', close: 'Schließen', chat: 'Chat',
     offer: 'Online-Rabatt für Sie', take: 'Rabatt sichern & buchen', taken: 'Rabatt gespeichert – wird bei der Buchung eingelöst',
     ride: 'Ihre Fahrt', rideGo: 'Preise ansehen & buchen', at: 'Uhr', back: 'Rückfahrt',
@@ -56,6 +58,8 @@ const T = {
     againRoute: (f: string, to: string) => `${f} → ${to} again? Happy to help – just write to me here.`,
     againDefault: 'Great to see you again. Any questions about your next ride? Just write to me here.',
     offlineText: "We're not in the chat right now. Message us on WhatsApp – or we'll call you back for free.",
+    ai: 'AI assistant', aiSub: 'replies instantly', aiTyping: 'AI assistant is typing…',
+    aiGreet: 'Hi 👋 I am the AI assistant of Munich Airport Taxi. At night I answer your questions and tell you the price. Where would you like to go?',
     placeholder: 'Write a message…', wa: 'WhatsApp', cb: 'Callback', close: 'Close', chat: 'Chat',
     offer: 'Online discount for you', take: 'Claim discount & book', taken: 'Discount saved – applied when you book',
     ride: 'Your ride', rideGo: 'See prices & book', at: '', back: 'Return',
@@ -69,6 +73,8 @@ const T = {
     againRoute: (f: string, to: string) => `Yine ${f} → ${to} mi? Yardımcı olayım – buraya yazmanız yeterli.`,
     againDefault: 'Sizi tekrar görmek güzel. Bir sonraki yolculuğunuzla ilgili sorunuz var mı? Buraya yazmanız yeterli.',
     offlineText: "Şu an chat'te değiliz. WhatsApp'tan yazın – ya da sizi ücretsiz geri arayalım.",
+    ai: 'Yapay zekâ asistanı', aiSub: 'hemen cevap verir', aiTyping: 'Yapay zekâ asistanı yazıyor…',
+    aiGreet: 'Merhaba 👋 Ben Munich Airport Taxi’nin yapay zekâ asistanıyım. Gece sorularınızı ben cevaplıyor, fiyatı söylüyorum. Nereden nereye gitmek istiyorsunuz?',
     placeholder: 'Mesaj yazın…', wa: 'WhatsApp', cb: 'Geri arama', close: 'Kapat', chat: 'Chat',
     offer: 'Size özel online indirim', take: 'İndirimi al & rezerve et', taken: 'İndirim kaydedildi – rezervasyonda uygulanır',
     ride: 'Yolculuğunuz', rideGo: 'Fiyatları gör & rezerve et', at: '', back: 'Dönüş',
@@ -89,6 +95,7 @@ export default function LiveAssist() {
   const cfg = useLiveAssistConfig();
 
   const [online, setOnline] = useState(false);
+  const [assistant, setAssistant] = useState(false); // KI-Nachtassistent antwortet gerade
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [autoMode, setAutoMode] = useState(false); // automatisch geöffnet (Begrüßung)
@@ -108,7 +115,7 @@ export default function LiveAssist() {
   // Returning customer (booked before in this browser) → personal greeting.
   const [welcome, setWelcome] = useState<LiveAssistWelcome | null>(null);
 
-  useEffect(() => { if (cfg) setOnline(!!cfg.agent_online); }, [cfg]);
+  useEffect(() => { if (cfg) { setOnline(!!cfg.agent_online); setAssistant(!!cfg.assistant); } }, [cfg]);
   useEffect(() => {
     // Chat-Button ist immer da → schwebender WhatsApp-Button würde ihn überdecken
     window.dispatchEvent(new CustomEvent(LA_ONLINE_EVENT, { detail: !!cfg?.enabled }));
@@ -139,6 +146,7 @@ export default function LiveAssist() {
       if (!r.ok) return;
       const j = await r.json();
       if (typeof j.agent_online === 'boolean') setOnline(j.agent_online);
+      setAssistant(!!j.assistant);
       const all: Msg[] = Array.isArray(j.messages) ? j.messages : [];
       if (!all.length) return;
       lastIdRef.current = Math.max(lastIdRef.current, ...all.map((m) => m.id));
@@ -317,7 +325,10 @@ export default function LiveAssist() {
   const agent = cfg.agent_name || 'Munich Airport Taxi';
   const ctx = readTripContext(pathname);
   const waHref = buildWhatsAppLink(ctx, locale);
-  const canChat = online || hasThread;
+  const canChat = online || assistant || hasThread;
+  // Nach einer Nachricht von einem Menschen gilt wieder dessen Name, auch nachts
+  const lastFromUs = [...messages].reverse().find((m) => m.from === 'agent'), byAi = assistant && (!lastFromUs || !!lastFromUs.ai);
+  const here = online || byAi, waitingAi = byAi && messages[messages.length - 1]?.from === 'visitor';
   const sessionId = getSessionId() || '';
 
   if (showLauncher) {
@@ -331,7 +342,7 @@ export default function LiveAssist() {
       >
         <span className="relative">
           <MessageCircle size={22} />
-          {online && <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-green-400 border-2 border-primary-800" />}
+          {(online || assistant) && <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-green-400 border-2 border-primary-800" />}
         </span>
         <span className="font-bold text-sm">{t.chat}</span>
         {unread > 0 && <span className="bg-red-500 text-white text-xs font-bold rounded-full px-1.5">{unread}</span>}
@@ -353,13 +364,13 @@ export default function LiveAssist() {
         <div className="flex items-center gap-3 px-4 py-3 bg-primary-800 text-white">
           <div className="relative shrink-0">
             <div className="w-10 h-10 rounded-full bg-gold-400 text-primary-900 font-extrabold flex items-center justify-center">
-              {agent.trim().charAt(0).toUpperCase()}
+              {byAi ? <Bot size={20} aria-hidden /> : agent.trim().charAt(0).toUpperCase()}
             </div>
-            {online && <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-green-400 border-2 border-primary-800" />}
+            {here && <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-green-400 border-2 border-primary-800" />}
           </div>
           <div className="flex-1 min-w-0">
-            <div className="text-sm font-bold truncate">{agent} · {t.team}</div>
-            <div className="text-[11px] opacity-80">{online ? `● ${t.online}` : t.offline}</div>
+            <div className="text-sm font-bold truncate">{byAi ? t.ai : agent} · {t.team}</div>
+            <div className="text-[11px] opacity-80">{byAi ? `● ${t.aiSub}` : online ? `● ${t.online}` : t.offline}</div>
           </div>
           <button type="button" onClick={() => { setOpen(false); if (autoMode && autoIdRef.current != null) ackLiveAssist('dismiss', autoIdRef.current); }} aria-label={t.close} className="p-1.5 -mr-1.5 opacity-80 hover:opacity-100">
             <X size={18} />
@@ -369,7 +380,7 @@ export default function LiveAssist() {
         {/* Verlauf */}
         <div ref={listRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-2 bg-gray-50 min-h-[clamp(40px,calc(100vh_-_var(--cookie-bar,0px)_-_180px),140px)]">
           {canChat ? (
-            !hasThread && <Bubble from="agent" body={welcome
+            !hasThread && <Bubble from="agent" body={byAi ? t.aiGreet : welcome
               ? `${t.welcomeBack(welcome.name ?? null)} ${welcome.last && welcome.last.from && welcome.last.to ? t.againRoute(welcome.last.from, welcome.last.to) : t.againDefault}`
               : t.greet} />
           ) : (
@@ -377,6 +388,7 @@ export default function LiveAssist() {
           )}
           {messages.map((m) => (
             <div key={m.id}>
+              {m.ai && <p className="mb-0.5 flex items-center gap-1 pl-1 text-[11px] font-semibold text-gray-500"><Bot size={12} aria-hidden /> {t.ai}</p>}
               {(m.body || m.attachment_id || m.localImage) && (
                 <Bubble
                   from={m.from}
@@ -418,6 +430,7 @@ export default function LiveAssist() {
               )}
             </div>
           ))}
+          {waitingAi && <AiTyping key={messages.length} label={t.aiTyping} />}
           {showCallback && (
             <CallbackRequest
               locale={locale}
@@ -476,6 +489,13 @@ export default function LiveAssist() {
       </div>
     </div>
   );
+}
+
+/** Der Server wartet kurz, ob noch etwas kommt, und schreibt dann. Kommt nach anderthalb Minuten nichts, verschwindet der Hinweis */
+function AiTyping({ label }: { label: string }) {
+  const [show, setShow] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setShow(false), 90_000); return () => clearTimeout(t); }, []);
+  return show ? <p role="status" className="flex items-center gap-1.5 pl-1 text-xs text-gray-500"><Loader2 size={13} className="animate-spin motion-reduce:animate-none" aria-hidden /> {label}</p> : null;
 }
 
 function Bubble({ from, body, image, pending }: { from: 'agent' | 'visitor'; body: string; image?: string; pending?: boolean }) {

@@ -2,7 +2,7 @@
 
 // Chat-Arbeitsplatz im Live-Tab: links wer wartet, wer gerade auf der Seite ist und das Archiv, in der Mitte das Gespräch.
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, MessageCircle, MessagesSquare, Search, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, MessageCircle, MessagesSquare, Moon, Search, SlidersHorizontal } from 'lucide-react';
 import { cn, formatPrice } from '@/lib/utils';
 import type { LiveAssistState } from '../../LiveAssistAdmin';
 import { FOCUS, Segmented, Tag } from '../../bookings/parts';
@@ -11,6 +11,7 @@ import { CARD, Chance } from '../board/bits';
 import { canChat, clock, doing, dayOf, dur, flag, type Row, spot, type Trip } from '../board/model';
 import Conversation from './Conversation';
 import { type AiState, type Chat, waited } from './replies';
+import NightPanel from './NightPanel';
 import type { Chats } from './useChats';
 
 type Box = 'chats' | 'online' | 'archive';
@@ -33,8 +34,9 @@ function ChatLine({ c, row, on, today, now, onClick }: { c: Chat; row: Row | nul
       <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gray-100 text-lg" aria-hidden>{flag(c.country)}<span className={cn('absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white', c.online ? 'bg-emerald-500' : 'bg-gray-300')} /></span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2"><b className="min-w-0 truncate text-sm text-gray-900">{c.city || 'Konum bilinmiyor'}</b><span className="sr-only">{c.online ? 'sitede' : 'ayrıldı'}</span><span className="ml-auto shrink-0 text-xs tabular-nums text-gray-600">{when(c.last_at, today)}</span></span>
-        <span className={cn('block truncate text-sm', c.unread ? 'font-semibold text-gray-900' : 'text-gray-700')}>{c.last.from === 'admin' ? 'Sen: ' : ''}{c.last.body || (c.last.image ? 'Resim' : c.last.promo ? `İndirim ${c.last.promo}` : '')}</span>
-        {(wait !== null || missed || c.booking || row?.live) && <span className="mt-1 flex flex-wrap items-center gap-1.5">
+        <span className={cn('block truncate text-sm', c.unread ? 'font-semibold text-gray-900' : 'text-gray-700')}>{c.last.from === 'admin' ? (c.last.ai ? 'Asistan: ' : 'Sen: ') : ''}{c.last.body || (c.last.image ? 'Resim' : c.last.promo ? `İndirim ${c.last.promo}` : '')}</span>
+        {(wait !== null || missed || c.booking || c.night || row?.live) && <span className="mt-1 flex flex-wrap items-center gap-1.5">
+          {c.night && <Tag tone={c.night === 'urgent' ? 'bad' : 'warn'}>{c.night === 'urgent' ? 'Gece: acil yolculuk' : 'Gece: seni bekliyor'}</Tag>}
           {wait !== null && <Tag tone={wait >= 120 ? 'bad' : 'warn'}>{wait < 60 ? 'Cevap bekliyor' : `${waited(wait)} bekliyor`}</Tag>}
           {missed && <Tag tone="quiet">Cevap almadan ayrıldı</Tag>}
           {c.booking && <Tag tone="good">Rezervasyon yaptı</Tag>}
@@ -48,7 +50,7 @@ function ChatLine({ c, row, on, today, now, onClick }: { c: Chat; row: Row | nul
 
 export default function ChatDesk(p: Props) {
   const { la, chats, selected, today } = p;
-  const [box, setBox] = useState<Box>('chats'), [q, setQ] = useState(''), [days, setDays] = useState(30), [found, setFound] = useState<Chat[] | null>(null), [error, setError] = useState(false), [menu, setMenu] = useState(false), [now, setNow] = useState(Date.now), menuBox = useRef<HTMLDivElement>(null), archive = useRef(chats.archive), desk = useRef<HTMLElement>(null);
+  const [box, setBox] = useState<Box>('chats'), [q, setQ] = useState(''), [days, setDays] = useState(30), [found, setFound] = useState<Chat[] | null>(null), [error, setError] = useState(false), [menu, setMenu] = useState(false), [night, setNight] = useState(false), [now, setNow] = useState(Date.now), menuBox = useRef<HTMLDivElement>(null), archive = useRef(chats.archive), desk = useRef<HTMLElement>(null);
   archive.current = chats.archive;
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 10_000); return () => clearInterval(t); }, []);
   useEffect(() => { if (!menu) return; const f = (e: MouseEvent) => { if (!menuBox.current?.contains(e.target as Node)) setMenu(false); }; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(false); }; document.addEventListener('mousedown', f); document.addEventListener('keydown', k); return () => { document.removeEventListener('mousedown', f); document.removeEventListener('keydown', k); }; }, [menu]);
@@ -75,7 +77,8 @@ export default function ChatDesk(p: Props) {
       <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 p-3">
         {p.views}
         {d && <p className={cn('mr-auto px-1 text-sm text-gray-700 max-sm:order-last max-sm:w-full', selected && 'max-lg:hidden')}>{d.chats === 0 ? 'Bugün henüz yazan olmadı' : <>Bugün <b className="text-gray-900">{d.chats}</b> kişi yazdı, <b className="text-gray-900">{d.answered}</b> cevaplandı{d.first_reply !== null && <>, ilk cevap ort. <b className="text-gray-900">{dur(d.first_reply)}</b></>}{d.bookings > 0 && <>, <b className="text-emerald-800">{d.bookings} rezervasyon</b></>}</>}</p>}
-        <button type="button" onClick={p.onManage} className={cn(BTN.plain, d && !selected ? 'max-sm:ml-auto' : 'ml-auto')}><BookOpen size={16} aria-hidden /><span className="max-sm:sr-only">Cevapları düzenle</span></button>
+        <button type="button" onClick={p.onManage} title="Cevapları düzenle" className={cn(BTN.plain, d && !selected ? 'max-sm:ml-auto' : 'ml-auto')}><BookOpen size={16} aria-hidden /><span className="max-[1439px]:sr-only">Cevapları düzenle</span></button>
+        <button type="button" onClick={() => setNight(true)} className={BTN.plain}><Moon size={16} aria-hidden /><span className="max-sm:sr-only">Gece asistanı{la.settings?.night_mode === 'live' ? ': açık' : la.settings?.night_mode === 'trial' ? ': deneme' : ''}</span></button>
         <div ref={menuBox} className="relative">
           <button type="button" onClick={() => setMenu(m => !m)} aria-expanded={menu} aria-label="Sohbet ayarları" title="Sohbet ayarları" className={BTN.icon}><SlidersHorizontal size={16} /></button>
           {menu && (
@@ -107,6 +110,7 @@ export default function ChatDesk(p: Props) {
             : <div className="grid flex-1 place-items-center p-8 text-center"><div><MessagesSquare size={32} aria-hidden className="mx-auto text-gray-400" /><p className="mt-3 text-base font-bold text-gray-900">{waiting ? `${waiting} kişi cevap bekliyor` : 'Bir sohbet seç'}</p><p className="mt-1 text-sm text-gray-600">{waiting ? 'En uzun bekleyen listenin başında.' : 'Soldan birini seç ya da sitedeki bir ziyaretçiye ilk mesajı yaz.'}</p>{(waiting > 0 || visitors.length > 0) && <button type="button" onClick={() => { if (waiting) p.onSelect(list[0].session_id); else { setBox('online'); p.onSelect(visitors[0].session_id); } }} className={cn(BTN.main, 'mt-4')}>{waiting ? 'Cevapla' : 'İlk mesajı yaz'}</button>}</div></div>}
         </div>
       </div>
+      {night && <NightPanel la={la} chats={chats} today={today} say={p.say} onOpen={id => { setNight(false); p.onSelect(id); }} onClose={() => setNight(false)} />}
     </section>
   );
 }

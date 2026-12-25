@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API } from '../board/model';
 import type { CarPrice } from './quote';
+import type { NightReply, NightReport } from './NightPanel';
 import type { ChatFacts, Offer } from './WishStrip';
 import type { AiState, Chat, ChatDay, ChatMessage, Context, Reply, Suggestions, TripCard } from './replies';
 
@@ -46,6 +47,8 @@ export function useChats(token: string, active: boolean, onIncoming: (c: Chat) =
     suggest: async (o: { session_id: string; lang: string; doing: string; auto?: boolean; fresh?: boolean; facts?: boolean; offer?: Offer | null }): Promise<Suggestions> => { const j = await call('/suggest', 'POST', o); setAi('ok'); return j; },
     /** Fahrtwunsch aus dem Chat mit geprüfter Adresse und Fahrtenplan */
     facts: async (id: string, auto: boolean): Promise<ChatFacts | null> => (await call('/facts', 'POST', { session_id: id, auto })).facts,
+    night: (days: number): Promise<NightReport> => call(`/night?days=${days}`),
+    nightTry: (messages: Array<{ from: 'visitor' | 'agent'; text: string; trip?: TripCard | null }>): Promise<NightReply> => call('/night/try', 'POST', { messages }),
     translate: async (text: string, to: string): Promise<string> => { const j = await call('/translate', 'POST', { text, to }); setAi('ok'); return j.text; },
     /** Streckenpreise so, wie dieser Besucher sie bekommt */
     prices: async (id: string, o: { pickup: string; dropoff: string; distance_km: number }): Promise<CarPrice[]> => (await call('/prices', 'POST', { session_id: id, ...o })).cars,

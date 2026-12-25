@@ -10,11 +10,11 @@ export const CATS: Array<[string, string]> = [['greet', 'Karşılama'], ['price'
 export type Promo = { code: string; type: 'fixed' | 'percent'; value: number; end_date: string };
 /** Fahrtkarte im Chat: der Kunde tippt darauf und sieht die Preise zu dieser Fahrt (gleiche Felder wie backend/src/services/liveQuote.ts) */
 export type TripCard = { pickup: string; dropoff: string; date: string; time: string; passengers: number; distance_km: number; duration: number; roundtrip: boolean; return_date: string | null; return_time: string | null; anfahrt_km: number | null };
-export type ChatMessage = { id: number; source: 'admin' | 'visitor' | 'auto'; template: string | null; body: string | null; promo_code: string | null; attachment_id: number | null; trip?: TripCard | null; created_at: string; delivered_at: string | null; seen_at: string | null; action: string | null };
+export type ChatMessage = { id: number; source: 'admin' | 'visitor' | 'auto'; template: string | null; body: string | null; promo_code: string | null; attachment_id: number | null; trip?: TripCard | null; /** Übersetzung, die der Nachtassistent mitliefert */ tr?: string | null; created_at: string; delivered_at: string | null; seen_at: string | null; action: string | null };
 export type Chat = {
-  session_id: string; started_at: string; last_at: string; last: { from: 'admin' | 'visitor'; body: string; image: boolean; promo: string | null; delivered: boolean; seen: boolean };
+  session_id: string; started_at: string; last_at: string; last: { from: 'admin' | 'visitor'; ai?: boolean; body: string; image: boolean; promo: string | null; delivered: boolean; seen: boolean };
   waiting_since: string | null; unread: number; visitor_msgs: number; agent_msgs: number; images: number; promo: string | null; online: boolean;
-  city: string | null; country: string | null; device: string | null; path: string | null; site: string | null; booking: { id: number; number: string } | null;
+  city: string | null; country: string | null; device: string | null; path: string | null; site: string | null; booking: { id: number; number: string } | null; night?: 'urgent' | 'human' | null;
 };
 export type ChatDay = { chats: number; answered: number; first_reply: number | null; bookings: number };
 export type Context = {

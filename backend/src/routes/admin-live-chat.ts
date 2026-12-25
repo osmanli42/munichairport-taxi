@@ -1,11 +1,13 @@
 // Live-Chat, neue Ansicht. Eingehängt unter /api/admin/live/chat: Posteingang, Gespräch, fertige Antworten und KI-Vorschläge.
+import { createHash } from 'crypto';
 import { Router, Request, Response } from 'express';
 import { authenticateAdmin } from '../middleware/auth';
 import { getLiveAssistSettings, markAdminOnline } from '../services/liveAssist';
 import { AI_TEXT, AiError, aiPaused, aiState, type Offer, suggestReplies, translateText } from '../services/liveAi';
 import { chatFacts } from '../services/liveWish';
-import { chatThread, chatToday, liveChats } from '../services/liveChat';
-import { visitorPrices } from '../services/liveQuote';
+import { composeNight, nightReport } from '../services/liveNight';
+import { type ChatMessage, chatThread, chatToday, liveChats } from '../services/liveChat';
+import { cleanTrip, visitorPrices } from '../services/liveQuote';
 import { liveReplies, resetReply, saveReply } from '../services/liveReplies';
 import { tripContext } from './liveAssist';
 
@@ -53,6 +55,16 @@ const store = (key: (req: Request) => string | null) => send(async (req) => {
 router.post('/replies', store(() => null));
 router.put('/replies/:key', store((req) => req.params.key));
 router.delete('/replies/:key', send(async (req) => { await resetReply(req.params.key); return { replies: await liveReplies() }; }));
+
+// Nachtassistent: was er getan hat, und „Dene“: ein erfundenes Gespräch, ohne etwas zu senden oder zu speichern
+router.get('/night', send((req) => nightReport(Math.min(Math.max(parseInt(String(req.query.days || '1'), 10) || 1, 1), 90))));
+router.post('/night/try', send(async (req) => {
+  const list = (Array.isArray(req.body?.messages) ? req.body.messages : []).slice(-20).map((m: any): ChatMessage => ({ id: 0, source: m?.from === 'visitor' ? 'visitor' : 'admin', template: m?.from === 'visitor' ? 'chat' : 'ai', body: String(m?.text || '').trim().slice(0, 1000), promo_code: null, attachment_id: null, trip: cleanTrip(m?.trip), created_at: new Date().toISOString(), delivered_at: null, seen_at: null, action: null }));
+  if (!list.length || list[list.length - 1].source !== 'visitor' || !list[list.length - 1].body) throw new Refused(400, 'Müşteri mesajı yaz');
+  // Schlüssel aus dem Inhalt: der Zwischenspeicher für den Fahrtwunsch darf zwei Versuche nicht verwechseln
+  const key = createHash('sha1').update(JSON.stringify(list.map((m: ChatMessage) => [m.source, m.body]))).digest('hex').slice(0, 20);
+  return composeNight(`try-${key}`, list, null, 'de', await getLiveAssistSettings());
+}));
 
 router.get('/ai', send(async () => ({ state: aiState() })));
 // Wunsch aus dem Chat mit geprüfter Adresse und Fahrtenplan; Preise rechnet danach die Seite und gibt sie bei /suggest als `offer` mit

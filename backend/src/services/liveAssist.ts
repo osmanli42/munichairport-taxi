@@ -33,6 +33,14 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   ai_facts_enabled: '1', // Fahrtwunsch aus dem Chat lesen, Preis und Fahrtenplan dazu (liveWish.ts)
   ai_translate_enabled: '1',
   quick_replies_enabled: '1', // passende fertige Antworten von selbst vorschlagen (neue Ansicht)
+  // Nachtassistent (liveNight.ts): off | trial (schreibt nur mit, sendet nichts) | live
+  night_mode: 'trial',
+  night_from: '23:00',
+  night_to: '07:00',
+  night_max_chat: '15',
+  night_max_total: '60',
+  night_alert_email: '1',
+  night_alert_whatsapp: '0',
   voice_new_visitor: '1',
   returning_greet_enabled: '1', // greet visitors who booked before by name
   hesitate_min: '2',
@@ -49,10 +57,12 @@ export const SETTING_DEFAULTS: Record<string, string> = {
 };
 
 const BOOL_KEYS = new Set([
-  'enabled', 'auto_enabled', 'wa_prefill_enabled', 'ai_draft_enabled', 'ai_auto_enabled', 'ai_facts_enabled', 'ai_translate_enabled', 'quick_replies_enabled', 'voice_new_visitor', 'returning_greet_enabled',
+  'night_alert_email', 'night_alert_whatsapp', 'enabled', 'auto_enabled', 'wa_prefill_enabled', 'ai_draft_enabled', 'ai_auto_enabled', 'ai_facts_enabled', 'ai_translate_enabled', 'quick_replies_enabled', 'voice_new_visitor', 'returning_greet_enabled',
   ...ALERT_KINDS.flatMap((k) => [`notify_${k}_sound`, `notify_${k}_email`]),
 ]);
 const INT_RANGES: Record<string, [number, number]> = {
+  night_max_chat: [3, 50],
+  night_max_total: [10, 500],
   auto_delay_sec: [10, 600],
   hesitate_min: [1, 30],
   email_max_per_hour: [0, 60],
@@ -118,6 +128,28 @@ export async function ensureLiveAssistTables(): Promise<void> {
   try { await run(`ALTER TABLE live_messages ADD COLUMN attachment_id INT DEFAULT NULL`); } catch { /* existiert */ }
   // Fahrtkarte (JSON, services/liveQuote.ts): der Kunde tippt darauf und sieht seine Fahrt fertig ausgefüllt
   try { await run(`ALTER TABLE live_messages ADD COLUMN trip TEXT DEFAULT NULL`); } catch { /* existiert */ }
+  // Nachtassistent: je Kundennachricht höchstens eine Zeile (UNIQUE), auch im Probelauf. sent_id = gesendete Nachricht
+  await run(`
+    CREATE TABLE IF NOT EXISTS live_night_log (
+      id INT NOT NULL AUTO_INCREMENT,
+      session_id VARCHAR(64) NOT NULL,
+      message_id INT NOT NULL,
+      mode VARCHAR(10) NOT NULL,
+      kind VARCHAR(12) NOT NULL DEFAULT 'pending',
+      body TEXT,
+      tr TEXT,
+      note VARCHAR(300) DEFAULT NULL,
+      trip TEXT,
+      usd DECIMAL(8,5) NOT NULL DEFAULT 0,
+      sent_id INT DEFAULT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      UNIQUE KEY uq_message (message_id),
+      INDEX idx_session (session_id),
+      INDEX idx_sent (sent_id),
+      INDEX idx_created (created_at)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
   tablesReady = true;
 }
 
@@ -168,6 +200,11 @@ export async function saveLiveAssistSettings(updates: Record<string, unknown>): 
       if (!Number.isFinite(n) || n < min || n > max) return `${key} must be between ${min} and ${max}`;
       clean.push([key, String(n)]);
       continue;
+    } else if (key === 'night_mode') {
+      if (!['off', 'trial', 'live'].includes(value)) return 'Geçersiz mod';
+    } else if (key === 'night_from' || key === 'night_to') {
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return 'Saat 23:00 biçiminde olmalı';
+      if (value === String(updates[key === 'night_from' ? 'night_to' : 'night_from'] ?? (await getLiveAssistSettings())[key === 'night_from' ? 'night_to' : 'night_from'])) return 'Başlangıç ve bitiş aynı olamaz';
     } else if (key === 'email_to') {
       if (value && !/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(value)) return 'email_to is not a valid address';
     } else if (key === 'agent_name') {
@@ -238,7 +275,8 @@ export function describeVisit(v: {
   return parts.filter(Boolean).join(' · ').slice(0, 500);
 }
 
-const KIND_SUBJECT: Record<AlertKind, string> = {
+const KIND_SUBJECT: Record<AlertKind | 'night', string> = {
+  night: '🌙 Gece asistanı: müşterinin sana ihtiyacı var',
   chat: '💬 Ziyaretçi chat\'e yazdı',
   reaction: '💬 Ziyaretçi mesajına tepki verdi',
   price_view: '👀 Yeni ziyaretçi fiyat gördü',
@@ -272,7 +310,7 @@ export async function createAlert(sessionId: string, kind: AlertKind, detail: st
   return id;
 }
 
-async function sendAlertEmail(id: number, kind: AlertKind, detail: string, s: Record<string, string>): Promise<void> {
+export async function sendAlertEmail(id: number, kind: AlertKind | 'night', detail: string, s: Record<string, string>): Promise<void> {
   const max = parseInt(s.email_max_per_hour, 10) || 0;
   const [sent] = await query<{ n: number }>(
     `SELECT COUNT(*) AS n FROM live_assist_alerts WHERE emailed_at >= NOW() - INTERVAL 1 HOUR`
