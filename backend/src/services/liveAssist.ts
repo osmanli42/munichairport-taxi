@@ -29,6 +29,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   wa_prefill_enabled: '1',
   agent_name: 'Osman',
   ai_draft_enabled: '1',
+  ai_facts_enabled: '1', // Fahrtwunsch aus dem Chat lesen, Preis und Fahrtenplan dazu (liveWish.ts)
   ai_translate_enabled: '1',
   quick_replies_enabled: '1', // passende fertige Antworten von selbst vorschlagen (neue Ansicht)
   voice_new_visitor: '1',
@@ -47,7 +48,7 @@ export const SETTING_DEFAULTS: Record<string, string> = {
 };
 
 const BOOL_KEYS = new Set([
-  'enabled', 'auto_enabled', 'wa_prefill_enabled', 'ai_draft_enabled', 'ai_translate_enabled', 'quick_replies_enabled', 'voice_new_visitor', 'returning_greet_enabled',
+  'enabled', 'auto_enabled', 'wa_prefill_enabled', 'ai_draft_enabled', 'ai_facts_enabled', 'ai_translate_enabled', 'quick_replies_enabled', 'voice_new_visitor', 'returning_greet_enabled',
   ...ALERT_KINDS.flatMap((k) => [`notify_${k}_sound`, `notify_${k}_email`]),
 ]);
 const INT_RANGES: Record<string, [number, number]> = {

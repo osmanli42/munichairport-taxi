@@ -12,6 +12,8 @@ import { Chance, Device, Marks, Presence, Source, Town } from '../board/bits';
 import { canChat, clock, countryName, dayOf, doing, dur, flag, refOf, type Row, spot, type Trip, VEHICLES, whenText } from '../board/model';
 import ReplyPalette from './ReplyPalette';
 import { type Chat, type ChatMessage, type Context, detectLang, fill, type Lang, LANG_NAME, MAX, openPlaceholder, openQuestion, promoLabel, type Reply, siteLang, stepOf, suggestFor, type Suggestions, type TripCard, tripFrom, valuesFor } from './replies';
+import { cardText } from './quote';
+import WishStrip, { offerOf, readWish, type Wish } from './WishStrip';
 import { ChatError, type Chats, type Draft } from './useChats';
 
 export type ConversationProps = {
@@ -46,6 +48,7 @@ export default function Conversation(p: ConversationProps) {
   const { la, chats, id, row, compact, say } = p;
   const [msgs, setMsgs] = useState<ChatMessage[] | null>(null), [ctx, setCtx] = useState<Context | null>(null), [failed, setFailed] = useState(false), [draft, setDraftState] = useState<Draft>(() => chats.drafts.get(id) || NONE);
   const [ownLang, setOwnLang] = useState<Lang | null>(null), [palette, setPalette] = useState(false), [mode, setMode] = useState<'ready' | 'ai'>('ready'), [ai, setAi] = useState<{ for: number; data: Suggestions } | null>(null), [aiBusy, setAiBusy] = useState(false), [note, setNote] = useState(false);
+  const [wish, setWish] = useState<{ for: number; data: Wish } | null>(null);
   const [sending, setSending] = useState<{ body: string; image: string } | null>(null), [image, setImage] = useState(''), [err, setErr] = useState(''), [translating, setTranslating] = useState(false), [turkish, setTurkish] = useState<Record<number, string>>({}), [closing, setClosing] = useState(false), [behind, setBehind] = useState(false), [over, setOver] = useState(false);
   const list = useRef<HTMLDivElement>(null), field = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), draftRef = useRef(draft), alive = useRef(true), asked = useRef(0), chosen = useRef(0), nearEnd = useRef(true);
   draftRef.current = draft;
@@ -87,15 +90,22 @@ export default function Conversation(p: ConversationProps) {
   const suggest = useCallback(async (auto: boolean) => {
     setAiBusy(true); if (!auto) setNote(true);
     try {
-      const data = await chats.suggest({ session_id: id, lang: siteLang(path), doing: row ? doing(row) : '', auto, fresh: !auto });
+      // Erst lesen, was er möchte, und den echten Preis dazu holen; klappt das nicht, kommen die Vorschläge ohne
+      let found: Wish | null = null;
+      if (la.settings?.ai_facts_enabled !== '0' && msgs?.some(m => m.source === 'visitor' && m.body)) try {
+        const facts = await chats.facts(id, auto);
+        if (facts) found = await readWish(facts, ctx, o => chats.prices(id, o));
+        if (alive.current && found) setWish({ for: lastId, data: found });
+      } catch (e) { if (e instanceof ChatError && e.ai) throw e; }
+      const data = await chats.suggest({ session_id: id, lang: siteLang(path), doing: row ? doing(row) : '', auto, fresh: !auto, facts: !!found, offer: found && offerOf(found) });
       if (!alive.current) return;
       const about = open[open.length - 1]?.id; if (about && data.question_tr) setTurkish(t => ({ ...t, [about]: data.question_tr }));
       setAi({ for: lastId, data }); if (!auto || chosen.current !== lastId) setMode('ai'); setNote(false); // selbst gewählte Ansicht nicht umschalten
     } catch (e) { if (alive.current && !auto && !(e instanceof ChatError && e.ai)) setErr(e instanceof Error ? e.message : 'Öneri alınamadı'); } finally { if (alive.current) setAiBusy(false); }
-  }, [chats, id, path, row, lastId, open]);
+  }, [chats, id, path, row, lastId, open, msgs, ctx, la.settings]);
   // Kunde hat geschrieben: Vorschläge vorbereiten, einmal pro Nachricht
   useEffect(() => { if (!live || !aiOn || aiDead || !open.length || asked.current === lastId) return; asked.current = lastId; void suggest(true); }, [live, aiOn, aiDead, open.length, lastId, suggest]);
-  const fresh = ai && ai.for === lastId ? ai.data : null, showAi = mode === 'ai' && (!!fresh || aiBusy);
+  const wished = wish && wish.for === lastId ? wish.data : null, fresh = ai && ai.for === lastId ? ai.data : null, showAi = mode === 'ai' && (!!fresh || aiBusy);
 
   // ---- Schreiben und Senden ------------------------------------------------------------------
 
@@ -147,7 +157,7 @@ export default function Conversation(p: ConversationProps) {
   useLayoutEffect(() => { if (nearEnd.current) toEnd(); else setBehind(true); }, [count, id]);
   useLayoutEffect(() => { const el = field.current; if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, 168)}px`; } }, [draft.body]);
   const suggestions: Array<{ key: string; title: string; body: string; tr: string; why: string; pick: () => void; send: () => void }> = showAi
-    ? (fresh?.replies || []).map((r, i) => ({ key: `ai${i}`, title: ['Kısa', 'Ayrıntılı', 'Rezervasyona yönlendir'][i] || 'Öneri', body: r.text, tr: customerLang === 'tr' ? '' : r.tr, why: 'Yapay zekâ önerisi', pick: () => put(r.text, `ai_${i + 1}`, customerLang === 'tr' ? '' : r.tr), send: () => void submit({ body: r.text, key: `ai_${i + 1}`, promo: '', image: '' }) }))
+    ? (fresh?.replies || []).map((r, i) => ({ key: `ai${i}`, title: ['Kısa', 'Ayrıntılı', wished?.card ? 'Rezervasyon kartıyla' : 'Rezervasyona yönlendir'][i] || 'Öneri', body: r.text, tr: customerLang === 'tr' ? '' : r.tr, why: 'Yapay zekâ önerisi', pick: () => { put(r.text, `ai_${i + 1}`, customerLang === 'tr' ? '' : r.tr); const card = i === 2 && wished?.card; if (card) setDraft(d => ({ ...d, trip: card })); }, send: () => void submit({ body: r.text, key: `ai_${i + 1}`, promo: '', image: '', trip: i === 2 ? wished?.card : null }) }))
     : picks.map(({ reply, why }) => ({ key: reply.key, title: reply.title, body: text(reply, lang), tr: '', why, pick: () => choose(reply), send: () => void submit({ body: text(reply, lang), key: reply.key, promo: '', image: '' }) }));
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
@@ -192,6 +202,7 @@ export default function Conversation(p: ConversationProps) {
       {!canSend ? <p className="border-t border-gray-200 px-4 py-3 text-sm text-gray-700">{!enabled ? 'Canlı Asistan kapalı, bu yüzden mesaj gönderilemez.' : !reachable ? 'Bu ziyaretçi flughafen-muenchen-taxi.de sitesinde, orada sohbet penceresi yok.' : booking ? 'Ziyaretçi artık sitede değil. Rezervasyonundaki telefon veya e-postadan ulaşabilirsin.' : 'Ziyaretçi artık sitede değil. Sohbet kayıtlı kalır.'}</p> : (
         <div className="relative border-t border-gray-200 bg-white">
           {palette && <ReplyPalette replies={chats.replies} lang={lang} preview={r => text(r, lang)} onPick={choose} onManage={() => { setPalette(false); p.onManage(); }} onClose={() => { setPalette(false); field.current?.focus(); }} />}
+          {wished && <WishStrip wish={wished} writing={!!draft.body} today={p.today} canAdd={canSend} onPrice={n => add(formatPrice(n))} onCard={q => prepare(cardText(q.card), 'trip_card', q.card)} />}
           {(suggestions.length > 0 || aiBusy || note) && (
             <section aria-label="Önerilen cevaplar" className="border-b border-gray-100 px-3 pb-2 pt-2">
               <div className="mb-1 flex min-h-[28px] items-center gap-1 text-xs font-semibold text-gray-600">
@@ -199,7 +210,7 @@ export default function Conversation(p: ConversationProps) {
                 {!compact && suggestions.length > 0 && <span className="ml-auto font-normal max-lg:hidden">Alt + 1, 2, 3</span>}
               </div>
               {note && !aiBusy && !fresh && chats.ai !== 'ok' && chats.ai !== 'untested' && <p role="status" className="mb-1.5 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"><span className="min-w-0 flex-1">{AI_NOTE[chats.ai]}</span><button type="button" onClick={() => setNote(false)} aria-label="Kapat" className="shrink-0"><X size={15} /></button></p>}
-              <ul className={cn('space-y-1 overflow-y-auto', compact ? 'max-h-44' : 'max-h-64')}>
+              <ul className={cn('space-y-1 overflow-y-auto', wished ? (draft.body ? 'max-h-24' : 'max-h-24 sm:max-h-40') : compact ? 'max-h-44' : 'max-h-64')}>
                 {showAi && aiBusy && !fresh && [0, 1].map(i => <li key={i} className="h-10 animate-pulse rounded-lg bg-gray-100 motion-reduce:animate-none" />)}
                 {suggestions.map((s, i) => (
                   <li key={s.key} className="flex items-stretch gap-1 rounded-lg bg-gray-50 hover:bg-primary-50">

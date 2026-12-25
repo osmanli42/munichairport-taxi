@@ -2,7 +2,8 @@
 import { Router, Request, Response } from 'express';
 import { authenticateAdmin } from '../middleware/auth';
 import { getLiveAssistSettings, markAdminOnline } from '../services/liveAssist';
-import { AI_TEXT, AiError, aiPaused, aiState, suggestReplies, translateText } from '../services/liveAi';
+import { AI_TEXT, AiError, aiPaused, aiState, type Offer, suggestReplies, translateText } from '../services/liveAi';
+import { chatFacts } from '../services/liveWish';
 import { chatThread, chatToday, liveChats } from '../services/liveChat';
 import { visitorPrices } from '../services/liveQuote';
 import { liveReplies, resetReply, saveReply } from '../services/liveReplies';
@@ -54,14 +55,29 @@ router.put('/replies/:key', store((req) => req.params.key));
 router.delete('/replies/:key', send(async (req) => { await resetReply(req.params.key); return { replies: await liveReplies() }; }));
 
 router.get('/ai', send(async () => ({ state: aiState() })));
-// { session_id, doing, auto, fresh }: auto = von selbst beim Eintreffen einer Nachricht, fresh = neue Vorschläge verlangt
+// Wunsch aus dem Chat mit geprüfter Adresse und Fahrtenplan; Preise rechnet danach die Seite und gibt sie bei /suggest als `offer` mit
+router.post('/facts', send(async (req) => {
+  const s = await getLiveAssistSettings(), id = session(req.body?.session_id);
+  if (s.ai_draft_enabled !== '1' || s.ai_facts_enabled !== '1') return { facts: null };
+  if (req.body?.auto && aiPaused()) throw new AiError(aiState(), 'pausiert');
+  const [thread, trip] = await Promise.all([chatThread(id), tripContext(id)]);
+  return { facts: await chatFacts(id, thread, trip) };
+}));
+function offerOf(v: any): Offer | null {
+  if (!v || typeof v !== 'object') return null;
+  const prices = Object.fromEntries(Object.entries(v.prices || {}).filter(([car, n]) => /^[a-z]{2,20}$/.test(car) && Number(n) > 0 && Number(n) < 10_000).slice(0, 5).map(([car, n]) => [car, Number(n)]));
+  return { prices, card: v.card === true, blocked: v.blocked === true };
+}
+// { session_id, doing, auto, fresh, facts, offer }: auto = von selbst beim Eintreffen einer Nachricht, fresh = neue Vorschläge verlangt
 router.post('/suggest', send(async (req) => {
   const s = await getLiveAssistSettings(), id = session(req.body?.session_id);
   if (s.ai_draft_enabled !== '1') throw new Refused(409, 'Yapay zekâ önerileri kapalı');
   if (req.body?.auto && aiPaused()) throw new AiError(aiState(), 'pausiert');
   const [thread, trip] = await Promise.all([chatThread(id), tripContext(id)]);
   const siteLang = ['en', 'tr'].includes(String(req.body?.lang)) ? String(req.body.lang) : 'de';
-  return suggestReplies(id, thread, { agent: s.agent_name, siteLang, doing: String(req.body?.doing || '').slice(0, 120) || null, trip }, !!req.body?.fresh);
+  // facts = die Seite hat /facts schon gefragt; der Wunsch liegt dann im Speicher und kostet keine zweite KI-Anfrage
+  const wish = req.body?.facts && s.ai_facts_enabled === '1' ? await chatFacts(id, thread, trip).catch(() => null) : null;
+  return suggestReplies(id, thread, { agent: s.agent_name, siteLang, doing: String(req.body?.doing || '').slice(0, 120) || null, trip }, !!req.body?.fresh, wish, wish ? offerOf(req.body?.offer) : null);
 }));
 router.post('/translate', send(async (req) => {
   const s = await getLiveAssistSettings(), text = String(req.body?.text || '').trim().slice(0, 1000), to = String(req.body?.to || '').toLowerCase();

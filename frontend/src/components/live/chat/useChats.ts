@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API } from '../board/model';
 import type { CarPrice } from './quote';
+import type { ChatFacts, Offer } from './WishStrip';
 import type { AiState, Chat, ChatDay, ChatMessage, Context, Reply, Suggestions, TripCard } from './replies';
 
 export class ChatError extends Error { constructor(message: string, public ai?: AiState) { super(message); } }
@@ -42,7 +43,9 @@ export function useChats(token: string, active: boolean, onIncoming: (c: Chat) =
     chats, day, replies, ai, failed, drafts: drafts.current, refresh,
     thread: (id: string): Promise<{ messages: ChatMessage[]; context: Context | null }> => call(`/thread/${encodeURIComponent(id)}`),
     archive: async (q: string, days: number, signal: AbortSignal): Promise<Chat[]> => (await call(`/archive?${new URLSearchParams({ q, days: String(days) })}`, 'GET', undefined, signal)).chats,
-    suggest: async (o: { session_id: string; lang: string; doing: string; auto?: boolean; fresh?: boolean }): Promise<Suggestions> => { const j = await call('/suggest', 'POST', o); setAi('ok'); return j; },
+    suggest: async (o: { session_id: string; lang: string; doing: string; auto?: boolean; fresh?: boolean; facts?: boolean; offer?: Offer | null }): Promise<Suggestions> => { const j = await call('/suggest', 'POST', o); setAi('ok'); return j; },
+    /** Fahrtwunsch aus dem Chat mit geprüfter Adresse und Fahrtenplan */
+    facts: async (id: string, auto: boolean): Promise<ChatFacts | null> => (await call('/facts', 'POST', { session_id: id, auto })).facts,
     translate: async (text: string, to: string): Promise<string> => { const j = await call('/translate', 'POST', { text, to }); setAi('ok'); return j.text; },
     /** Streckenpreise so, wie dieser Besucher sie bekommt */
     prices: async (id: string, o: { pickup: string; dropoff: string; distance_km: number }): Promise<CarPrice[]> => (await call('/prices', 'POST', { session_id: id, ...o })).cars,
