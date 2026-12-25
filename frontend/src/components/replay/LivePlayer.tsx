@@ -11,11 +11,13 @@ import 'rrweb/dist/rrweb.min.css';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Maximize2, X } from 'lucide-react';
 import { API_BASE, recordedViewport } from './lib';
+import { Steady } from './steady';
+import { useSmallScreen } from './useSmallScreen';
 
 const POLL_MS = 1_500;
-// Replay this far behind the visitor's "now": enough for upload (≤1.5 s) + poll (≤1.5 s),
-// so events play smoothly instead of in bursts.
-const LIVE_LAG_MS = 3_000;
+// Replay this far behind the visitor's "now": enough for upload (≤1.5 s) + poll (≤1.5 s)
+// + mobile network, so events play smoothly instead of in bursts.
+const LIVE_LAG_MS = 4_000;
 const ENDED_AFTER_SEC = 60;
 
 // What the visitor actually did: page load (Meta/FullSnapshot) or an interaction
@@ -44,6 +46,8 @@ export interface LiveWatchTarget {
   ua_device?: string | null;
   current_path?: string | null;
   sourceLabel?: string;
+  /** „nereden → nereye“, steht in der Kopfzeile */
+  route?: string | null;
 }
 
 type Status = 'loading' | 'waiting' | 'live' | 'not_recorded' | 'error';
@@ -81,10 +85,14 @@ export default function LivePlayer({ token, target, stillLive, onClose, onPrev, 
     // visitor clock − admin clock (ms), learned from the first answer
     let clockOffset: number | null = null;
     let Replayer: any = null;
+    const steady = new Steady();
+    let unfollow: (() => void) | null = null;
     setStatus('loading');
     setLastEventAt(null);
 
     const destroy = () => {
+      unfollow?.();
+      unfollow = null;
       const rep = replayerRef.current;
       replayerRef.current = null;
       if (rep) { try { rep.pause(); } catch {} try { rep.destroy?.(); } catch {} }
@@ -123,7 +131,9 @@ export default function LivePlayer({ token, target, stillLive, onClose, onPrev, 
       if (!mountRef.current || !Replayer || clockOffset == null) return;
       destroy();
       mountRef.current.innerHTML = '';
-      const v = recordedViewport(buffer);
+      steady.reset();
+      const events = steady.prepare(buffer);
+      const v = recordedViewport(events);
       if (v) setVp(v);
       const rep = new Replayer([], {
         root: mountRef.current,
@@ -143,9 +153,11 @@ export default function LivePlayer({ token, target, stillLive, onClose, onPrev, 
       rep.on('resize', (dim: any) => { if (dim?.width && dim?.height) setVp({ width: dim.width, height: dim.height }); });
       replayerRef.current = rep;
       // Baseline = the visitor's "now" (their device clock) minus a small lag. Everything
-      // before it is applied at once; later events play at their own pace ~3 s behind.
+      // before it is applied at once; later events play at their own pace ~4 s behind.
       rep.startLive(Date.now() + clockOffset - LIVE_LAG_MS);
-      for (const e of buffer) rep.addEvent(e);
+      for (const e of events) rep.addEvent(e);
+      const shift = clockOffset - LIVE_LAG_MS;
+      unfollow = steady.follow(rep, () => Date.now() + shift);
       maxApplied = buffer.length ? buffer[buffer.length - 1].timestamp || 0 : 0;
       noteActivity(buffer);
     };
@@ -180,7 +192,7 @@ export default function LivePlayer({ token, target, stillLive, onClose, onPrev, 
           if (outOfOrder) {
             rebuild();
           } else {
-            for (const e of batch) replayerRef.current.addEvent(e);
+            for (const e of steady.prepare(batch)) replayerRef.current.addEvent(e);
             maxApplied = batch[batch.length - 1].timestamp || maxApplied;
           }
           noteActivity(batch);
@@ -228,11 +240,12 @@ export default function LivePlayer({ token, target, stillLive, onClose, onPrev, 
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose, onPrev, onNext, embedded]);
 
+  const small = useSmallScreen() && !embedded; // auf dem Handy ohne Rahmen, so groß wie möglich
   const isPhone = target.ua_device === 'mobile' || vp.width < 600;
-  const pad = isPhone ? 20 : 2;
-  const scale = Math.max(0.1, Math.min((avail.w - pad - 16) / vp.width, (avail.h - pad - 16) / vp.height, 1));
+  const pad = small ? 0 : isPhone ? 36 : 18;
+  const scale = Math.max(0.1, Math.min((avail.w - pad) / vp.width, (avail.h - pad) / vp.height, small ? 1.25 : 1));
   const ended = !stillLive && (chunkAge == null || chunkAge > ENDED_AFTER_SEC);
-  // Visitor idle time (their last interaction, shown ~3 s behind like the picture)
+  // Visitor idle time (their last interaction, shown ~4 s behind like the picture)
   const sinceLast = lastEventAt ? Math.max(0, Math.round((now - lastEventAt) / 1000)) : null;
   const idle = sinceLast != null && sinceLast >= 15;
   const ref = target.session_id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase();
@@ -244,10 +257,10 @@ export default function LivePlayer({ token, target, stillLive, onClose, onPrev, 
       style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.12) 1px, transparent 0)', backgroundSize: '18px 18px' }}
     >
       <div
-        className={isPhone ? 'rounded-[1.6rem] bg-black p-[10px] shadow-2xl ring-1 ring-white/10' : 'rounded-lg overflow-hidden shadow-2xl ring-1 ring-white/10 bg-slate-800'}
+        className={small ? 'overflow-hidden' : isPhone ? 'rounded-[1.6rem] bg-black p-[10px] shadow-2xl ring-1 ring-white/10' : 'rounded-lg overflow-hidden shadow-2xl ring-1 ring-white/10 bg-slate-800'}
         style={{ visibility: status === 'live' ? 'visible' : 'hidden' }}
       >
-        <div className={`overflow-hidden bg-white ${isPhone ? 'rounded-[1.1rem]' : ''}`} style={{ width: vp.width * scale, height: vp.height * scale }}>
+        <div className={`overflow-hidden bg-white ${isPhone && !small ? 'rounded-[1.1rem]' : ''}`} style={{ width: vp.width * scale, height: vp.height * scale }}>
           <div
             ref={mountRef}
             className="[&_.replayer-wrapper]:!m-0 [&_iframe]:border-0 [&_iframe]:block pointer-events-none"
@@ -293,33 +306,39 @@ export default function LivePlayer({ token, target, stillLive, onClose, onPrev, 
   }
 
   return (
-    <div className="fixed inset-0 z-[80] bg-black/70 flex items-center justify-center p-3" onClick={onClose}>
-      <div className="w-full max-w-6xl h-[92vh] flex flex-col rounded-2xl bg-slate-950 overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        {/* Header */}
-        <div className="flex items-center gap-3 px-4 py-2.5 bg-slate-900 border-b border-white/10 text-sm text-slate-200">
-          {ended
-            ? <span className="flex items-center gap-1.5 font-semibold text-slate-400"><i className="w-2.5 h-2.5 rounded-full bg-slate-500" /> Ziyaretçi ayrıldı</span>
-            : <span className="flex items-center gap-1.5 font-semibold text-red-400"><i className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" /> CANLI</span>}
-          <span className="truncate">
-            {[target.city, target.sourceLabel, target.current_path].filter(Boolean).join(' · ')}
-          </span>
-          <span className="font-mono text-[11px] bg-white/10 px-1.5 py-0.5 rounded">Ref {ref}</span>
-          {status === 'live' && sinceLast != null && !ended && (
-            idle
-              ? <span className="text-xs font-semibold text-amber-300 bg-amber-400/10 px-2 py-0.5 rounded whitespace-nowrap"
-                  title="Sayfa açık ama ziyaretçi kaydırmıyor, tıklamıyor, fareyi oynatmıyor (başka sekmede/pencerede ya da okuyor olabilir)">
-                  ⏸ {fmtIdle(sinceLast)}&apos;dır hareketsiz
-                </span>
-              : <span className="text-xs font-semibold text-emerald-300 whitespace-nowrap">● aktif · son hareket {sinceLast} sn önce</span>
-          )}
-          <span className="flex-1" />
-          <button onClick={onPrev} disabled={!onPrev} className="p-1.5 rounded hover:bg-white/10 disabled:opacity-30" title="Önceki ziyaretçi (←)"><ChevronLeft size={18} /></button>
-          <button onClick={onNext} disabled={!onNext} className="p-1.5 rounded hover:bg-white/10 disabled:opacity-30" title="Sonraki ziyaretçi (→)"><ChevronRight size={18} /></button>
-          <a href={`/admin?tab=replay&replay=${encodeURIComponent(target.session_id)}`} target="_blank" rel="noopener noreferrer"
-            className="flex items-center gap-1 text-xs px-2 py-1 rounded hover:bg-white/10" title="Baştan izle (Replay)">
-            <ExternalLink size={14} /> Replay
-          </a>
-          <button onClick={onClose} className="p-1.5 rounded hover:bg-white/10" title="Kapat (Esc)"><X size={18} /></button>
+    <div className="fixed inset-0 z-[80] bg-black/70 flex items-center justify-center sm:p-3" onClick={onClose} role="dialog" aria-modal="true" aria-label="Canlı izle">
+      <div className="w-full max-w-6xl h-full sm:h-[92vh] flex flex-col sm:rounded-2xl bg-slate-950 overflow-hidden shadow-2xl pt-[env(safe-area-inset-top)] sm:pt-0" onClick={(e) => e.stopPropagation()}>
+        {/* Kopf: Schließen steht immer ganz rechts und wird nie weggeschoben */}
+        <div className="shrink-0 bg-slate-900 border-b border-white/10 text-sm text-slate-200">
+          <div className="flex items-center gap-2 sm:gap-3 pl-3 pr-1 py-1 sm:px-4 sm:py-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden sm:gap-3">
+              {ended
+                ? <span className="flex shrink-0 items-center gap-1.5 font-semibold text-slate-400"><i className="w-2.5 h-2.5 rounded-full bg-slate-500" /> Ziyaretçi ayrıldı</span>
+                : <span className="flex shrink-0 items-center gap-1.5 font-semibold text-red-400"><i className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" /> CANLI</span>}
+              <span className="hidden truncate sm:inline">
+                {[target.city, target.sourceLabel, target.current_path?.split('?')[0]].filter(Boolean).join(' · ')}
+              </span>
+              <span className="hidden shrink-0 font-mono text-[11px] bg-white/10 px-1.5 py-0.5 rounded sm:inline">Ref {ref}</span>
+              {status === 'live' && sinceLast != null && !ended && (
+                idle
+                  ? <span className="truncate text-xs font-semibold text-amber-300 bg-amber-400/10 px-2 py-0.5 rounded"
+                      title="Sayfa açık ama ziyaretçi kaydırmıyor, tıklamıyor, fareyi oynatmıyor (başka sekmede/pencerede ya da okuyor olabilir)">
+                      {fmtIdle(sinceLast)}&apos;dır hareketsiz
+                    </span>
+                  : <span className="truncate text-xs font-semibold text-emerald-300 tabular-nums">aktif<span className="hidden sm:inline"> · son hareket {sinceLast} sn önce</span></span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center">
+              <button type="button" onClick={onPrev} disabled={!onPrev} className="grid h-11 w-10 place-items-center rounded-lg hover:bg-white/10 disabled:opacity-30" aria-label="Önceki ziyaretçi" title="Önceki ziyaretçi (←)"><ChevronLeft size={20} /></button>
+              <button type="button" onClick={onNext} disabled={!onNext} className="grid h-11 w-10 place-items-center rounded-lg hover:bg-white/10 disabled:opacity-30" aria-label="Sonraki ziyaretçi" title="Sonraki ziyaretçi (→)"><ChevronRight size={20} /></button>
+              <a href={`/admin?tab=replay&replay=${encodeURIComponent(target.session_id)}`} target="_blank" rel="noopener noreferrer"
+                className="hidden items-center gap-1 text-xs px-2 py-1 rounded hover:bg-white/10 sm:flex" title="Baştan izle (Replay)">
+                <ExternalLink size={14} /> Replay
+              </a>
+              <button type="button" onClick={onClose} className="ml-1 grid h-11 w-11 place-items-center rounded-lg bg-white/10 text-white hover:bg-white/20" aria-label="Kapat" title="Kapat (Esc)"><X size={22} /></button>
+            </div>
+          </div>
+          <p className="truncate px-3 pb-2 text-[13px] text-slate-300 sm:px-4">{target.route || 'Güzergâh yok: henüz adres girmedi'}</p>
         </div>
 
         {stage}

@@ -447,6 +447,10 @@ export async function initializeDatabase(): Promise<void> {
         UNIQUE KEY (plz)
       )
     `);
+    // Migration: Mindestpreis je PLZ (0 = keiner)
+    try {
+      await conn.execute(`ALTER TABLE plz_surcharges ADD COLUMN min_price DOUBLE NOT NULL DEFAULT 0`);
+    } catch (e: any) { if (!e.message?.includes('Duplicate column')) throw e; }
 
     // Pflichtfahrgebiet: global config (single row, id=1)
     await conn.execute(`

@@ -7,7 +7,7 @@ import {
   MapPin, Clock, ArrowRight, Baby, Tag, Plane, CalendarDays, CalendarCheck, UsersRound, UserRound, Pencil,
   ChevronRight, ShieldCheck, CircleCheck, ArrowLeftRight, BriefcaseBusiness, Info, CarFront, Headphones, X,
 } from 'lucide-react';
-import { formatPrice, cn, calculateTripToll, addressIcon } from '@/lib/utils';
+import { plzFareFloor, formatPrice, cn, calculateTripToll, addressIcon } from '@/lib/utils';
 import SocialProofToast from '@/components/SocialProofToast';
 import SearchBar, { DateTimeField } from '@/components/SearchBar';
 import Countdown from '@/components/discount/Countdown';
@@ -194,6 +194,8 @@ function ResultsContent() {
   const passengers = Number(params.get('passengers') || 1);
   const distanceKm = Number(params.get('distance_km') || 0);
   const duration = Number(params.get('duration') || 0);
+  // Ohne Strecke (z. B. geteilter Link ohne Parameter) gäbe es nur den Grundpreis zu sehen → dann Suche statt Preise
+  const hasRoute = !!pickup && !!dropoff && distanceKm > 0;
   const tripType = params.get('trip_type') || 'oneway';
   const returnDate = params.get('return_date') || '';
   const returnTime = params.get('return_time') || '';
@@ -213,9 +215,14 @@ function ResultsContent() {
   const anfahrtCost = anfahrtKm > 0 ? anfahrtKm * anfahrtPricePerKm : 0;
   const returnAnfahrtCost = wantsCustomReturn && returnAnfahrtKm > 0 ? returnAnfahrtKm * anfahrtPricePerKm : 0;
 
-  // PLZ surcharge
-  const [plzSurcharge, setPlzSurcharge] = useState(0);
-  const [returnPlzSurcharge, setReturnPlzSurcharge] = useState(0);
+  // PLZ surcharge — aus der aktuellen Adresse abgeleitet, damit nach „Ändern“ nicht der Zuschlag der alten Adresse bleibt
+  const [plzRows, setPlzRows] = useState<{ plz: string; surcharge: number; min_price?: number }[]>([]);
+  const plzSurchargeFor = (addr: string) => {
+    const plz = addr.match(/\b(\d{5})\b/)?.[1];
+    return (plz && plzRows.find(r => r.plz === plz)?.surcharge) || 0;
+  };
+  const plzSurcharge = plzSurchargeFor(pickup);
+  const returnPlzSurcharge = wantsCustomReturn ? plzSurchargeFor(returnPickup) : 0;
 
   // Maut — component seviyesinde, tüm araçlar için ortak (alış + varış ülkesine bağlı)
   const onewayToll = calculateTripToll(pickup, dropoff);
@@ -239,16 +246,7 @@ function ResultsContent() {
       if (Number(s.smart_dwell_seconds) > 0) setDwellSeconds(Number(s.smart_dwell_seconds));
 
       if (s.plz_surcharge_enabled === '1') {
-        const plzMatch = pickup?.match(/\b(\d{5})\b/);
-        const retPlzMatch = wantsCustomReturn ? returnPickup.match(/\b(\d{5})\b/) : null;
-        if (plzMatch || retPlzMatch) {
-          fetch(`${API_URL}/plz-surcharges`).then(r => r.json()).then((rows: { plz: string; surcharge: number }[]) => {
-            const match = plzMatch && rows.find(r => r.plz === plzMatch[1]);
-            if (match) setPlzSurcharge(match.surcharge);
-            const retMatch = retPlzMatch && rows.find(r => r.plz === retPlzMatch[1]);
-            if (retMatch) setReturnPlzSurcharge(retMatch.surcharge);
-          }).catch(() => {});
-        }
+        fetch(`${API_URL}/plz-surcharges`).then(r => r.json()).then(rows => { if (Array.isArray(rows)) setPlzRows(rows); }).catch(() => {});
       }
     }).catch(() => {}).finally(() => setSettingsLoaded(true));
   }, []);
@@ -672,7 +670,19 @@ function ResultsContent() {
       </section>
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
+        {/* Keine Strecke in der URL: Suche zeigen, keine Preise */}
+        {!hasRoute && (
+          <div className="relative z-10 -mt-12 md:-mt-14 bg-white rounded-2xl border border-gray-100 shadow-[0_12px_32px_rgba(15,27,45,.10)] px-3 py-4 sm:px-5 sm:py-5">
+            <p className="text-sm font-bold text-primary-800 mb-3">
+              {locale === 'de' ? 'Bitte Strecke eingeben, dann sehen Sie Ihren Preis' : locale === 'en' ? 'Please enter your route to see your price' : 'Fiyatı görmek için lütfen güzergâhınızı girin'}
+            </p>
+            {/* Volles Laden: die Seite startet mit der neuen Strecke ganz frisch */}
+            <SearchBar onSearchComplete={sp => window.location.assign(`${window.location.pathname}?${sp.toString()}`)} />
+          </div>
+        )}
+
         {/* Search summary card — overlaps the hero */}
+        {hasRoute && (
         <div className="relative z-10 -mt-12 md:-mt-14 bg-white rounded-2xl border border-gray-100 shadow-[0_12px_32px_rgba(15,27,45,.10)] px-4 py-4 md:px-6 md:py-5">
           <div className="grid grid-cols-2 gap-x-4 gap-y-4 lg:flex lg:items-center lg:gap-0">
             <div className="col-span-2 sm:col-span-1 flex items-center gap-3 min-w-0 lg:flex-1 lg:pr-4">
@@ -713,10 +723,11 @@ function ResultsContent() {
             </button>
           </div>
         </div>
+        )}
 
         {/* Suche bearbeiten — dieselbe SearchBar wie auf der Startseite, bleibt aber auf dieser Seite */}
-        {showSearchEdit && (
-          <div className="mt-4 bg-white rounded-2xl border border-gray-100 shadow-[0_12px_32px_rgba(15,27,45,.10)] px-4 py-4 sm:px-5 sm:py-5">
+        {hasRoute && showSearchEdit && (
+          <div className="mt-4 bg-white rounded-2xl border border-gray-100 shadow-[0_12px_32px_rgba(15,27,45,.10)] px-3 py-4 sm:px-5 sm:py-5">
             <p className="text-sm font-bold text-primary-800 mb-3">{dz.editTitle}</p>
             <SearchBar
               initialValues={{
@@ -814,6 +825,7 @@ function ResultsContent() {
           </div>
         )}
 
+        {hasRoute && (<>
         {/* Mobilde sıra: önce araçlar+fiyat, sonra Rückfahrt/Zwischenstopp.
             Müşteri fiyatı görmeden ek seçeneklerle karşılaşmasın (fiyat 1,64 ekran aşağıdaydı).
             Masaüstünde `md:order-none` ile kaynak sırası korunur — orada fiyat zaten sağda görünür. */}
@@ -916,6 +928,8 @@ function ResultsContent() {
                 oneWayPrice = pgConfig.mode === 'replace' ? mandatory : Math.max(oneWayPrice, mandatory);
               }
             }
+
+            if (!fixedRouteMatch) oneWayPrice = Math.max(oneWayPrice, plzFareFloor(plzRows, pickup, dropoff)); // Mindestpreis je PLZ
 
             const discount = priceData.roundtrip_discount || 0;
             // Einzelpreis je Strecke inkl. Maut und PLZ-Zuschlag: beides zählt bei Hin & Rück zweimal (wie /buchen und POST /api/bookings)
@@ -1171,6 +1185,8 @@ function ResultsContent() {
               : 'Tüm fiyatlar otoyol, bagaj ve çocuk koltuğu dahil sabit fiyatlardır. Gizli maliyet yoktur.'}
           </span>
         </div>
+
+        </>)}
 
         {/* Bottom trust row */}
         <div className="mt-12 grid grid-cols-2 lg:grid-cols-4 gap-y-6">

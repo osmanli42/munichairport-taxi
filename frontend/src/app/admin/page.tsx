@@ -200,6 +200,7 @@ export default function AdminPage() {
   const [newPlz, setNewPlz] = useState('');
   const [newPlzStadt, setNewPlzStadt] = useState('');
   const [newPlzSurcharge, setNewPlzSurcharge] = useState('10');
+  const [newPlzMin, setNewPlzMin] = useState('');
   const [plzSaving, setPlzSaving] = useState(false);
   // Preise-Tab: geänderte, noch nicht gespeicherte Einstellungs-Schlüssel (gesammelt gespeichert)
   const [settingsDirty, setSettingsDirty] = useState<string[]>([]);
@@ -209,7 +210,7 @@ export default function AdminPage() {
     const t = setInterval(() => setCoverNow(Date.now()), 30000);
     return () => clearInterval(t);
   }, []);
-  const [editingPlz, setEditingPlz] = useState<{ id: number; stadt: string; surcharge: string } | null>(null);
+  const [editingPlz, setEditingPlz] = useState<{ id: number; stadt: string; surcharge: string; min: string } | null>(null);
   const [showPlzForm, setShowPlzForm] = useState(false);
   const [bankSettings, setBankSettings] = useState<Record<string, string>>({
     bank_name: '', bank_iban: '', bank_bic: '', bank_kontoinhaber: '',
@@ -1919,17 +1920,18 @@ export default function AdminPage() {
                   <BlockField label="PLZ" className="w-28" type="text" placeholder="85435" maxLength={5} value={newPlz} onChange={e => setNewPlz(e.target.value)} />
                   <BlockField label="Stadt / Ort" className="w-48" type="text" placeholder="Erding" value={newPlzStadt} onChange={e => setNewPlzStadt(e.target.value)} />
                   <BlockField label="Zuschlag" unit="€" className="w-32" type="number" placeholder="10" step="0.50" min="0" value={newPlzSurcharge} onChange={e => setNewPlzSurcharge(e.target.value)} />
+                  <BlockField label="Mindestpreis" unit="€" className="w-32" type="number" placeholder="–" step="0.50" min="0" value={newPlzMin} onChange={e => setNewPlzMin(e.target.value)} />
                   <button
                     type="button"
                     onClick={async () => {
                       if (!newPlz.trim() || !newPlzSurcharge) return;
                       setPlzSaving(true);
                       try {
-                        const rows = await plzSurchargesApi.create(newPlz.trim(), newPlzStadt.trim(), parseFloat(newPlzSurcharge));
+                        const rows = await plzSurchargesApi.create(newPlz.trim(), newPlzStadt.trim(), parseFloat(newPlzSurcharge), parseFloat(newPlzMin) || 0);
                         setPlzSurcharges(rows);
                         setNewPlz('');
                         setNewPlzStadt('');
-                        setNewPlzSurcharge('10');
+                        setNewPlzSurcharge('10'); setNewPlzMin('');
                       } catch {}
                       setPlzSaving(false);
                     }}
@@ -1949,6 +1951,7 @@ export default function AdminPage() {
                         <th className="px-4 py-2.5">PLZ</th>
                         <th className="px-4 py-2.5">Stadt / Ort</th>
                         <th className="px-4 py-2.5">Zuschlag (€)</th>
+                        <th className="px-4 py-2.5" title="Eine Fahrt von oder zu dieser PLZ kostet mindestens so viel (je Strecke, vor Rabatten)">Mindestpreis (€)</th>
                         <th className="w-28 px-4 py-2.5 text-right">Aktionen</th>
                       </tr>
                     </thead>
@@ -1970,6 +1973,12 @@ export default function AdminPage() {
                                   className="h-9 w-24 rounded-lg border border-gray-200 px-2.5 text-sm outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100" />
                               ) : `${s.surcharge.toFixed(2).replace('.', ',')} €`}
                             </td>
+                            <td className="px-4 py-2.5 tabular-nums text-gray-900">
+                              {editing ? (
+                                <input type="number" step="0.50" min="0" placeholder="–" value={editingPlz.min} onChange={e => setEditingPlz(p => p && { ...p, min: e.target.value })} aria-label="Mindestpreis in Euro"
+                                  className="h-9 w-24 rounded-lg border border-gray-200 px-2.5 text-sm outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100" />
+                              ) : Number(s.min_price) > 0 ? `${Number(s.min_price).toFixed(2).replace('.', ',')} €` : <span className="text-gray-400">–</span>}
+                            </td>
                             <td className="px-4 py-2">
                               <div className="flex items-center justify-end gap-1">
                                 {editing ? (
@@ -1982,7 +1991,7 @@ export default function AdminPage() {
                                       onClick={async () => {
                                         setPlzSaving(true);
                                         try {
-                                          const rows = await plzSurchargesApi.update(s.id, parseFloat(editingPlz.surcharge), editingPlz.stadt.trim());
+                                          const rows = await plzSurchargesApi.update(s.id, parseFloat(editingPlz.surcharge), editingPlz.stadt.trim(), parseFloat(editingPlz.min) || 0);
                                           setPlzSurcharges(rows);
                                           setEditingPlz(null);
                                         } catch {}
@@ -2002,7 +2011,7 @@ export default function AdminPage() {
                                       type="button"
                                       title="Bearbeiten"
                                       aria-label={`PLZ ${s.plz} bearbeiten`}
-                                      onClick={() => setEditingPlz({ id: s.id, stadt: s.stadt || '', surcharge: String(s.surcharge) })}
+                                      onClick={() => setEditingPlz({ id: s.id, stadt: s.stadt || '', surcharge: String(s.surcharge), min: Number(s.min_price) > 0 ? String(s.min_price) : '' })}
                                       className="rounded-lg p-2 text-gray-700 transition-colors hover:bg-gray-100"
                                     >
                                       <Pencil className="h-4 w-4" aria-hidden />

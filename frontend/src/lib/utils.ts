@@ -189,3 +189,11 @@ export function addressIcon(addr: string): string {
   if (/\b(hotel|hostel|pension|gasthof|gasthaus|motel|resort|novotel|mercure|ibis|marriott|hilton|hyatt)\b/i.test(addr)) return '🏨 ';
   return '';
 }
+
+// Kleinster Fahrpreis ohne PLZ-Zuschlag (der Zuschlag der Abhol-PLZ zählt mit) — wie backend/utils/plzFloor.ts
+export function plzFareFloor(rows: { plz: string; surcharge: number; min_price?: number }[], pickup: string, dropoff: string): number {
+  const plz = (a: string) => a.match(/\b(\d{5})\b/)?.[1];
+  const from = rows.find(r => r.plz === plz(pickup)), to = rows.find(r => r.plz === plz(dropoff));
+  const min = Math.max(Number(from?.min_price) || 0, Number(to?.min_price) || 0);
+  return min > 0 ? Math.max(0, min - (Number(from?.surcharge) || 0)) : 0;
+}

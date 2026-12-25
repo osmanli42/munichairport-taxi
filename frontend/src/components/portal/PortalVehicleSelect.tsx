@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { MapPin, Clock, Users, Luggage, CheckCircle, ArrowRight, Calendar, ChevronLeft, Tag } from 'lucide-react';
-import { formatPrice, cn, calculateTripToll } from '@/lib/utils';
+import { plzFareFloor, formatPrice, cn, calculateTripToll } from '@/lib/utils';
 
 const _BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
 const API_URL = _BASE.endsWith('/api') ? _BASE : `${_BASE}/api`;
@@ -84,6 +84,7 @@ export default function PortalVehicleSelect({
   const [fixedRoutes, setFixedRoutes] = useState<FixedRoute[]>([]);
   const [anfahrtPricePerKm, setAnfahrtPricePerKm] = useState(1.70);
   const [plzSurcharge, setPlzSurcharge] = useState(0);
+  const [plzFloor, setPlzFloor] = useState(0); // Mindestpreis je PLZ
   const [pgConfig, setPgConfig] = useState<PgConfig | null>(null);
   const [pgTarife, setPgTarife] = useState<PgTarif[]>([]);
   const [pgExclusions, setPgExclusions] = useState<string[]>([]);
@@ -109,12 +110,11 @@ export default function PortalVehicleSelect({
       if (s.anfahrt_price_per_km) setAnfahrtPricePerKm(parseFloat(s.anfahrt_price_per_km));
       if (s.plz_surcharge_enabled === '1') {
         const plzMatch = pickup?.match(/\b(\d{5})\b/);
-        if (plzMatch) {
-          fetch(`${API_URL}/plz-surcharges`).then(r => r.json()).then((rows: { plz: string; surcharge: number }[]) => {
-            const match = rows.find(r => r.plz === plzMatch[1]);
-            if (match) setPlzSurcharge(match.surcharge);
-          }).catch(() => {});
-        }
+        fetch(`${API_URL}/plz-surcharges`).then(r => r.json()).then((rows: { plz: string; surcharge: number; min_price?: number }[]) => {
+          const match = plzMatch && rows.find(r => r.plz === plzMatch[1]);
+          if (match) setPlzSurcharge(match.surcharge);
+          setPlzFloor(plzFareFloor(rows, pickup || '', dropoff || ''));
+        }).catch(() => {});
       }
     }).catch(() => {});
     Promise.all([
@@ -251,6 +251,8 @@ export default function PortalVehicleSelect({
             oneWayPrice = pgConfig.mode === 'replace' ? mandatory : Math.max(oneWayPrice, mandatory);
           }
         }
+
+        if (!fixedRouteMatch) oneWayPrice = Math.max(oneWayPrice, plzFloor);
 
         const rtDiscount = priceData.roundtrip_discount || 0;
         const oneWayTotal = oneWayPrice + onewayToll + plzSurcharge; // Maut und PLZ-Zuschlag je Strecke, wie bookings.ts

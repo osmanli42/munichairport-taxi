@@ -1,3 +1,4 @@
+import { plzFareFloor } from '../utils/plzFloor';
 import { linkBookingToOffer } from '../services/rabattAutopilot';
 import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
@@ -369,6 +370,15 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
       }
     } catch (e) {
       console.error('Pflichtgebiet pricing skipped:', e);
+    }
+
+    // --- Mindestpreis je PLZ (z. B. Erding) — nicht bei Festpreisrouten; Hin-&-Rück-Rabatt gilt danach wie gewohnt ---
+    if (!fixedRouteApplied && effectiveOneWay > 0) {
+      const plzFloor = await plzFareFloor(pickup_address, dropoff_address);
+      if (plzFloor > effectiveOneWay) {
+        tripPrice *= plzFloor / effectiveOneWay;
+        effectiveOneWay = plzFloor;
+      }
     }
 
     // --- Rückfahrt mit anderer Adresse (Admin-Schalter return_address_enabled) ---
@@ -1054,6 +1064,9 @@ export async function computeRoutePrice(
   } catch (e) {
     console.error('Pflichtgebiet calc-price skipped:', e);
   }
+
+  // Mindestpreis je PLZ — wie POST /api/bookings
+  if (!fixedRouteMatch) price = Math.max(price, await plzFareFloor(pickup_address, dropoff_address));
 
   // Automatische Rabatte — Vorschau (calculate-price). Identisch mit POST /
   // Nur Anwendungsfall unterscheidet: Kundenzahl fehlt evtl. (visitorId/email optional übergeben).

@@ -115,6 +115,11 @@ function BuchenContent() {
   const duration = Number(params.get('duration') || 0);
   const vehicle = params.get('vehicle') || 'kombi';
   const basePrice = Number(params.get('price') || 0);
+  // Ohne Strecke (geteilter Link, Oktoberfest-Knopf) stand hier „0 km“ mit reinem Grundpreis → zur Suche
+  const noRoute = !pickup || !dropoff || !(distanceKm > 0);
+  useEffect(() => {
+    if (noRoute) router.replace(`${locale === 'de' ? '' : `/${locale}`}/ergebnisse${window.location.search}`);
+  }, [noRoute, router, locale]);
   const pickupLat = params.get('pickup_lat');
   const pickupLng = params.get('pickup_lng');
   const dropoffLat = params.get('dropoff_lat');
@@ -1012,6 +1017,8 @@ function BuchenContent() {
         </div>
     </>
   );
+
+  if (noRoute) return <div className="min-h-[60vh] flex items-center justify-center"><Loader2 size={28} className="animate-spin text-primary-600" /></div>;
 
   if (submitState === 'success') {
     const returnDateFmt = returnDate

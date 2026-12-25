@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import 'rrweb/dist/rrweb.min.css';
 import { API_BASE, recordedViewport, type RecordingDetail } from '../lib';
+import { Steady } from '../steady';
 
 export type Seg = { start: number; end: number };
 export type PlayerPrefs = { speed: number; skip: boolean; next: boolean };
@@ -57,7 +58,7 @@ export function useReplayer({ id, token, from, prefs, film, onFinish }: { id: st
   }, []);
 
   useEffect(() => {
-    let gone = false;
+    let gone = false, unfollow: (() => void) | null = null;
     const at = resume.current; resume.current = null;
     if (at === null) healed.current = 0;
     setStatus('loading'); setError(''); setData(null); setPlaying(false); setTime(at || 0); setSkipping(false); done.current = false;
@@ -70,9 +71,11 @@ export function useReplayer({ id, token, from, prefs, film, onFinish }: { id: st
         mount.current.innerHTML = '';
         // useVirtualDom kapalı: rrweb alpha.4'te sarma sırasında "insertBefore" hatası verip oynatıcıyı kilitliyor
         // triggerFocus kapalı: açıkken kayıttaki alan odağı alıyor, kısayollar ve not kutusu çalışmıyor
-        const r = new Replayer(d.events, { root: mount.current, speed: live.current.prefs.speed, skipInactive: live.current.prefs.skip, showWarning: false, triggerFocus: false, useVirtualDom: false, mouseTail: { duration: 700, lineCap: 'round', lineWidth: 3, strokeStyle: 'rgba(246,198,68,0.75)' } });
+        const steady = new Steady(), events = steady.prepare(d.events);
+        const r = new Replayer(events, { root: mount.current, speed: live.current.prefs.speed, skipInactive: live.current.prefs.skip, showWarning: false, triggerFocus: false, useVirtualDom: false, mouseTail: { duration: 700, lineCap: 'round', lineWidth: 3, strokeStyle: 'rgba(246,198,68,0.75)' } });
         rep.current = r;
-        const v = recordedViewport(d.events);
+        unfollow = steady.follow(r, () => d.events[0].timestamp + r.getCurrentTime());
+        const v = recordedViewport(events);
         if (v) setVp(v);
         r.on('resize', (x: any) => { if (x?.width && x?.height) setVp({ width: x.width, height: x.height }); });
         r.on('skip-start', () => setSkipping(true));
@@ -83,7 +86,7 @@ export function useReplayer({ id, token, from, prefs, film, onFinish }: { id: st
       } catch (e: any) { if (!gone) { setError(e?.message || 'Oynatıcı açılamadı'); setStatus('error'); } }
     })();
     return () => {
-      gone = true;
+      gone = true; unfollow?.();
       const r = rep.current; rep.current = null;
       if (r) { try { r.pause(); } catch { /* zaten durmuş */ } try { r.destroy?.(); } catch { /* sayfadan kalkmış */ } }
       if (mount.current) mount.current.innerHTML = '';

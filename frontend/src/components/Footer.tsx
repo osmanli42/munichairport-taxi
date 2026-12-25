@@ -52,7 +52,7 @@ export default function Footer() {
           {/* Quick links — two columns */}
           <div>
             <h3 className="text-sm font-bold text-white mb-4">{tx.quick}</h3>
-            <div className="grid grid-cols-2 gap-x-6 whitespace-nowrap">
+            <div className="grid grid-cols-2 gap-x-3 sm:gap-x-6 whitespace-nowrap">
               <ul className="space-y-2.5 text-sm text-white/80">
                 <li><Link href={lp('/')} className={linkCls}>{nav('home')}</Link></li>
                 <li><Link href={lp('/leistungen')} className={linkCls}>{nav('services')}</Link></li>

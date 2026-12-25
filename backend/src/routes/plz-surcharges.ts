@@ -4,11 +4,16 @@ import { authenticateAdmin, AuthRequest } from '../middleware/auth';
 
 const router = Router();
 
+// Mindestpreis je Strecke; fehlt das Feld, bleibt der gespeicherte Wert (null = nicht mitgeschickt)
+const parseMin = (v: unknown): number | null => (v === undefined ? null : v === null || v === '' ? 0 : parseFloat(String(v)));
+const badMin = (n: number | null) => n !== null && !(n >= 0 && n <= 1000);
+
 interface PlzSurchargeRow {
   id: number;
   plz: string;
   stadt: string;
   surcharge: number;
+  min_price: number;
   updated_at: string;
 }
 
@@ -25,18 +30,19 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
 router.post('/', authenticateAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { plz, stadt, surcharge } = req.body;
+    const min = parseMin(req.body.min_price);
     if (!plz || surcharge === undefined) {
       res.status(400).json({ error: 'plz and surcharge required' });
       return;
     }
     const num = parseFloat(surcharge);
-    if (isNaN(num) || num < 0) {
-      res.status(400).json({ error: 'surcharge must be a positive number' });
+    if (isNaN(num) || num < 0 || badMin(min)) {
+      res.status(400).json({ error: 'surcharge and min_price must be positive numbers' });
       return;
     }
     await run(
-      'INSERT INTO plz_surcharges (plz, stadt, surcharge) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE stadt = VALUES(stadt), surcharge = VALUES(surcharge)',
-      [String(plz).trim(), String(stadt || '').trim(), num]
+      'INSERT INTO plz_surcharges (plz, stadt, surcharge, min_price) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE stadt = VALUES(stadt), surcharge = VALUES(surcharge), min_price = COALESCE(?, min_price)',
+      [String(plz).trim(), String(stadt || '').trim(), num, min ?? 0, min]
     );
     const rows = await query<PlzSurchargeRow>('SELECT * FROM plz_surcharges ORDER BY plz');
     res.json(rows);
@@ -49,14 +55,15 @@ router.post('/', authenticateAdmin, async (req: AuthRequest, res: Response): Pro
 router.put('/:id', authenticateAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { surcharge, stadt } = req.body;
+    const min = parseMin(req.body.min_price);
     const num = parseFloat(surcharge);
-    if (isNaN(num) || num < 0) {
-      res.status(400).json({ error: 'surcharge must be a positive number' });
+    if (isNaN(num) || num < 0 || badMin(min)) {
+      res.status(400).json({ error: 'surcharge and min_price must be positive numbers' });
       return;
     }
     await run(
-      'UPDATE plz_surcharges SET surcharge = ?, stadt = ? WHERE id = ?',
-      [num, String(stadt || '').trim(), req.params.id]
+      'UPDATE plz_surcharges SET surcharge = ?, stadt = ?, min_price = COALESCE(?, min_price) WHERE id = ?',
+      [num, String(stadt || '').trim(), min, req.params.id]
     );
     const rows = await query<PlzSurchargeRow>('SELECT * FROM plz_surcharges ORDER BY plz');
     res.json(rows);

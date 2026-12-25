@@ -45,7 +45,7 @@ export default function VisitorDrawer(p: Props) {
   useEffect(() => { if (!p.chatFirst) return; setChat(true); const t = setTimeout(() => chatBox.current?.scrollIntoView({ block: 'start' }), 60); return () => clearTimeout(t); }, [p.chatFirst, id]);
 
   const r: Row | null = p.row || (d && d.visit.session_id === id ? rowOfVisit(d.visit) : null), mine = d && d.visit.session_id === id ? d : null;
-  const customer = r?.live?.customer || mine?.customer || null, pred = r?.live?.prediction || mine?.prediction || null, smart = r?.live?.smart || mine?.smart || null, trip = r?.trip || null, booking = mine?.visit.booking || r?.booking || null;
+  const customer = r?.live?.customer || mine?.customer || null, pred = r?.live?.prediction || mine?.prediction || null, smart = r?.live?.smart || mine?.smart || null, trip = r?.trip || mine?.searches[0] || null, booking = mine?.visit.booking || r?.booking || null;
   const steps = mine ? stepsOf(mine.timeline, mine.visit.ended) : [], shown = all ? steps : steps.slice(-6), prices = Object.entries(mine?.prices || {}).sort((a, b) => a[1] - b[1]);
   const chatOn = p.la.settings?.enabled === '1' && canChat(r) && (live || (r?.chat || 0) > 0), assist = p.la.overview?.sessions?.[id], price = r?.price ?? assist?.price_shown?.price ?? null;
   const start = r ? `${r.started.slice(0, 10) === new Date().toISOString().slice(0, 10) ? '' : `${shortDay(r.started.slice(0, 10))} `}${clock(r.started)}` : '';
@@ -99,6 +99,7 @@ export default function VisitorDrawer(p: Props) {
                     : price ? <p className="mt-2 text-sm">Gördüğü fiyat: <b className="tabular-nums">{formatPrice(price)}</b></p> : null}
                 </Part>
               )}
+              {!booking && !trip && !r.bot && <Part title="Aradığı yolculuk"><p className="text-sm text-gray-700">{r.stage >= 3 ? 'Forma adres girmeden gelmiş: nereden nereye gideceği henüz belli değil.' : 'Henüz adres girmedi.'}</p></Part>}
               {(mine?.searches.length || 0) > 1 && <Part title={`${mine!.searches.length} farklı arama yaptı`}><ul className="space-y-1 text-sm text-gray-700">{mine!.searches.map((t, i) => <li key={i}>{spot(t.pickup)} → {spot(t.dropoff)}{t.date ? `, ${whenText(t.date, t.time, p.today)}` : ''}{t.roundtrip ? ', gidiş dönüş' : ''}</li>)}</ul></Part>}
 
               {r.stage < 4 && ((pred && pred.factors.length > 0) || smart) && <Part title="İhtimal neden bu kadar?">{pred && <FactorChips factors={pred.factors} />}{smart && <p className="mt-2 text-sm text-gray-700">{smartLine(smart)}</p>}</Part>}

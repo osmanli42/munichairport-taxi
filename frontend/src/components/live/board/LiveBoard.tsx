@@ -19,7 +19,7 @@ import { CARD } from './bits';
 import Feed from './Feed';
 import { Attention, HourStrip, type TileKey, Tiles, todosOf } from './Head';
 import Insights from './Insights';
-import { canChat, API, type Callback, type FilterKey, FILTERS, hourOf, matches, MODAL, type Range, type Row, type Trip } from './model';
+import { canChat, API, type Callback, type FilterKey, FILTERS, hourOf, matches, MODAL, type Range, type Row, spot, type Trip } from './model';
 import RecordingPopup from './RecordingPopup';
 import SupportRoom, { type Contact } from './SupportRoom';
 import { useLiveData } from './useLiveData';
@@ -194,7 +194,7 @@ export default function LiveBoard({ token, onOpenBooking, onBook, onClassic }: {
 
       {openId && <VisitorDrawer id={openId} row={openRow} today={today} la={la} chats={view === 'chat' || support ? null : chats} say={say} onManage={() => setManage(true)} onDesk={goChat} onSupport={setSupport} load={load} chatFirst={chatFirst} onClose={close} onPrev={at > 0 ? () => step(-1) : undefined} onNext={at >= 0 && at < order.length - 1 ? () => step(1) : undefined} onWatch={setWatch} onFilm={setFilm} onOpen={id => openVisit(id)} onBooking={onOpenBooking} onBook={onBook} onDone={id => void done({ id })} />}
       {helped && <SupportRoom token={token} row={helped} here={online.some(r => r.session_id === helped.session_id)} today={today} la={laDesk} chats={chats} covered={!!watched || !!film || manage} waiting={(chats.chats || []).filter(c => c.online && c.waiting_since && c.session_id !== helped.session_id).map(c => ({ id: c.session_id, name: c.city || 'Bir ziyaretçi' }))} say={say} load={load} onClose={() => setSupport(null)} onSwitch={helpWith} onManage={() => setManage(true)} onWatch={setWatch} onFilm={setFilm} onBooking={onOpenBooking} onBook={onBook} onDone={id => void done({ id })} />}
-      {watched && <LivePlayer token={token} target={{ session_id: watched.session_id, city: watched.city, ua_device: watched.device, current_path: watched.last_path, sourceLabel: watched.source }} stillLive={watchAt >= 0} onClose={() => setWatch(null)} onPrev={watchAt > 0 ? () => setWatch(watchable[watchAt - 1]) : undefined} onNext={watchAt >= 0 && watchAt < watchable.length - 1 ? () => setWatch(watchable[watchAt + 1]) : undefined} />}
+      {watched && <LivePlayer token={token} target={{ session_id: watched.session_id, city: watched.city, ua_device: watched.device, current_path: watched.last_path, sourceLabel: watched.source, route: watched.trip ? `${spot(watched.trip.pickup)} → ${spot(watched.trip.dropoff)}${watched.trip.km ? `, ${Math.round(watched.trip.km)} km` : ''}` : null }} stillLive={watchAt >= 0} onClose={() => setWatch(null)} onPrev={watchAt > 0 ? () => setWatch(watchable[watchAt - 1]) : undefined} onNext={watchAt >= 0 && watchAt < watchable.length - 1 ? () => setWatch(watchable[watchAt + 1]) : undefined} />}
       {film && <RecordingPopup token={token} row={all.find(r => r.session_id === film.session_id) || film} today={today} label={filmAt >= 0 ? `${filmAt + 1} / ${films.length}` : '1 / 1'} get={d.get} onClose={() => setFilm(null)} onPrev={filmAt > 0 ? () => goFilm(films[filmAt - 1]) : undefined} onNext={filmAt >= 0 && filmAt < films.length - 1 ? () => goFilm(films[filmAt + 1]) : undefined} />}
       {manage && <ReplyManager chats={chats} canTranslate={la.settings?.ai_translate_enabled !== '0' && !/^(no_key|bad_key|no_credit)$/.test(chats.ai)} say={say} onClose={() => setManage(false)} />}
       <Toasts list={toasts} drop={drop} />

@@ -232,6 +232,7 @@ export interface PlzSurcharge {
   plz: string;
   stadt: string;
   surcharge: number;
+  min_price?: number; // Mindestpreis je Strecke, 0 = keiner
 }
 
 export const plzSurchargesApi = {
@@ -239,12 +240,12 @@ export const plzSurchargesApi = {
     const response = await api.get('/plz-surcharges');
     return response.data;
   },
-  create: async (plz: string, stadt: string, surcharge: number): Promise<PlzSurcharge[]> => {
-    const response = await api.post('/plz-surcharges', { plz, stadt, surcharge });
+  create: async (plz: string, stadt: string, surcharge: number, min_price: number): Promise<PlzSurcharge[]> => {
+    const response = await api.post('/plz-surcharges', { plz, stadt, surcharge, min_price });
     return response.data;
   },
-  update: async (id: number, surcharge: number, stadt: string): Promise<PlzSurcharge[]> => {
-    const response = await api.put(`/plz-surcharges/${id}`, { surcharge, stadt });
+  update: async (id: number, surcharge: number, stadt: string, min_price: number): Promise<PlzSurcharge[]> => {
+    const response = await api.put(`/plz-surcharges/${id}`, { surcharge, stadt, min_price });
     return response.data;
   },
   remove: async (id: number): Promise<PlzSurcharge[]> => {

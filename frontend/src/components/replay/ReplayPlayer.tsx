@@ -16,6 +16,7 @@ import {
   API_BASE, KIND_STYLE, RecordingDetail, RecordingRow, TItem, TKind, Timeline,
   buildTimeline, fmtClock, fmtDuration, narrate, recSeconds, recordedViewport,
 } from './lib';
+import { Steady } from './steady';
 import { useSmallScreen } from './useSmallScreen';
 
 const SPEEDS = [1, 2, 4, 8, 16];
@@ -108,6 +109,7 @@ export default function ReplayPlayer({
   // ---------------------------------------------------------------------------
   useEffect(() => {
     let cancelled = false;
+    let unfollow: (() => void) | null = null;
     setStatus('loading');
     setError('');
     setDetail(null);
@@ -126,7 +128,8 @@ export default function ReplayPlayer({
         if (!d.events || d.events.length < 2) throw new Error('Bu kayıtta oynatılabilir veri yok (çok az event)');
 
         setDetail(d);
-        const v = recordedViewport(d.events);
+        const steady = new Steady(), events = steady.prepare(d.events);
+        const v = recordedViewport(events);
         if (v) setVp(v);
 
         // İzlendi olarak işaretle (listeye de yansır)
@@ -143,7 +146,7 @@ export default function ReplayPlayer({
         if (cancelled || !mountRef.current) return;
         mountRef.current.innerHTML = '';
 
-        const rep = new Replayer(d.events, {
+        const rep = new Replayer(events, {
           root: mountRef.current,
           speed,
           skipInactive,
@@ -152,6 +155,7 @@ export default function ReplayPlayer({
           mouseTail: { duration: 700, lineCap: 'round', lineWidth: 3, strokeStyle: 'rgba(168,85,247,0.55)' },
         });
         replayerRef.current = rep;
+        unfollow = steady.follow(rep, () => d.events[0].timestamp + rep.getCurrentTime());
 
         rep.on('resize', (dim: any) => {
           if (dim?.width && dim?.height) setVp({ width: dim.width, height: dim.height });
@@ -183,6 +187,7 @@ export default function ReplayPlayer({
 
     return () => {
       cancelled = true;
+      unfollow?.();
       const rep = replayerRef.current;
       replayerRef.current = null;
       if (rep) {

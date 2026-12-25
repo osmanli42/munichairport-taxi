@@ -28,14 +28,16 @@ export default function Header() {
     // Strip all known locale prefixes from pathname
     let cleanPath = pathname;
     for (const l of locales) {
-      if (cleanPath.startsWith(`/${l}`)) {
+      // Nur ganzes Segment: „/treffpunkt“ beginnt zwar mit „/tr“, ist aber keine Sprache
+      if (cleanPath === `/${l}` || cleanPath.startsWith(`/${l}/`)) {
         cleanPath = cleanPath.slice(`/${l}`.length) || '/';
         break;
       }
     }
     // 'de' is default (as-needed), others get prefix
     const finalPath = newLocale === 'de' ? cleanPath : `/${newLocale}${cleanPath}`;
-    window.location.href = finalPath;
+    // Suchparameter mitnehmen — auf /ergebnisse und /buchen stecken Strecke, Datum und Preis in der URL
+    window.location.href = finalPath + window.location.search + window.location.hash;
   }
 
   // Interne Links in der aktuellen Sprache (de ohne Präfix, as-needed)

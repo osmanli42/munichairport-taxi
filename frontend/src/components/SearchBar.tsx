@@ -1178,7 +1178,7 @@ export default function SearchBar({ initialValues, onSearchComplete, compact, re
                 ) : (
                   <button
                     onClick={() => setHasReturn(true)}
-                    className={H ? 'flex items-center gap-2.5 bg-transparent px-3.5 py-3 w-full h-full text-left' : 'flex items-center gap-2 bg-white px-4 py-3 w-full h-full'}
+                    className={H ? 'flex items-center gap-2.5 bg-transparent px-3.5 py-3 w-full h-full text-left' : 'flex items-center gap-2 bg-white px-3 min-[380px]:px-4 py-3 w-full h-full'}
                   >
                     <Calendar size={H ? 22 : 16} strokeWidth={H ? 1.6 : 2} className={H ? 'text-[#c9a052] shrink-0' : 'text-gray-400 shrink-0'} />
                     <span className={H ? 'text-[15px] leading-tight text-[#3d3d3d]' : 'text-sm text-gray-400'}>{l.addReturn}</span>
@@ -1238,18 +1238,18 @@ export default function SearchBar({ initialValues, onSearchComplete, compact, re
             <div className={`flex border-t ${H ? 'border-[#e3d6bd] p-2 gap-2' : 'border-gray-100'}`}>
               <div className={H
                 ? 'flex items-center gap-2 px-1.5 py-1 flex-1 min-w-0'
-                : 'flex items-center gap-3 bg-white px-4 py-3 flex-1 border-r border-gray-100 rounded-bl-xl'}>
-                {H ? <User size={22} strokeWidth={1.6} className="text-[#c9a052] shrink-0" /> : <Users size={16} className="text-gray-400" />}
-                <span className={H ? 'text-[15px] font-bold text-[#1c1e22] flex-1 min-w-0 leading-tight' : 'text-sm font-bold text-gray-800 flex-1'}>{passengers} {passengers > 1 ? l.persons : l.person}</span>
-                <button aria-label="−" onClick={() => setPassengers(p => Math.max(1, p - 1))} className={H ? 'w-8 h-8 shrink-0 rounded-full border border-[#e2c07c] text-[#a8802f] font-bold text-base' : 'w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 font-bold text-gray-700 text-sm'}>−</button>
-                <button aria-label="+" onClick={() => setPassengers(p => Math.min(8, p + 1))} className={H ? 'w-8 h-8 shrink-0 rounded-full border border-[#e2c07c] text-[#a8802f] font-bold text-base' : 'w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 font-bold text-gray-700 text-sm'}>+</button>
+                : 'flex items-center gap-2 min-[420px]:gap-3 bg-white px-3 min-[420px]:px-4 py-3 flex-1 min-w-0 border-r border-gray-100 rounded-bl-xl'}>
+                {H ? <User size={22} strokeWidth={1.6} className="text-[#c9a052] shrink-0" /> : <Users size={16} className="hidden min-[420px]:block text-gray-400" />}
+                <span className={H ? 'text-[15px] font-bold text-[#1c1e22] flex-1 min-w-0 leading-tight' : 'text-sm font-bold text-gray-800 flex-1 min-w-0 leading-tight'}>{passengers} {passengers > 1 ? l.persons : l.person}</span>
+                <button aria-label="−" onClick={() => setPassengers(p => Math.max(1, p - 1))} className={H ? 'w-8 h-8 shrink-0 rounded-full border border-[#e2c07c] text-[#a8802f] font-bold text-base' : 'w-8 h-8 shrink-0 rounded-full bg-gray-100 hover:bg-gray-200 font-bold text-gray-700 text-sm'}>−</button>
+                <button aria-label="+" onClick={() => setPassengers(p => Math.min(8, p + 1))} className={H ? 'w-8 h-8 shrink-0 rounded-full border border-[#e2c07c] text-[#a8802f] font-bold text-base' : 'w-8 h-8 shrink-0 rounded-full bg-gray-100 hover:bg-gray-200 font-bold text-gray-700 text-sm'}>+</button>
               </div>
               <button
                 onClick={handleSearch}
                 disabled={searching}
                 className={H
                   ? 'shrink-0 flex items-center gap-2 bg-[#1b1d21] active:bg-black disabled:opacity-70 text-white font-semibold px-5 py-3 rounded-[14px] transition-colors text-[16px] shadow-md'
-                  : 'shrink-0 flex items-center gap-2 bg-primary-600 hover:bg-primary-700 disabled:opacity-70 text-white font-bold px-6 py-3 rounded-br-xl transition-colors text-sm'}
+                  : 'shrink-0 flex items-center gap-2 bg-primary-600 hover:bg-primary-700 disabled:opacity-70 text-white font-bold px-4 min-[420px]:px-6 py-3 rounded-br-xl transition-colors text-sm'}
               >
                 {searching ? <Loader2 size={18} className="animate-spin" /> : <Search size={H ? 20 : 18} strokeWidth={H ? 2.2 : 2} />}
                 {l.search}
