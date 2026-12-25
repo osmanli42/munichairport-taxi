@@ -103,6 +103,23 @@ export async function auditOne(path: string): Promise<{ checked: boolean; open: 
   return { checked: true, open: keys.size };
 }
 
+const waiting = new Map<string, NodeJS.Timeout>();
+/** After a change in the admin the lists must not keep showing the old finding. The site takes changes over
+ *  within a minute and still answers the first visit after that with the old text: load once, then check. */
+export function recheckSoon(path: string, ms = 75_000) {
+  clearTimeout(waiting.get(path));
+  const t = setTimeout(async () => {
+    waiting.delete(path);
+    try {
+      await get(`${SITE}${path === '/' ? '' : path}`);
+      await sleep(5000);
+      await auditOne(path);
+    } catch (e: any) { console.error('[seo-cockpit] recheck:', path, e?.message || e); }
+  }, ms);
+  t.unref();
+  waiting.set(path, t);
+}
+
 /** Visible text of a page as it is now (material for the section writer). */
 export async function pageText(path: string): Promise<string> {
   const r = await get(`${SITE}${path === '/' ? '' : path}`);

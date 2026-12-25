@@ -14,6 +14,7 @@ import { berlinDateSql } from '../../utils/berlinTime';
 import { shouldSendAlert } from '../alertCenter';
 import { expectedCtr, gscTotals, pathOf } from './analytics';
 import { suggestMeta } from './ai';
+import { recheckSoon } from './audit';
 import { getConfig, setConfig } from './config';
 import { indexNowLast, pendingUrls, submitIndexNow } from './indexnow';
 import { mail, trackedKeywordList } from './insights';
@@ -87,6 +88,7 @@ const toAction = (r: any) => ({ ...r, payload: parse(r.payload), before: parse(r
 const one = async (id: number) => { const [r] = await query<any>(`${SELECT} WHERE id = ?`, [id]); if (!r) throw new Error('Kayıt bulunamadı'); return toAction(r); };
 
 /** Carries out one proposal. `edit` = text the admin changed before approving. */
+const PAGE_CHANGES = ['set_meta', 'add_section', 'hide_page']; // seen on the page itself, so its check is repeated
 export async function applyAction(id: number, edit?: { title?: string; description?: string; label?: string; from?: string[]; to?: string }) {
   const a = await one(id);
   if (a.status !== 'proposed' && a.status !== 'failed') throw new Error('Bu öneri zaten işlendi');
@@ -135,6 +137,7 @@ export async function applyAction(id: number, edit?: { title?: string; descripti
     throw e;
   }
   await run(`UPDATE seo_actions SET status = 'applied', error = NULL, payload = ?, before_state = ?, decided_at = NOW() WHERE id = ?`, [JSON.stringify(payload), JSON.stringify(before), id]);
+  if (PAGE_CHANGES.includes(a.kind)) recheckSoon(a.target);
   return one(id);
 }
 
@@ -181,6 +184,7 @@ export async function revertAction(id: number) {
     await setConfig('index_requests', map);
   } else throw new Error('Bu işlem geri alınamaz');
   await run(`UPDATE seo_actions SET status = 'reverted', reverted_at = NOW() WHERE id = ?`, [id]);
+  if (PAGE_CHANGES.includes(a.kind)) recheckSoon(a.target);
   return one(id);
 }
 

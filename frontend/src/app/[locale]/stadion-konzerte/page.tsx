@@ -65,8 +65,9 @@ function texts(l: Lang, olymp: string | null) {
     faqTitle: 'FAQ',
     faqs: [
       { q: 'Where do you pick us up after the match?', a: 'Roads around the stadium are often closed after the event. We agree a meeting point nearby when you book and send it to you by WhatsApp.' },
-      { q: 'What if the match goes into extra time?', a: 'No problem – just send us a short message, your driver waits.' },
+      { q: 'What if the match goes into extra time?', a: 'No problem – just send us a short message, your driver waits. When booking, the expected finishing time is all we need.' },
       { q: 'Can a group of 8 travel together?', a: 'Yes, in a large taxi for up to 8 people. For bigger groups we coordinate several vehicles.' },
+      { q: 'Can we go straight from the airport to the stadium?', a: 'Yes. We follow your flight and meet you at the airport. Suitcases and large bags are not allowed into most stadiums and arenas, so on request we stop at your hotel first.' },
       { q: 'What does it cost?', a: 'The price depends on the pickup address and is fixed before booking – calculate it online or ask us for outward and return trip together.' },
     ],
     ctaTitle: 'Book your event transfer', ctaSub: 'Outward & return trip · fixed meeting point · up to 8 people', book: 'Calculate price', wa: 'Request via WhatsApp',
@@ -84,8 +85,9 @@ function texts(l: Lang, olymp: string | null) {
     faqTitle: 'Sık sorulan sorular',
     faqs: [
       { q: 'Maçtan sonra bizi nerede alıyorsunuz?', a: 'Etkinlikten sonra stadyum çevresindeki yollar çoğu zaman kapalıdır. Rezervasyonda yakın bir buluşma noktası belirler ve WhatsApp’tan göndeririz.' },
-      { q: 'Maç uzatmaya giderse?', a: 'Sorun değil – kısa bir mesaj atın, şoförünüz bekler.' },
+      { q: 'Maç uzatmaya giderse?', a: 'Sorun değil – kısa bir mesaj atın, şoförünüz bekler. Rezervasyonda etkinliğin tahmini bitiş saatini yazmanız yeterlidir.' },
       { q: '8 kişilik grup birlikte gidebilir mi?', a: 'Evet, 8 kişiye kadar büyük taksiyle. Daha büyük gruplar için birden fazla aracı koordine ederiz.' },
+      { q: 'Havalimanından doğrudan stadyuma gidebilir miyiz?', a: 'Evet. Uçuşunuzu takip eder, sizi havalimanında karşılarız. Bavul ve büyük çantalar çoğu stadyuma ve salona alınmaz; isterseniz önce otelinize uğrar, eşyalarınızı bırakırız.' },
       { q: 'Ücret ne kadar?', a: 'Fiyat alış adresine bağlıdır ve rezervasyondan önce bellidir – online hesaplayın veya gidiş-dönüş için bize sorun.' },
     ],
     ctaTitle: 'Etkinlik transferinizi ayırtın', ctaSub: 'Gidiş & dönüş · sabit buluşma noktası · 8 kişiye kadar', book: 'Fiyat hesapla', wa: 'WhatsApp ile iste',
@@ -103,8 +105,9 @@ function texts(l: Lang, olymp: string | null) {
     faqTitle: 'Häufige Fragen',
     faqs: [
       { q: 'Wo holen Sie uns nach dem Spiel ab?', a: 'Rund ums Stadion sind die Straßen nach dem Event oft gesperrt. Wir vereinbaren bei der Buchung einen Treffpunkt in der Nähe und schicken ihn per WhatsApp.' },
-      { q: 'Was, wenn es Verlängerung gibt?', a: 'Kein Problem – kurze Nachricht genügt, Ihr Fahrer wartet.' },
+      { q: 'Was, wenn es Verlängerung gibt?', a: 'Kein Problem – kurze Nachricht genügt, Ihr Fahrer wartet. Bei der Buchung reicht uns die voraussichtliche Endzeit.' },
       { q: 'Können 8 Personen zusammen fahren?', a: 'Ja, im Großraumtaxi bis 8 Personen. Für größere Gruppen stimmen wir mehrere Fahrzeuge ab.' },
+      { q: 'Geht es auch direkt vom Flughafen ins Stadion?', a: 'Ja. Wir verfolgen Ihren Flug und holen Sie am Flughafen ab. Koffer und große Taschen dürfen in die meisten Stadien und Hallen nicht mit hinein, auf Wunsch halten wir deshalb zuerst an Ihrem Hotel.' },
       { q: 'Was kostet die Fahrt?', a: 'Der Preis hängt von der Abholadresse ab und steht vor der Buchung fest – online berechnen oder Hin- und Rückfahrt zusammen bei uns anfragen.' },
     ],
     ctaTitle: 'Jetzt Event-Transfer buchen', ctaSub: 'Hin & zurück · fester Treffpunkt · bis 8 Personen', book: 'Preis berechnen', wa: 'Per WhatsApp anfragen',

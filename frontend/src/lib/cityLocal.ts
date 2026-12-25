@@ -1420,4 +1420,294 @@ export const cityLocal: Record<string, CityLocal> = {
       sights: ['Ski Arlberg kayak bölgesi', 'Weißer Ring kayak turu', 'St. Nikolaus kilisesi', 'Skyspace Lech (James Turrell)', 'Oberlech ve Zürs'],
     },
   },
+  'taxi-taufkirchen-bei-muenchen-flughafen-muenchen': {
+    route: {
+      de: 'Von Taufkirchen fahren wir über die A995 auf den Autobahnring A99, östlich an München vorbei und über die A9 und A92 zum Flughafen. Das sind rund 60 km, aber meist nur etwa 40 Minuten, weil die Strecke die Innenstadt ganz meidet. Mit der S3 müssen Sie in München in die S1 oder S8 umsteigen und sind mit Koffern deutlich länger unterwegs.',
+      en: 'From Taufkirchen we take the A995 to the A99 ring road, pass Munich on its eastern side and follow the A9 and A92 to the airport. That is about 60 km but usually only around 40 minutes, because the route stays clear of the city centre. By S3 you have to change to the S1 or S8 in Munich, which takes much longer with luggage.',
+      tr: 'Taufkirchen’den A995 ile A99 çevre yoluna çıkıyor, Münih’in doğusundan geçip A9 ve A92 üzerinden havalimanına gidiyoruz. Yol yaklaşık 60 km’dir ama şehir merkezine hiç girmediği için genellikle 40 dakika civarında sürer. S3 ile giderseniz Münih’te S1 veya S8’e aktarma gerekir; bavulla bu çok daha uzundur.',
+    },
+    pickups: {
+      de: ['S-Bahnhof Taufkirchen (S3)', 'Wohngebiet Am Wald', 'Ortszentrum & Rathaus', 'Ludwig Bölkow Campus & Airbus', 'Bergham & Potzham', 'Winning & Westerham'],
+      en: ['Taufkirchen S-Bahn station (S3)', 'Am Wald residential area', 'Town centre & town hall', 'Ludwig Bölkow Campus & Airbus', 'Bergham & Potzham', 'Winning & Westerham'],
+      tr: ['Taufkirchen S-Bahn istasyonu (S3)', 'Am Wald mahallesi', 'Merkez & belediye binası', 'Ludwig Bölkow Kampüsü & Airbus', 'Bergham & Potzham', 'Winning & Westerham'],
+    },
+    tips: {
+      de: [
+        'Bitte geben Sie die Postleitzahl 82024 mit an: In Bayern gibt es mehrere Orte namens Taufkirchen, auch einen im Landkreis Erding.',
+        'Im Wohngebiet Am Wald sind die Hauseingänge weit verteilt. Mit Hausnummer und kurzem Hinweis, zum Beispiel „Parkplatz Nord“, steht das Taxi gleich richtig.',
+        'Geschäftsreise vom Campus aus? Nennen Sie uns das Gebäude oder die Pforte, dann wartet der Fahrer direkt dort.',
+      ],
+      en: [
+        'Please add the postcode 82024: Bavaria has several places called Taufkirchen, including one in the district of Erding.',
+        'In the Am Wald estate the entrances are far apart. With the house number and a short note such as “north car park” the taxi stops in the right place.',
+        'Travelling on business from the campus? Tell us the building or gate and the driver will wait right there.',
+      ],
+      tr: [
+        'Lütfen 82024 posta kodunu da yazın: Bavyera’da birden fazla Taufkirchen vardır, biri de Erding ilçesindedir.',
+        'Am Wald mahallesinde bina girişleri birbirinden uzaktır. Kapı numarasıyla birlikte kısa bir not yazarsanız taksi doğru yerde durur.',
+        'Kampüsten iş yolculuğu mu? Bina veya kapı adını yazın, şoför doğrudan orada bekler.',
+      ],
+    },
+  },
+  'taxi-aichach-flughafen-muenchen': {
+    route: {
+      de: 'Von Aichach geht es über Dasing auf die A8 Richtung München, dann über den Autobahnring A99 und die A92 zum Flughafen. Für die gut 80 km brauchen wir meist etwas über 50 Minuten. Mit der Bahn steigen Sie in Augsburg oder Ingolstadt und noch einmal in München um, das lohnt sich mit Gepäck kaum.',
+      en: 'From Aichach we drive via Dasing onto the A8 towards Munich, then take the A99 ring road and the A92 to the airport. The good 80 km usually take a little over 50 minutes. By train you change in Augsburg or Ingolstadt and again in Munich, which is hardly worth it with luggage.',
+      tr: 'Aichach’tan Dasing üzerinden A8’e çıkıp Münih yönüne, oradan A99 çevre yolu ve A92 ile havalimanına gidiyoruz. 80 km’yi biraz aşan yol genellikle 50 dakikadan biraz uzun sürer. Trenle Augsburg veya Ingolstadt’ta, sonra bir kez daha Münih’te aktarma gerekir; bavulla buna pek değmez.',
+    },
+    pickups: {
+      de: ['Bahnhof Aichach', 'Stadtplatz & Rathaus', 'Krankenhaus Aichach', 'Oberwittelsbach & Unterwittelsbach', 'Ecknach & Klingen', 'Gewerbegebiete an der B300'],
+      en: ['Aichach railway station', 'Stadtplatz & town hall', 'Aichach hospital', 'Oberwittelsbach & Unterwittelsbach', 'Ecknach & Klingen', 'Business parks along the B300'],
+      tr: ['Aichach tren istasyonu', 'Stadtplatz & belediye binası', 'Aichach hastanesi', 'Oberwittelsbach & Unterwittelsbach', 'Ecknach & Klingen', 'B300 üzerindeki sanayi bölgeleri'],
+    },
+    tips: {
+      de: [
+        'Die A8 ist vor Ferienwochenenden und bei Messen in München voll. Planen Sie dann 20 bis 30 Minuten mehr ein.',
+        'Sie wohnen in Friedberg, Dasing oder Schrobenhausen? Auch dort holen wir Sie ab, einfach die genaue Adresse eingeben.',
+        'Für den Rückflug reicht uns die Flugnummer: Wir sehen, wann Sie wirklich landen, und richten die Abholung danach.',
+      ],
+      en: [
+        'The A8 fills up before holiday weekends and during trade fairs in Munich. Allow an extra 20 to 30 minutes then.',
+        'Living in Friedberg, Dasing or Schrobenhausen? We pick you up there too, just enter the exact address.',
+        'For the flight home we only need the flight number: we see when you really land and time the pickup accordingly.',
+      ],
+      tr: [
+        'A8 tatil hafta sonlarından önce ve Münih’te fuar varken doludur. O günlerde 20–30 dakika fazla hesaplayın.',
+        'Friedberg, Dasing veya Schrobenhausen’de mi oturuyorsunuz? Oradan da alırız, tam adresi girmeniz yeterli.',
+        'Dönüş uçuşunda uçuş numarası yeter: Gerçek iniş saatini görür, karşılamayı ona göre ayarlarız.',
+      ],
+    },
+  },
+  'taxi-allershausen-flughafen-muenchen': {
+    route: {
+      de: 'Allershausen hat eine eigene Auffahrt zur A9. Wir fahren Richtung München bis zum Kreuz Neufahrn und wechseln dort auf die A92 zum Flughafen, knapp 30 km und meist gut 20 Minuten. Einen Bahnhof gibt es im Ort nicht, die nächsten Züge fahren in Freising oder Petershausen.',
+      en: 'Allershausen has its own junction on the A9. We head towards Munich as far as the Neufahrn interchange and change to the A92 for the airport, just under 30 km and usually a good 20 minutes. There is no railway station in the village; the nearest trains stop in Freising or Petershausen.',
+      tr: 'Allershausen’in A9 otoyoluna kendi bağlantısı vardır. Münih yönünde Neufahrn kavşağına kadar gidip orada A92’ye geçiyoruz; yaklaşık 30 km’lik yol genellikle 20 dakikayı biraz aşar. Yerin tren istasyonu yoktur, en yakın trenler Freising veya Petershausen’den kalkar.',
+    },
+    pickups: {
+      de: ['Ortsmitte & Rathaus', 'Hotels an der A9', 'Gewerbegebiet an der Autobahn', 'Aiterbach', 'Tünzhausen', 'Leonhardsbuch & Laimbach'],
+      en: ['Village centre & town hall', 'Hotels by the A9', 'Business park by the motorway', 'Aiterbach', 'Tünzhausen', 'Leonhardsbuch & Laimbach'],
+      tr: ['Merkez & belediye binası', 'A9 yanındaki oteller', 'Otoyol yanındaki sanayi bölgesi', 'Aiterbach', 'Tünzhausen', 'Leonhardsbuch & Laimbach'],
+    },
+    tips: {
+      de: [
+        'Staut es sich auf der A9 vor Neufahrn, weichen wir über Freising aus. Auch das dauert selten länger als eine halbe Stunde.',
+        'Letzte Nacht vor dem Flug im Hotel an der Autobahn? Nennen Sie uns Hotel und Namen, wir holen Sie am Eingang ab.',
+        'In den Ortsteilen fehlen manchmal Straßenschilder. Ein Standort per WhatsApp hilft dem Fahrer, Sie sofort zu finden.',
+      ],
+      en: [
+        'If traffic builds up on the A9 before Neufahrn, we go via Freising instead. Even that rarely takes more than half an hour.',
+        'Spending the night before your flight at a motorway hotel? Give us the hotel and your name and we pick you up at the entrance.',
+        'Some hamlets have few street signs. Sending your location by WhatsApp helps the driver find you straight away.',
+      ],
+      tr: [
+        'A9’da Neufahrn öncesi trafik sıkışırsa Freising üzerinden gideriz. Bu yol da nadiren yarım saati aşar.',
+        'Uçuştan önceki geceyi otoyol otelinde mi geçiriyorsunuz? Otel adını ve isminizi yazın, sizi girişten alalım.',
+        'Küçük mahallelerde sokak tabelası az olabilir. WhatsApp’tan konum gönderirseniz şoför sizi hemen bulur.',
+      ],
+    },
+  },
+  'taxi-eitting-flughafen-muenchen': {
+    route: {
+      de: 'Eitting liegt gleich hinter dem östlichen Flughafenzaun. Über die Flughafentangente und die Erdinger Allee sind es nur rund 11 km bis zu den Terminals, eine Fahrt von gut zehn Minuten zu jeder Tageszeit. Eine S-Bahn hält hier nicht, und mit dem Bus sind Sie morgens und abends an wenige Abfahrten gebunden.',
+      en: 'Eitting lies just beyond the eastern airport fence. Via the airport bypass (Flughafentangente) and Erdinger Allee it is only about 11 km to the terminals, a ride of a good ten minutes at any time of day. There is no S-Bahn station here, and early or late in the day only a few buses run.',
+      tr: 'Eitting, havalimanının doğu sınırının hemen arkasındadır. Flughafentangente ve Erdinger Allee üzerinden terminallere sadece 11 km kadar vardır; günün her saatinde on dakikayı biraz aşan bir yolculuktur. Burada S-Bahn durmaz, sabah erken ve akşam geç saatlerde otobüs de azdır.',
+    },
+    pickups: {
+      de: ['Ortsmitte & Rathaus', 'Pfarrkirche St. Georg', 'Eittinger Fischerbräu', 'Gaden', 'Reisen', 'Eittingermoos'],
+      en: ['Village centre & town hall', 'St. George’s Church', 'Eittinger Fischerbräu brewery', 'Gaden', 'Reisen', 'Eittingermoos'],
+      tr: ['Merkez & belediye binası', 'Aziz Georg Kilisesi', 'Eittinger Fischerbräu birahanesi', 'Gaden', 'Reisen', 'Eittingermoos'],
+    },
+    tips: {
+      de: [
+        'Kurze Strecke, trotzdem vorbestellen: Zwischen 4 und 7 Uhr sind viele Fahrzeuge am Flughafen schon verplant.',
+        'Bei Nebel über dem Moos fahren wir langsamer. Von Oktober bis Februar sind fünf Minuten Reserve sinnvoll.',
+        'Sie lassen Ihr Auto zu Hause stehen und sparen sich die Parkplatzsuche und den Shuttle vom Parkhaus.',
+      ],
+      en: [
+        'It is a short ride, but book ahead: between 4 and 7 am many vehicles at the airport are already taken.',
+        'When fog lies over the moor we drive more slowly. From October to February five spare minutes make sense.',
+        'You leave your car at home and save yourself the search for a parking space and the shuttle from the car park.',
+      ],
+      tr: [
+        'Yol kısa ama yine de önceden ayırtın: Saat 4 ile 7 arasında havalimanındaki araçların çoğu doludur.',
+        'Ovaya sis çökünce daha yavaş gideriz. Ekimden şubata kadar beş dakika pay bırakmak iyi olur.',
+        'Aracınız evde kalır; park yeri aramaz, otoparktan servis beklemezsiniz.',
+      ],
+    },
+  },
+  'taxi-finsing-flughafen-muenchen': {
+    route: {
+      de: 'Von Finsing fahren wir an Moosinning vorbei zur Flughafentangente und auf ihr nach Norden bis zum Flughafen. Die gut 26 km dauern meist knapp 25 Minuten, auch im Berufsverkehr nur wenig länger. Einen eigenen Bahnhof hat Finsing nicht; die S-Bahn erreichen Sie erst in Markt Schwaben oder Ottenhofen, und von dort geht es nur mit Umstieg weiter.',
+      en: 'From Finsing we pass Moosinning to reach the airport bypass (Flughafentangente) and follow it north to the airport. The good 26 km usually take just under 25 minutes and only a little longer in rush hour. Finsing has no station of its own; the nearest S-Bahn stops are Markt Schwaben and Ottenhofen, and from there you still have to change.',
+      tr: 'Finsing’den Moosinning’in yanından Flughafentangente yoluna çıkıyor, kuzeye doğru havalimanına gidiyoruz. 26 km’lik yol genellikle 25 dakikadan kısa sürer, iş trafiğinde de pek uzamaz. Finsing’in tren istasyonu yoktur; en yakın S-Bahn durakları Markt Schwaben ve Ottenhofen’dir, oradan da aktarma gerekir.',
+    },
+    pickups: {
+      de: ['Rathaus Neufinsing', 'Ortskern Finsing & St. Georg', 'Eicherloh', 'Kraftwerk & Isarkanal', 'Gewerbegebiet Neufinsing', 'Speichersee Nordseite'],
+      en: ['Neufinsing town hall', 'Old Finsing village & St. George’s', 'Eicherloh', 'Power station & Isar canal', 'Neufinsing business park', 'North side of the Speichersee'],
+      tr: ['Neufinsing belediye binası', 'Finsing köy merkezi & Aziz Georg', 'Eicherloh', 'Santral & İsar Kanalı', 'Neufinsing sanayi bölgesi', 'Speichersee kuzey yakası'],
+    },
+    tips: {
+      de: [
+        'Finsing, Neufinsing oder Eicherloh? Schreiben Sie den Ortsteil dazu, denn einige Straßennamen ähneln sich.',
+        'Zur Hauptverkehrszeit staut es sich eher in Markt Schwaben als auf unserer Route. Zehn Minuten Puffer genügen fast immer.',
+        'Fahrräder oder Golfbag fürs Wochenende dabei? Wählen Sie den Van, dann passt alles in ein Fahrzeug.',
+      ],
+      en: [
+        'Finsing, Neufinsing or Eicherloh? Please add the part of the village, as some street names are similar.',
+        'At peak times traffic builds up in Markt Schwaben rather than on our route. A ten-minute buffer is almost always enough.',
+        'Taking bikes or a golf bag for the weekend? Choose the van and everything fits into one vehicle.',
+      ],
+      tr: [
+        'Finsing mi, Neufinsing mi, Eicherloh mu? Mahalleyi de yazın, çünkü bazı sokak adları benzer.',
+        'Yoğun saatlerde trafik bizim yolda değil, daha çok Markt Schwaben’de sıkışır. On dakika pay neredeyse her zaman yeter.',
+        'Hafta sonu için bisiklet veya golf çantası mı var? Van seçin, hepsi tek araca sığar.',
+      ],
+    },
+  },
+  'taxi-marzling-flughafen-muenchen': {
+    route: {
+      de: 'Von Marzling fahren wir am Ostrand von Freising über die Isar und weiter zum Südring des Flughafens. Nach etwa 14 km und einer guten Viertelstunde stehen Sie vor dem Terminal. Der Zug hält zwar in Marzling, zum Flughafen müssen Sie aber in Freising in den Bus umsteigen, und das mit allen Koffern.',
+      en: 'From Marzling we skirt the eastern edge of Freising, cross the Isar and continue to the airport’s southern ring road. After about 14 km and a good quarter of an hour you are at the terminal. Trains do stop in Marzling, but for the airport you have to change to a bus in Freising with all your luggage.',
+      tr: 'Marzling’den Freising’in doğu kenarını izleyip İsar’ı geçiyor, havalimanının güney çevre yoluna bağlanıyoruz. Yaklaşık 14 km ve çeyrek saati biraz aşan bir sürede terminaldesiniz. Tren Marzling’de durur ama havalimanı için Freising’de bütün bavullarla otobüse geçmeniz gerekir.',
+    },
+    pickups: {
+      de: ['Bahnhof Marzling', 'Rathaus & Ortsmitte', 'Pfarrkirche St. Martin', 'Rudlfing', 'Hangenham', 'Riegerau'],
+      en: ['Marzling railway station', 'Town hall & village centre', 'St. Martin’s Church', 'Rudlfing', 'Hangenham', 'Riegerau'],
+      tr: ['Marzling tren istasyonu', 'Belediye binası & merkez', 'Aziz Martin Kilisesi', 'Rudlfing', 'Hangenham', 'Riegerau'],
+    },
+    tips: {
+      de: [
+        'Für einen Abflug um 6 Uhr reicht eine Abholung gegen 3:45 Uhr, denn nachts ist die Isarbrücke frei.',
+        'Studium oder Arbeit in Weihenstephan? Gäste holen wir auch am Campus ab und bringen sie direkt zum Terminal.',
+        'Nach der Landung führt der Weg nicht durch Freising: Wir nehmen den Südring und sind schnell in Marzling.',
+      ],
+      en: [
+        'For a 6 am departure a pickup at around 3:45 am is enough, as the Isar bridge is clear at night.',
+        'Studying or working at Weihenstephan? We also collect guests on campus and take them straight to the terminal.',
+        'After landing there is no need to cross Freising: we take the southern ring road and soon reach Marzling.',
+      ],
+      tr: [
+        'Saat 6’daki uçuş için 3:45 civarı alış yeterlidir, çünkü gece İsar köprüsü boştur.',
+        'Weihenstephan’da okuyor veya çalışıyor musunuz? Misafirlerinizi kampüsten de alır, doğrudan terminale götürürüz.',
+        'İnişten sonra Freising’in içinden geçmek gerekmez: Güney çevre yolunu kullanır, kısa sürede Marzling’e varırız.',
+      ],
+    },
+  },
+  'taxi-neuburg-an-der-donau-flughafen-muenchen': {
+    route: {
+      de: 'Von Neuburg folgen wir der B16 bis zur Autobahn bei Ingolstadt, dann geht es auf der A9 durch die Hallertau und ab dem Kreuz Neufahrn auf der A92 zum Flughafen. Die rund 86 km dauern meist eine knappe Stunde. Mit dem Zug steigen Sie in Ingolstadt um und brauchen danach noch Bus oder S-Bahn.',
+      en: 'From Neuburg we follow the B16 to the motorway near Ingolstadt, then take the A9 through the Hallertau hop country and, from the Neufahrn interchange, the A92 to the airport. The roughly 86 km usually take just under an hour. By train you change in Ingolstadt and then still need a bus or the S-Bahn.',
+      tr: 'Neuburg’dan B16 ile Ingolstadt yakınındaki otoyola çıkıyor, A9 üzerinde Hallertau’dan geçip Neufahrn kavşağında A92’ye dönüyoruz. Yaklaşık 86 km’lik yol genellikle bir saatten kısa sürer. Trenle Ingolstadt’ta aktarma yaparsınız, sonrasında yine otobüs veya S-Bahn gerekir.',
+    },
+    pickups: {
+      de: ['Bahnhof Neuburg (Donau)', 'Altstadt, Schloss & Karlsplatz', 'Schrannenplatz & Innenstadt', 'Klinikum Neuburg', 'Kaserne & Fliegerhorst Zell', 'Heinrichsheim & Feldkirchen'],
+      en: ['Neuburg (Donau) railway station', 'Old town, castle & Karlsplatz', 'Schrannenplatz & town centre', 'Neuburg hospital', 'Barracks & Zell air base', 'Heinrichsheim & Feldkirchen'],
+      tr: ['Neuburg (Donau) tren istasyonu', 'Eski şehir, saray & Karlsplatz', 'Schrannenplatz & merkez', 'Neuburg hastanesi', 'Kışla & Zell hava üssü', 'Heinrichsheim & Feldkirchen'],
+    },
+    tips: {
+      de: [
+        'Zum Schichtwechsel bei Audi ist die B16 rund um Ingolstadt voll. Zwischen 13:30 und 15 Uhr planen wir deshalb früher los.',
+        'Oben in der Altstadt sind die Gassen eng und bei Festen gesperrt. Treffpunkt ist dann am besten die Elisenbrücke.',
+        'Zu viert mit Skiern oder Kinderwagen? Mit dem Van fahren Sie die Stunde bis zum Flughafen deutlich entspannter.',
+      ],
+      en: [
+        'When shifts change at Audi, the B16 around Ingolstadt is busy. Between 1:30 and 3 pm we therefore set off earlier.',
+        'Up in the old town the lanes are narrow and closed during festivals. The Elisenbrücke bridge is then the best meeting point.',
+        'Four of you with skis or a pushchair? The van makes the hour to the airport far more relaxed.',
+      ],
+      tr: [
+        'Audi’de vardiya değişirken B16 Ingolstadt çevresinde dolar. Bu yüzden 13:30–15:00 arasında daha erken yola çıkarız.',
+        'Yukarıdaki eski şehirde sokaklar dardır ve şenliklerde kapanır. O zaman en iyi buluşma yeri Elisenbrücke köprüsüdür.',
+        'Dört kişi, yanında kayak veya bebek arabası mı var? Van ile havalimanına giden bir saat çok daha rahat geçer.',
+      ],
+    },
+  },
+  'taxi-ottobrunn-flughafen-muenchen': {
+    route: {
+      de: 'Von Ottobrunn sind es nur wenige Minuten bis zum Autobahnring A99. Er führt uns im Osten um München herum zur A9 und weiter auf der A92 zum Flughafen, zusammen etwa 56 km in gut 40 Minuten. Die S7 fährt ins Zentrum, dort müssen Sie in S1 oder S8 umsteigen.',
+      en: 'From Ottobrunn it is only a few minutes to the A99 ring road. It takes us round the east of Munich to the A9 and on along the A92 to the airport, about 56 km in a good 40 minutes. The S7 runs into the city centre, where you have to change to the S1 or S8.',
+      tr: 'Ottobrunn’dan A99 çevre yoluna birkaç dakikada çıkılır. Bu yol Münih’in doğusundan dolaşıp A9’a, oradan A92 ile havalimanına götürür; toplam 56 km kadar yol 40 dakikayı biraz aşar. S7 merkeze gider, orada S1 veya S8’e geçmeniz gerekir.',
+    },
+    pickups: {
+      de: ['S-Bahnhof Ottobrunn (S7)', 'Rathausplatz & Wolf-Ferrari-Haus', 'Ludwig Bölkow Campus & IABG', 'Isar-Center', 'Phönix-Bad', 'Ottosäule'],
+      en: ['Ottobrunn S-Bahn station (S7)', 'Rathausplatz & Wolf-Ferrari-Haus', 'Ludwig Bölkow Campus & IABG', 'Isar-Center', 'Phönix-Bad pool', 'Otto Column'],
+      tr: ['Ottobrunn S-Bahn istasyonu (S7)', 'Rathausplatz & Wolf-Ferrari-Haus', 'Ludwig Bölkow Kampüsü & IABG', 'Isar-Center', 'Phönix-Bad yüzme tesisi', 'Otto Sütunu'],
+    },
+    tips: {
+      de: [
+        'Morgens staut es sich am Kreuz München-Süd. Für Flüge zwischen 8 und 10 Uhr rechnen wir 15 Minuten zusätzlich ein.',
+        'Besucher der Firmen am Campus erhalten auf Wunsch eine Rechnung mit Firmenanschrift und Kostenstelle.',
+        'Sie wohnen in Hohenbrunn, Riemerling oder Putzbrunn? Diese Orte liegen auf dem Weg, wir holen Sie gern dort ab.',
+      ],
+      en: [
+        'In the morning traffic builds up at the München-Süd interchange. For flights between 8 and 10 am we add 15 minutes.',
+        'Visitors to the companies on the campus can have an invoice with company address and cost centre.',
+        'Living in Hohenbrunn, Riemerling or Putzbrunn? They are on our way and we are happy to pick you up there.',
+      ],
+      tr: [
+        'Sabahları München-Süd kavşağında trafik sıkışır. Saat 8–10 arasındaki uçuşlar için 15 dakika ekleriz.',
+        'Kampüsteki firmaların ziyaretçileri isterse firma adresi ve masraf yeri yazılı fatura alır.',
+        'Hohenbrunn, Riemerling veya Putzbrunn’da mı oturuyorsunuz? Bu yerler yolumuzun üzerinde, sizi oradan da alırız.',
+      ],
+    },
+  },
+  'taxi-pliening-flughafen-muenchen': {
+    route: {
+      de: 'Von Pliening geht es zur Flughafentangente und auf ihr östlich am Speichersee vorbei nach Norden, ganz ohne Münchner Stadtverkehr. Für etwa 31 km brauchen wir meist 27 Minuten. Die nächste S-Bahn hält in Poing; von dort fahren Sie erst nach München hinein und dann wieder hinaus zum Flughafen.',
+      en: 'From Pliening we join the airport bypass (Flughafentangente) and head north past the eastern side of the Speichersee, without any Munich city traffic. The 31 km or so usually take 27 minutes. The nearest S-Bahn stop is Poing; from there you first travel into Munich and then back out to the airport.',
+      tr: 'Pliening’den Flughafentangente yoluna çıkıp Speichersee’nin doğusundan kuzeye gidiyoruz; Münih şehir trafiğine hiç girmiyoruz. Yaklaşık 31 km genellikle 27 dakika sürer. En yakın S-Bahn Poing’de durur; oradan önce Münih’e girip sonra tekrar havalimanına çıkmanız gerekir.',
+    },
+    pickups: {
+      de: ['Rathaus Pliening', 'Gelting', 'Landsham & Gewerbegebiet', 'Ottersberg', 'Landsham-Moos', 'S-Bahnhof Poing (Nachbarort)'],
+      en: ['Pliening town hall', 'Gelting', 'Landsham & business park', 'Ottersberg', 'Landsham-Moos', 'Poing S-Bahn station (next village)'],
+      tr: ['Pliening belediye binası', 'Gelting', 'Landsham & sanayi bölgesi', 'Ottersberg', 'Landsham-Moos', 'Poing S-Bahn istasyonu (komşu yer)'],
+    },
+    tips: {
+      de: [
+        'Gelting gibt es in Oberbayern zweimal. Mit der Postleitzahl 85652 landet die Fahrt sicher bei Ihnen und nicht bei Wolfratshausen.',
+        'Ist die Flughafentangente gesperrt, weichen wir über Aschheim und die B301 aus. Das kostet nur wenige Minuten.',
+        'Frühschicht am Flughafen und der Bus fährt noch nicht? Sie können Fahrten auch für mehrere Tage im Voraus buchen.',
+      ],
+      en: [
+        'There are two places called Gelting in Upper Bavaria. With the postcode 85652 the taxi comes to you and not to Wolfratshausen.',
+        'If the airport bypass is closed, we switch to Aschheim and the B301. That costs only a few minutes.',
+        'Early shift at the airport and no bus running yet? You can also book rides for several days in advance.',
+      ],
+      tr: [
+        'Yukarı Bavyera’da iki Gelting vardır. 85652 posta koduyla taksi Wolfratshausen yakınına değil, size gelir.',
+        'Flughafentangente kapalıysa Aschheim ve B301 üzerinden gideriz. Bu sadece birkaç dakika uzatır.',
+        'Havalimanında erken vardiyanız var ama otobüs henüz çalışmıyor mu? Birkaç günün yolculuğunu önceden ayırtabilirsiniz.',
+      ],
+    },
+  },
+  'taxi-unterfoehring-flughafen-muenchen': {
+    route: {
+      de: 'Aus Unterföhring fahren wir über den Föhringer Ring auf die A9 und am Kreuz Neufahrn auf die A92 zum Flughafen, rund 33 km in etwa 25 Minuten. Die S8 verbindet den Ort zwar direkt mit dem Flughafen; das Taxi lohnt sich vor allem mit viel Gepäck, sehr früh am Morgen, nachts oder wenn die Bahn ausfällt.',
+      en: 'From Unterföhring we take the Föhringer Ring to the A9 and change to the A92 at the Neufahrn interchange, about 33 km in around 25 minutes. The S8 does run directly to the airport; a taxi pays off above all with a lot of luggage, very early in the morning, at night or when trains are cancelled.',
+      tr: 'Unterföhring’den Föhringer Ring ile A9’a, Neufahrn kavşağında da A92’ye geçiyoruz; yaklaşık 33 km, 25 dakika civarında sürer. S8 havalimanına doğrudan gider; taksi özellikle bavul çokken, sabah çok erken, gece veya tren iptal olduğunda işe yarar.',
+    },
+    pickups: {
+      de: ['S-Bahnhof Unterföhring', 'Medienpark & Sendergebäude', 'Bürohäuser an der Dieselstraße', 'Hotels in Unterföhring', 'Rathaus & Ortsmitte', 'Feringasee'],
+      en: ['Unterföhring S-Bahn station', 'Media park & broadcasters', 'Offices along Dieselstrasse', 'Hotels in Unterföhring', 'Town hall & village centre', 'Feringasee lake'],
+      tr: ['Unterföhring S-Bahn istasyonu', 'Medya parkı & yayın binaları', 'Dieselstraße ofis binaları', 'Unterföhring’deki oteller', 'Belediye binası & merkez', 'Feringasee gölü'],
+    },
+    tips: {
+      de: [
+        'Der Föhringer Ring ist am späten Nachmittag das Nadelöhr. Zwischen 16 und 18:30 Uhr fahren wir gern eine Viertelstunde früher los.',
+        'Produktion mit Technikkoffern? Geben Sie die Zahl der Koffer an, dann schicken wir gleich den passenden Van.',
+        'Nennen Sie bei großen Bürohäusern den Eingang oder Empfang, das spart die Suche auf dem Gelände.',
+      ],
+      en: [
+        'The Föhringer Ring is the bottleneck in the late afternoon. Between 4 and 6:30 pm we prefer to leave a quarter of an hour earlier.',
+        'Production crew with equipment cases? Tell us how many and we send the right van from the start.',
+        'For large office buildings please name the entrance or reception, which saves searching the site.',
+      ],
+      tr: [
+        'Akşamüstü trafik Föhringer Ring’de sıkışır. Saat 16:00–18:30 arasında çeyrek saat erken çıkmayı tercih ederiz.',
+        'Teknik ekipman kutuları olan bir çekim ekibi misiniz? Kutu sayısını yazın, baştan uygun van’ı gönderelim.',
+        'Büyük ofis binalarında giriş veya resepsiyon adını yazın; böylece şoför sizi aramak zorunda kalmaz.',
+      ],
+    },
+  },
 };

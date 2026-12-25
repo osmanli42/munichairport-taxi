@@ -228,11 +228,14 @@ export default function ContactPage() {
             </Link>
           </div>
           <div className="mt-6 space-y-3">
-            {faqs.map(({ q }, i) => (
-              <Link key={i} href={`${prefix}/faq`} className="group flex items-center justify-between gap-3 rounded-2xl bg-white px-5 py-4 shadow-sm ring-1 ring-gray-200 transition hover:ring-gold-300">
-                <span className="flex items-center gap-3 font-semibold text-gray-800"><HelpCircle size={18} className="shrink-0 text-gold-600" /> {q}</span>
-                <Plus size={17} className="shrink-0 text-gold-600 transition-transform group-hover:rotate-90" />
-              </Link>
+            {faqs.map(({ q, a }) => (
+              <details key={q} className="group rounded-2xl bg-white shadow-sm ring-1 ring-gray-200 transition hover:ring-gold-300">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+                  <span className="flex items-center gap-3 font-semibold text-gray-800"><HelpCircle size={18} className="shrink-0 text-gold-600" /> {q}</span>
+                  <Plus size={17} className="shrink-0 text-gold-600 transition-transform group-open:rotate-45" />
+                </summary>
+                <p className="px-5 pb-4 pl-[50px] text-[15px] leading-relaxed text-gray-600">{a}</p>
+              </details>
             ))}
           </div>
         </div>

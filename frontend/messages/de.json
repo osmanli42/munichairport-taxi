@@ -184,6 +184,10 @@
       {
         "q": "Kann ich mit Karte zahlen?",
         "a": "Ja, Kreditkarte vor Fahrtantritt oder Barzahlung am Ende der Fahrt."
+      },
+      {
+        "q": "Ich habe etwas im Taxi vergessen – was nun?",
+        "a": "Bitte melden Sie sich gleich telefonisch oder per WhatsApp, am besten mit Datum und Uhrzeit der Fahrt. Wir fragen beim Fahrer nach und geben Ihnen Bescheid."
       }
     ],
     "booking_badge": "Buchung",

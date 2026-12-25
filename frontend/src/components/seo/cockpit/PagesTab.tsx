@@ -103,7 +103,7 @@ export function PageDrawer({ path, focus, part, onNav }: { path: string; focus?:
       </Part>
 
       <Part title="Google'daki başlık ve açıklama" right={r.override && <Tag tone="info">Elle değiştirildi</Tag>}>
-        {r.editable ? <MetaEditor key={`${path}|${r.override?.updated_at || ''}`} path={path} start={start} focus={focus} caps={d.caps} saving={busy === 'save'} saveLabel="Yayınla" question="Bu metin 1–2 dakika içinde sitede yayına girer. Yayınlansın mı?" onSave={(v) => void run('save', () => api('/page-meta', 'PUT', { path, ...v }), 'Yeni başlık yayınlandı. Etkisi 28 gün izlenir.')}
+        {r.editable ? <MetaEditor key={`${path}|${r.override?.updated_at || ''}`} path={path} start={start} focus={focus} caps={d.caps} saving={busy === 'save'} saveLabel="Yayınla" question="Bu metin 1–2 dakika içinde sitede yayına girer. Yayınlansın mı?" onSave={(v) => void run('save', () => api('/page-meta', 'PUT', { path, ...v }), 'Yeni başlık yayınlandı. Kontrol listesi 2 dakika içinde kendiliğinden yenilenir.')}
           extra={last && r.override && <Confirm label="Önceki metne dön" question="Son değişikliği geri alayım mı?" yes="Evet, geri al" className={BTN.plain} busy={busy === 'undo'} onYes={() => void run('undo', () => api(`/actions/${last.id}/revert`, 'POST', {}), 'Önceki metne dönüldü.')} />} />
           : <p className="text-sm text-gray-600">Bu sayfanın başlığı buradan değiştirilemiyor. Google'da da çıkması gerekmeyen veya kodla yönetilen bir sayfa.</p>}
       </Part>

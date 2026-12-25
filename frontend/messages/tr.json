@@ -184,6 +184,10 @@
       {
         "q": "Kartla ödeme yapabilir miyim?",
         "a": "Evet, yolculuk öncesi kredi kartı veya yolculuk sonunda nakit."
+      },
+      {
+        "q": "Takside bir eşyamı unuttum, ne yapmalıyım?",
+        "a": "Lütfen hemen arayın veya WhatsApp’tan yazın, mümkünse yolculuğun tarih ve saatini de belirtin. Şoförümüze sorar, size haber veririz."
       }
     ],
     "booking_badge": "Rezervasyon",

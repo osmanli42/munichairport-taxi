@@ -8,6 +8,7 @@ import { citiesBySlug, allCitySlugs, CityData } from '@/lib/citiesData';
 import enTranslations from '@/lib/citiesDataEn';
 import { cityGeo } from '@/lib/citiesGeo';
 import { cityLocal } from '@/lib/cityLocal';
+import { cityTextTr } from '@/lib/cityTextTr';
 import { CONTACT_INFO } from '@/lib/utils';
 import CityBooking from '@/components/city/CityBooking';
 import DepartureCalc from '@/components/city/DepartureCalc';
@@ -132,13 +133,28 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 
 const MUNICH_SLUG = 'taxi-muenchen-flughafen-muenchen';
 
+// Real neighbours the rule below misses because their distance to the airport differs. They come first;
+// without them these towns were linked from only two pages.
+const NEIGHBOURS: Record<string, string[]> = {
+  ingolstadt: ['pfaffenhofen', 'eichstaett'],
+  'neuburg-an-der-donau': ['eichstaett', 'aichach'],
+  donauwoerth: ['eichstaett'],
+  allershausen: ['pfaffenhofen'],
+  'au-in-der-hallertau': ['pfaffenhofen'],
+  oberschleissheim: ['haimhausen'],
+  unterschleissheim: ['haimhausen'],
+  eching: ['haimhausen'],
+};
+const shortSlug = (slug: string) => slug.replace(/^taxi-|-flughafen-muenchen$/g, '');
+
 // Internal links: 8 neighbouring routes (same district / country, similar distance to MUC).
 function nearbyCities(city: CityData): CityData[] {
+  const first = NEIGHBOURS[shortSlug(city.slug)] || [];
   return allCitySlugs
     .map((slug) => citiesBySlug[slug])
     .filter((c, i, a) => c && c.slug !== city.slug && a.findIndex((x) => x.slug === c.slug) === i)
     .sort((a, b) => {
-      const rank = (c: CityData) => (city.district && c.district === city.district ? 0 : 1) + (c.country === city.country ? 0 : 2);
+      const rank = (c: CityData) => (first.includes(shortSlug(c.slug)) ? -9 : 0) + (city.district && c.district === city.district ? 0 : 1) + (c.country === city.country ? 0 : 2);
       return rank(a) - rank(b) || Math.abs(a.distance_km - city.distance_km) - Math.abs(b.distance_km - city.distance_km);
     })
     .slice(0, 8);
@@ -342,7 +358,7 @@ export default async function CityBlogPage({ params }: Props) {
     ? { description: city.description, history: city.history, known_for: city.known_for, sights: city.sights }
     : l === 'en'
       ? { description: en?.description ?? city.description_en ?? '', history: en?.history ?? city.history_en ?? '', known_for: en?.known_for ?? city.known_for_en ?? '', sights: en?.sights ?? city.sights }
-      : local?.tr ?? null;
+      : local?.tr ?? cityTextTr[shortSlug(city.slug)] ?? null;
 
   const vehicles = [
     { ...t.vehicles[0], price: p.kombi, photo: '/images/kombi.webp' },
