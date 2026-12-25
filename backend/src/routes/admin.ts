@@ -13,6 +13,7 @@ import { BANK_SETTINGS_KEYS, fetchBankSettings, generateRechnungPdf, buildRechnu
 import { nextRechnungsnummer, sendRechnungForBooking, resendRechnungForBooking, RechnungResendBlocked, defaultsFromBooking, nextProformaNummer, sendProformaForBooking, proformaDueDate } from '../services/rechnungSender';
 import { chargeSavedCard, getCompanyForCharge, ChargeableCard } from '../services/stripeCards';
 import { startCardPaidMark, cardPaidMarkResult } from '../services/calendarCardPaid';
+import { startCancelMark, startCancelRestore, cancelMarkResult, cancelMarkText } from '../services/calendarCancel';
 import { berlinMidnightUtcSql, berlinDayOfMonth, berlinNowSql, berlinDateSql } from '../utils/berlinTime';
 import { getClientIp } from '../utils/ipGeo';
 import { ensureInvoiceCustomersTable } from './invoiceCustomers';
@@ -448,6 +449,13 @@ function rideIsOver(booking: any): boolean {
   return endMs <= new Date(`${berlinNowSql().replace(' ', 'T')}Z`).getTime();
 }
 
+// GET /api/admin/bookings/:id/calendar-cancel - what happened to the ❌ in the calendar just now
+router.get('/bookings/:id/calendar-cancel', authenticateAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  const r = await cancelMarkResult(Number(req.params.id));
+  const line = cancelMarkText(r);
+  res.json({ calendar: r && line ? { ...line, status: r.status, name: r.name } : null });
+});
+
 // PATCH /api/admin/bookings/:id/status - Update booking status
 router.patch('/bookings/:id/status', authenticateAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   const { status } = req.body;
@@ -475,6 +483,10 @@ router.patch('/bookings/:id/status', authenticateAdmin, async (req: AuthRequest,
   }
 
   const [booking] = await query('SELECT * FROM bookings WHERE id = ?', [req.params.id]);
+
+  // ❌ in the Google Calendar entry — and out again when the ride is on after all
+  if (status === 'cancelled' && before?.status !== 'cancelled') startCancelMark(booking.id);
+  else if (status !== 'cancelled' && before?.status === 'cancelled') startCancelRestore(booking.id);
 
   // Company card-on-file: charge automatically if this company charges on trip completion
   if (status === 'completed' && booking?.company_id && booking.payment_method === 'card' && booking.charge_status !== 'succeeded') {

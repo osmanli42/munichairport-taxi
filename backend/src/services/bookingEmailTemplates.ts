@@ -620,7 +620,7 @@ function renderCustomerCancellation(b: BookingNotificationData): { subject: stri
 
 /** Admin mail when the customer cancels on the manage-booking page. */
 // variant 'night_request': Kunde wollte nachts online stornieren — gesperrt, Fahrt ist NOCH AKTIV.
-export function adminCancellationEmail(b: BookingNotificationData, variant: 'cancelled' | 'night_request' = 'cancelled'): { subject: string; html: string } {
+export function adminCancellationEmail(b: BookingNotificationData, variant: 'cancelled' | 'night_request' = 'cancelled', calendar?: { ok: boolean; text: string } | null): { subject: string; html: string } {
   const night = variant === 'night_request';
   const out = when(b.pickup_datetime, 'de');
   const back = b.trip_type === 'roundtrip' && b.return_datetime ? when(b.return_datetime, 'de') : null;
@@ -659,6 +659,7 @@ export function adminCancellationEmail(b: BookingNotificationData, variant: 'can
     ${heading(night ? 'Betroffene Fahrt (noch aktiv)' : 'Stornierte Fahrt')}
     ${route(b, T.de)}
     <div style="margin-top:12px;font-size:12px;color:${C.muted}">${(VEHICLE[b.vehicle_type] || VEHICLE.kombi).label.de} · 👤 ${b.passengers}</div>
+    ${calendar ? `<div style="margin-top:12px;font-size:13px;line-height:1.5;${calendar.ok ? `color:${C.muted}` : 'background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:10px 12px;color:#78350f;font-weight:600'}">📅 ${esc(calendar.text)}</div>` : ''}
   `)}
 
   ${card(`

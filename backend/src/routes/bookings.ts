@@ -1,4 +1,5 @@
 import { plzFareFloor } from '../utils/plzFloor';
+import { startCancelMark, cancelMarkResult, cancelMarkText } from '../services/calendarCancel';
 import { linkBookingToOffer } from '../services/rabattAutopilot';
 import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
@@ -1447,10 +1448,12 @@ router.post('/manage/cancel', async (req: Request, res: Response): Promise<void>
     }
 
     await run("UPDATE bookings SET status = 'cancelled' WHERE id = ?", [booking.id]);
+    startCancelMark(booking.id); // ❌ in the Google Calendar entry; the admin mail says how it went
     if (booking.email) {
       sendCancellationEmail(notificationData).catch(err => console.error('Self-service cancellation email error:', err));
     }
-    sendAdminCancellationEmail(notificationData).catch(err => console.error('Admin cancellation email error:', err));
+    cancelMarkResult(booking.id).then(r => sendAdminCancellationEmail(notificationData, cancelMarkText(r)))
+      .catch(err => console.error('Admin cancellation email error:', err));
     sendPartnerCancelCopy(notificationData).catch(err => console.error('Partner cancellation email error:', err));
 
     res.json({ success: true });

@@ -4,6 +4,7 @@ import { fmtOrigins } from './utils/partnerSite';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
 import { initializeDatabase, testConnection } from './db';
+import { startCalendarCancelJob } from './services/calendarCancel';
 import { startWhenDbReady } from './utils/startWhenDbReady';
 import bookingsRouter from './routes/bookings';
 import adminRouter from './routes/admin';
@@ -196,6 +197,7 @@ app.listen(PORT, () => {
     startMailRetryJob();
     startCalendarRideAlertJob();
     startCalendarMissingAlertJob();
+    startCalendarCancelJob();
     startLiveAssistAlertJob();
     startDriverTrackingJobs();
     startRecordingRetentionJob();

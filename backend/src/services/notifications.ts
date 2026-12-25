@@ -455,8 +455,8 @@ export async function sendCancellationEmail(booking: BookingNotificationData): P
   });
 }
 
-export async function sendAdminCancellationEmail(booking: BookingNotificationData): Promise<void> {
-  const { subject, html } = adminCancellationEmail(booking);
+export async function sendAdminCancellationEmail(booking: BookingNotificationData, calendar?: { ok: boolean; text: string } | null): Promise<void> {
+  const { subject, html } = adminCancellationEmail(booking, 'cancelled', calendar);
   const resend = new Resend(RESEND_API_KEY);
   await resend.emails.send({
     from: 'Flughafen-muenchen.TAXI <info@flughafen-muenchen.taxi>',

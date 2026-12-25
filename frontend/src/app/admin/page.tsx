@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { adminApi, pricesApi, settingsApi, plzSurchargesApi, fixedRoutesApi, Booking, Price, PlzSurcharge, FixedRoute, CalendarStats, CalendarListLeg, CardPaidCalendar } from '@/lib/api';
+import { adminApi, pricesApi, settingsApi, plzSurchargesApi, fixedRoutesApi, Booking, Price, PlzSurcharge, FixedRoute, CalendarStats, CalendarListLeg, CancelCalendar, CardPaidCalendar } from '@/lib/api';
 import { formatPrice, formatDateTime, cn } from '@/lib/utils';
 import { waNumber, parsePhone } from '@/lib/phone';
 import {
@@ -40,6 +40,7 @@ import DispoTab from '@/components/DispoTab';
 import DriversTab from '@/components/DriversTab';
 import Dashboard from '@/components/Dashboard';
 import CardPaidNotice from '@/components/CardPaidNotice';
+import CancelCalendarNotice from '@/components/CancelCalendarNotice';
 import CalendarRevenuePanel from '@/components/CalendarRevenuePanel';
 import BookingTrackingPanel from '@/components/tracking/BookingTrackingPanel';
 import TrackingAlerts from '@/components/tracking/TrackingAlerts';
@@ -240,6 +241,7 @@ export default function AdminPage() {
   const [vormerkenError, setVormerkenError] = useState('');
   const [ueberweisungSaving, setUeberweisungSaving] = useState(false);
   const [chargingId, setChargingId] = useState<number | null>(null);
+  const [cancelCal, setCancelCal] = useState<CancelCalendar | null>(null); // ❌ im Kalender nach Stornierung
   const [cardPaidCal, setCardPaidCal] = useState<CardPaidCalendar | null>(null); // „KK ödendi“ im Kalender nach Abbuchen
   // Bumped whenever something the dashboard shows changed elsewhere (e.g. a card charge).
   const [dashboardTick, setDashboardTick] = useState(0);
@@ -624,7 +626,9 @@ export default function AdminPage() {
       if (b) { setCancelTarget(b); return; }
     }
     try {
+      const wasCancelled = (bookings.find((x) => x.id === id) || (selectedBooking?.id === id ? selectedBooking : null))?.status === 'cancelled';
       await adminApi.updateStatus(id, status, cancel);
+      if (status === 'cancelled' || wasCancelled) adminApi.getCancelCalendar(id).then((c) => { if (c) setCancelCal(c); }).catch(() => {});
       setBookings(prev => prev.map(b => b.id === id ? { ...b, status: status as Booking['status'] } : b));
       if (selectedBooking?.id === id) {
         setSelectedBooking(prev => prev ? { ...prev, status: status as Booking['status'] } : null);
@@ -1048,6 +1052,7 @@ export default function AdminPage() {
       {/* Live-tracking alerts (sound + toast); clicking one opens the booking */}
       <TrackingAlerts onOpenBooking={(id) => { adminApi.getBooking(id).then((b) => setSelectedBooking(b)).catch(() => {}); }} />
       <CardPaidNotice result={cardPaidCal} onClose={() => setCardPaidCal(null)} />
+      <CancelCalendarNotice result={cancelCal} onClose={() => setCancelCal(null)} />
       <AdminShell<Tab>
         active={activeTab}
         onSelect={setActiveTab}

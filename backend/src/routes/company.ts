@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { startCancelMark, cancelMarkResult, cancelMarkText } from '../services/calendarCancel';
 import bcrypt from 'bcryptjs';
 import { query, run } from '../db';
 import {
@@ -415,11 +416,13 @@ router.post('/bookings/:id/cancel', authenticateCompany, async (req: CompanyAuth
     }
 
     await run("UPDATE bookings SET status = 'cancelled' WHERE id = ?", [req.params.id]);
+    startCancelMark(booking.id); // ❌ in the Google Calendar entry
 
     try {
       const { Resend } = await import('resend');
       const resend = new Resend(process.env.RESEND_API_KEY);
       const adminEmail = 'info@flughafen-muenchen.taxi';
+      const calendarLine = cancelMarkText(await cancelMarkResult(booking.id));
       const cancelBody = `
           <div style="background:#fef2f2;border-left:4px solid #ef4444;padding:14px 18px;border-radius:0 8px 8px 0;margin-bottom:24px;">
             <p style="margin:0;color:#991b1b;font-weight:600;font-size:15px;">⚠ Buchung storniert</p>
@@ -432,7 +435,7 @@ router.post('/bookings/:id/cancel', authenticateCompany, async (req: CompanyAuth
               <tr><td style="padding:4px 0;color:#6b7280;font-size:14px;">Route:</td><td style="padding:4px 0;color:#111827;font-size:14px;font-weight:600;">${booking.pickup_address} → ${booking.dropoff_address}</td></tr>
               <tr><td style="padding:4px 0;color:#6b7280;font-size:14px;">Datum:</td><td style="padding:4px 0;color:#111827;font-size:14px;font-weight:600;">${booking.pickup_datetime}</td></tr>
             </table>
-          </div>`;
+          </div>${calendarLine ? `<p style="margin:16px 0 0;font-size:14px;color:${calendarLine.ok ? '#6b7280' : '#b45309'};">📅 ${calendarLine.text}</p>` : ''}`;
       await resend.emails.send({
         from: `Flughafen München Taxi <${adminEmail}>`,
         to: adminEmail,

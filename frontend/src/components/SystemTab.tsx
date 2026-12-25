@@ -5,6 +5,7 @@ import PasswordChangeCard from './PasswordChangeCard';
 import TwoFactorCard from './TwoFactorCard';
 import CalendarAutoBookingCard from './CalendarAutoBookingCard';
 import CalendarCardPaidCard from './CalendarCardPaidCard';
+import CalendarCancelCard from './CalendarCancelCard';
 import MailOpenCard from './MailOpenCard';
 import CookieBannerCard from './CookieBannerCard';
 import HeroSeasonsCard from './HeroSeasonsCard';
@@ -837,6 +838,7 @@ export default function SystemTab({ token }: { token: string }) {
 
       <CalendarAutoBookingCard />
       <CalendarCardPaidCard />
+      <CalendarCancelCard />
       <MailOpenCard />
       <CookieBannerCard />
       <HeroSeasonsCard />

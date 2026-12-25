@@ -726,6 +726,7 @@ export interface StornoInfo {
 
 // Admin API
 // "KK bende" → "KK ödendi" in the calendar after a charge (backend services/calendarCardPaid.ts)
+export interface CancelCalendar { ok: boolean; text: string; status: string; name?: string }
 export interface CardPaidCalendar {
   status: 'marked' | 'already' | 'partial' | 'not_found' | 'off' | 'disabled' | 'no_permission' | 'error';
   changed: number; found: number; expected: number; name?: string;
@@ -991,6 +992,12 @@ export const adminApi = {
 
   getCardPaidCalendar: async (bookingId: number): Promise<CardPaidCalendar | null> => {
     const response = await api.get(`/admin/bookings/${bookingId}/calendar-card-paid`);
+    return response.data.calendar;
+  },
+
+  /** ❌ im Kalender nach einer Stornierung (bzw. wieder entfernt); null = nichts zu melden */
+  getCancelCalendar: async (bookingId: number): Promise<CancelCalendar | null> => {
+    const response = await api.get(`/admin/bookings/${bookingId}/calendar-cancel`);
     return response.data.calendar;
   },
 
