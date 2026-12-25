@@ -275,12 +275,12 @@ async function readDay(date: string, maxNew: number): Promise<{ rides: Ride[]; m
 export function forgetDay(date: string): void { gapCache.delete(date); }
 
 /** Dispo-Tab: Fahrten eines Tages mit echten Fahrzeiten, nach Abholzeit. */
-export async function plannedRides(date: string): Promise<{ job: Job; info: RideInfo; km: number | null; real: boolean; flight: string | null; landing: Landing | null }[]> {
+export async function plannedRides(date: string, ask = true): Promise<{ job: Job; info: RideInfo; km: number | null; real: boolean; flight: string | null; landing: Landing | null }[]> {
   forgetDay(date); // immer der aktuelle Stand
   await ridesOn(date);
   await loading.get(date);
   const s = await demandSettings(), rides = (await ridesOn(date)).map(r => ({ ...r, dir: directionOf(r.info.from, r.info.to) }));
-  const byAir = rides.filter(r => r.dir.fromAir), landed = new Map((await landings(date, byAir.map(r => ({ pickup: r.minute, flight: r.flight })))).map((l, i) => [byAir[i], l]));
+  const byAir = rides.filter(r => r.dir.fromAir), landed = new Map((await landings(date, byAir.map(r => ({ pickup: r.minute, flight: r.flight })), ask)).map((l, i) => [byAir[i], l]));
   return rides.map(r => ({ r, landing: landed.get(r) ?? null })).map(({ r, landing }) => ({
     job: jobOf(s, date, r, r.dir, { ...DRIVEN, exit: landing && !landing.odd ? Math.max(0, landing.out - r.minute) : 0 }), info: r.info, flight: r.dir.fromAir && normalizeFlightNumber(r.flight.number) ? r.flight.number : null, landing, km: r.km ?? r.drive?.km ?? null, real: !!r.drive,
   }));
@@ -344,6 +344,9 @@ export async function trafficAt(date: string): Promise<(minute: number) => numbe
   const s = await demandSettings();
   return minute => (inWork(s, date, minute) ? DRIVEN.traffic : 1);
 }
+
+/** Dispo-Zeiten einer noch nicht gebuchten Fahrt; drive null = Google-Zeiten nicht bekannt. */
+export const jobFor = async (date: string, trip: { minute: number; km: number | null; drive: DriveTimes | null }, dir: Direction): Promise<Job> => jobOf(await demandSettings(), date, trip, dir, DRIVEN);
 
 function jobOf(s: DemandSettings, date: string, r: { minute: number; km: number | null; drive?: DriveTimes | null }, dir: Direction, pace = CAREFUL): Job {
   const work = inWork(s, date, r.minute);

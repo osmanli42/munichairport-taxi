@@ -614,7 +614,11 @@ export interface DispoDay {
   date: string; cars: string[]; vans: boolean[]; now: number | null; traffic: { known: number; total: number; asks: number; limit: number } | null; flights: { on: boolean; quota: { dispo: number; other: number; customer: number; left: number; free: number; resetAt: string } | null }; shiftMax: number; byCalendar: boolean; connected: boolean; // connected = Zusagen ändern auch Buchung und Kalender
   names: { cars: string[][]; out: string[] }; // wen man in den Kalender eintragen kann: je Wagen, für Partner-Fahrten
   rides: DispoRide[]; offer: DispoRide[] | null; note?: string;
+  slots: SlotSettings & { stats: { full: number; free: number; moved: number; kept: number; booked: number } }; // freie Zeit auf der Ergebnisseite; stats = letzte 30 Tage
 }
+export type SlotMode = 'off' | 'trial' | 'on';
+/** always = an allen Tagen, sonst nur an days */
+export interface SlotSettings { mode: SlotMode; max: number; always: boolean; days: string[] }
 export interface DispoMove { key: string; lane: number | null } // null = wieder automatisch planen
 export const dispoApi = {
   /** fresh = vorher den Google Kalender dieses Tages neu lesen */
@@ -627,6 +631,7 @@ export const dispoApi = {
   carTypes: async (date: string, vans: boolean[]): Promise<DispoDay> => (await api.put('/admin/dispo/cars', { date, vans })).data,
   traffic: async (date: string, on: boolean): Promise<DispoDay> => (await api.put('/admin/dispo/traffic', { date, on })).data,
   flights: async (date: string, on: boolean): Promise<DispoDay> => (await api.put('/admin/dispo/flights', { date, on })).data,
+  slots: async (date: string, change: Partial<SlotSettings>): Promise<DispoDay> => (await api.put('/admin/dispo/slots', { date, ...change })).data,
   calendarDrivers: async (date: string, on: boolean): Promise<DispoDay> => (await api.put('/admin/dispo/calendar-drivers', { date, on })).data,
   shiftMax: async (date: string, minutes: number): Promise<DispoDay> => (await api.put('/admin/dispo/shift-max', { date, minutes })).data,
   /** Zusage, die nur im Dispo-Tab gilt, in Buchung und Kalender eintragen */

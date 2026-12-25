@@ -64,6 +64,8 @@ export interface BookingNotificationData {
   /** Admin cancellation: preset key (services/cancelReasons.ts) and an optional note for the customer. */
   cancel_reason?: string;
   cancel_note?: string;
+  /** Nur Nachricht an den Admin: für diese Zeit ist kein eigener Wagen frei (services/slotOffer.ts) */
+  slot_notes?: string[];
   /** Admin mail: signed link to the "endgültig bestätigen" page (routes/booking-confirm.ts) */
   confirm_url?: string;
   /** Customer "received" mail: 1×1 open pixel (routes/mail-open.ts), only when enabled in System */
@@ -173,6 +175,7 @@ async function sendWhatsAppNotification(booking: BookingNotificationData): Promi
   const formattedDate = formatDateTime(booking.pickup_datetime);
   const lines = [
     `NEUE BUCHUNG ${booking.booking_number}`,
+    ...(booking.slot_notes || []).map(n => `ACHTUNG: ${n}`),
     `EUR ${formatPrice(booking.price)} ${booking.trip_type === 'roundtrip' ? '(Hin+Rueck)' : '(Einfach)'}`,
     `Von: ${booking.pickup_address}`,
     `Nach: ${booking.dropoff_address}`,

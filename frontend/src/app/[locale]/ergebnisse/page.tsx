@@ -10,6 +10,7 @@ import {
 import { plzFareFloor, routeMatchText, formatPrice, cn, calculateTripToll, addressIcon } from '@/lib/utils';
 import SocialProofToast from '@/components/SocialProofToast';
 import SearchBar, { DateTimeField } from '@/components/SearchBar';
+import SlotOffer from '@/components/SlotOffer';
 import Countdown from '@/components/discount/Countdown';
 import CallbackRequest from '@/components/CallbackRequest';
 import { PublicAutoDiscount, formatDiscountValue, pickDiscountLabel, formatRemainingSpots, personalizedPriceNotice } from '@/components/discount/format';
@@ -723,6 +724,21 @@ function ResultsContent() {
             </button>
           </div>
         </div>
+        )}
+
+        {/* Zur Wunschzeit alle eigenen Wagen unterwegs → nächste freie Zeit (Admin-Schalter im Dispo-Tab) */}
+        {hasRoute && !showSearchEdit && date && time && (
+          <SlotOffer locale={locale} passengers={passengers}
+            out={{ date, time, from: pickup, to: dropoff, minutes: duration || undefined, km: distanceKm }}
+            back={isRoundtrip && returnDate && returnTime ? {
+              date: returnDate, time: returnTime, from: wantsCustomReturn ? returnPickup : dropoff, to: wantsCustomReturn ? returnDropoff : pickup,
+              minutes: (wantsCustomReturn ? returnDuration : duration) || undefined, km: wantsCustomReturn ? returnDistanceKm : distanceKm,
+            } : undefined}
+            onPick={(leg, free) => {
+              const sp = new URLSearchParams(params.toString());
+              sp.set(leg === 'back' ? 'return_time' : 'time', free);
+              router.replace(`?${sp.toString()}`, { scroll: false });
+            }} />
         )}
 
         {/* Suche bearbeiten — dieselbe SearchBar wie auf der Startseite, bleibt aber auf dieser Seite */}

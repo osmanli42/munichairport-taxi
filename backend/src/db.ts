@@ -1259,6 +1259,25 @@ export async function initializeDatabase(): Promise<void> {
         PRIMARY KEY (flight, flight_date)
       ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
     `);
+    // Volle Wunschzeit auf /ergebnisse und was dem Gast angeboten wurde (services/slotOffer.ts); wanted/offered = Minute des Tages
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS slot_offers (
+        id INT NOT NULL AUTO_INCREMENT,
+        visitor_id VARCHAR(64) NOT NULL,
+        ride_date CHAR(10) NOT NULL,
+        leg VARCHAR(4) NOT NULL,
+        wanted SMALLINT NOT NULL,
+        offered SMALLINT DEFAULT NULL,
+        shown TINYINT(1) NOT NULL DEFAULT 0,
+        answer VARCHAR(5) DEFAULT NULL,
+        booking_id INT DEFAULT NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uniq_wish (visitor_id, ride_date, leg, wanted),
+        KEY idx_created (created_at)
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    await conn.execute(`DELETE FROM slot_offers WHERE created_at < NOW() - INTERVAL 180 DAY`);
     // Dashboard „Handlungsbedarf“: vom Admin ausgeblendete Einträge (nur die Liste, die Buchung bleibt unverändert)
     await conn.execute(`
       CREATE TABLE IF NOT EXISTS attention_dismissed (

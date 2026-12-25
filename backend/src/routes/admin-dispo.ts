@@ -6,6 +6,7 @@ import { answerShift, dispoDay, lockDay, readDay, rereadCalendar, ridesPerDay, s
 import { PARTNER } from '../services/dispoPlan';
 import { SHIFT_CHOICES } from '../services/dispoShift';
 import { saveFlightApi } from '../services/flightLanding';
+import { saveSlotSettings, slotDays, SLOT_MAX, SLOT_MODES, slotSettings, slotStats } from '../services/slotOffer';
 
 const router = Router();
 router.use(authenticateAdmin);
@@ -20,7 +21,8 @@ function handle(work: (date: string, req: Request) => Promise<string | { note: s
     try {
       const done = await work(date, req);
       if (typeof done === 'string') { res.status(400).json({ error: done }); return; }
-      res.json({ ...await dispoDay(date), ...done });
+      const [day, slots, stats] = await Promise.all([dispoDay(date), slotSettings(), slotStats()]);
+      res.json({ ...day, slots: { ...slots, stats }, ...done });
     } catch (e) {
       console.error('dispo failed:', e);
       res.status(500).json({ error: 'Plan hesaplanamadı' });
@@ -77,6 +79,13 @@ router.put('/calendar-drivers', handle(async (_date, req) => {
 router.put('/calendar', handle(async (_date, req) => {
   if (typeof req.body?.on !== 'boolean') return 'Ayar geçersiz';
   await saveCalendarConnected(req.body.on);
+}));
+// Freie Zeit auf der Ergebnisseite vorschlagen: aus, Probe (nur zählen) oder an; immer oder nur an ausgewählten Tagen
+router.put('/slots', handle(async (_date, req) => {
+  const { mode, max, always, days } = req.body || {}, list = days === undefined ? undefined : slotDays(days);
+  if ([mode, max, always, days].every(v => v === undefined) || (mode !== undefined && !SLOT_MODES.includes(mode)) || (max !== undefined && !SLOT_MAX.includes(max))
+    || (always !== undefined && typeof always !== 'boolean') || list === null) return 'Ayar geçersiz';
+  await saveSlotSettings({ ...(mode !== undefined && { mode }), ...(max !== undefined && { max }), ...(always !== undefined && { always }), ...(list && { days: list }) });
 }));
 // Antwort des Gasts auf eine andere Abholzeit; mit Kalender verbunden ändert die Zusage auch Buchung und Kalender, to = null nimmt sie zurück
 router.put('/shift', handle(async (date, req) => {

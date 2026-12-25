@@ -412,7 +412,7 @@ export function adminNotificationEmail(b: BookingNotificationData): { subject: s
   const maps = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(b.pickup_address)}&destination=${encodeURIComponent(b.dropoff_address)}${
     b.zwischenstopp_address && stopLegs(b).hin ? `&waypoints=${encodeURIComponent(b.zwischenstopp_address)}` : ''}`;
 
-  const flags: string[] = [];
+  const flags: string[] = (b.slot_notes || []).map(n => `<b>🚗 ${esc(n)}</b>`);
   if (b.night_confirm) flags.push('🌙 Nachtbuchung — Kunde soll zusätzlich anrufen');
   if (b.company_name) flags.push(`🏢 Firmenkunde: ${esc(b.company_name)}`);
   if (b.flight_number && b.flight_validated !== '1') flags.push(`✈️ Flug ${esc(b.flight_number)} nicht verifiziert`);

@@ -1,6 +1,7 @@
 import { plzFareFloor } from '../utils/plzFloor';
 import { startCancelMark, cancelMarkResult, cancelMarkText } from '../services/calendarCancel';
 import { linkBookingToOffer } from '../services/rabattAutopilot';
+import { slotNotesInTime, SlotLeg } from '../services/slotOffer';
 import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
@@ -891,7 +892,16 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
     // mail_attempts = 0 markiert: Buchungsmails ausstehend (mailRetry sendet nach, falls der Versand
     // hier verloren geht — z. B. Neustart oder Resend kurz nicht erreichbar)
     await run('UPDATE bookings SET mail_attempts = 0 WHERE id = ?', [result.insertId]).catch(() => {});
-    sendAllNotifications(notificationData, result.insertId).catch(err => console.error('Notification error:', err));
+    // Kein eigener Wagen frei → Hinweis nur in der Nachricht an den Admin (services/slotOffer.ts)
+    const slotLeg = (leg: 'out' | 'back', at: unknown, from: string, to: string, km: unknown, minutes: unknown): SlotLeg[] => {
+      const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/.exec(String(at || ''));
+      return m ? [{ leg, date: m[1], minute: Number(m[2]) * 60 + Number(m[3]), from, to, km: Number(km) || null, minutes: Number(minutes) || null }] : [];
+    };
+    slotNotesInTime(result.insertId, visitor_id || null, [
+      ...slotLeg('out', pickup_datetime, pickup_address, dropoff_address, distance_km, duration_minutes),
+      ...(isRoundtrip ? slotLeg('back', return_datetime, customReturn?.from || dropoff_address, customReturn?.to || pickup_address, customReturn ? null : distance_km, customReturn ? null : duration_minutes) : []),
+    ], Number(passengers) > 4 || vehicle_type === 'van' || vehicle_type === 'grossraumtaxi')
+      .then(slot_notes => sendAllNotifications({ ...notificationData, slot_notes }, result.insertId)).catch(err => console.error('Notification error:', err));
     sendPartnerBookingCopy(notificationData).catch(err => console.error('Partner booking email error:', err));
 
     // No-op unless TWILIO_ACCOUNT_SID/TWILIO_AUTH_TOKEN are set. Deliberately not

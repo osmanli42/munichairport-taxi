@@ -41,8 +41,8 @@ async function ask([from, to]: Pair, departs: number): Promise<number | null | u
   } catch { return undefined; }
 }
 
-/** Fahrzeit je Strecke (gleiche Reihenfolge); null = nicht bekannt. Vergangene Abfahrten nur aus dem Speicher. */
-export async function trafficMinutes(date: string, legs: Leg[], count: Count): Promise<(number | null)[]> {
+/** Fahrzeit je Strecke (gleiche Reihenfolge); null = nicht bekannt. Vergangene Abfahrten und mayAsk = false nur aus dem Speicher. */
+export async function trafficMinutes(date: string, legs: Leg[], count: Count, mayAsk = true): Promise<(number | null)[]> {
   const want = new Map<string, { pair: Pair; hash: string; departs: number }>();
   const ids = legs.map(l => {
     const from = place(l.from), to = place(l.to);
@@ -61,7 +61,7 @@ export async function trafficMinutes(date: string, legs: Leg[], count: Count): P
   const known = new Map(rows.map(r => [`${r.pair_key}@${r.departs}`, r]));
   const minutes = new Map([...known].map(([id, r]) => [id, r.minutes]));
 
-  const open = [...want].filter(([id, w]) => w.departs + SLOT > Date.now() / 1000 && !known.get(id)?.fresh);
+  const open = !mayAsk ? [] : [...want].filter(([id, w]) => w.departs + SLOT > Date.now() / 1000 && !known.get(id)?.fresh);
   const allowed = open.length && Date.now() >= pausedUntil ? open.slice(0, Math.max(0, MONTH_LIMIT - await asksThisMonth())) : [];
   for (let i = 0; i < allowed.length && Date.now() >= pausedUntil; i += PARALLEL) {
     await Promise.all(allowed.slice(i, i + PARALLEL).map(async ([id, w]) => {

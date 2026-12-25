@@ -1,10 +1,12 @@
 'use client';
 
 // Dispo-Tab: Einstellungen, die für alle Tage gelten.
-import { CalendarCheck2, CalendarOff, PlaneLanding } from 'lucide-react';
-import type { DispoDay } from '@/lib/api';
+import { useState } from 'react';
+import { CalendarCheck2, CalendarOff, Check, Clock, PlaneLanding } from 'lucide-react';
+import type { DispoDay, SlotMode, SlotSettings } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { BTN } from './parts';
+import { addDays, berlinDate, dayName } from './plan';
 
 const PLAIN = 'Google’ın trafiksiz süresi, iş saatlerinde %5 uzatılmış';
 function trafficText(t: DispoDay['traffic']): string {
@@ -38,8 +40,77 @@ function Flights({ flights: { on, quota }, busy, onFlights }: { flights: DispoDa
   );
 }
 
-export default function DispoSettings({ day, busy, onNames, onVans, onCalendar, onConnect, onShiftMax, onTraffic, onFlights }: {
-  day: DispoDay; busy: boolean; onNames: (names: string[]) => void; onVans: (vans: boolean[]) => void; onCalendar: (on: boolean) => void; onConnect: (on: boolean) => void; onShiftMax: (minutes: number) => void; onTraffic: (on: boolean) => void; onFlights: (on: boolean) => void;
+const SLOT_MODES: { mode: SlotMode; label: string; text: string }[] = [
+  { mode: 'off', label: 'Kapalı', text: 'Hiçbir şey hesaplanmaz.' },
+  { mode: 'trial', label: 'Deneme', text: 'Müşteri bir şey görmez, sadece aşağıda sayılır.' },
+  { mode: 'on', label: 'Açık', text: 'O saatte 3 aracımız da doluysa müşteriye en yakın boş saat gösterilir. Kendi saatinde kalıp sipariş verebilir.' },
+];
+function Choices<T extends string | number>({ label, value, options, busy, onPick }: { label: string; value: T; options: { value: T; label: string }[]; busy: boolean; onPick: (value: T) => void }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">{options.map(o => (
+      <button key={o.value} type="button" role="radio" aria-checked={value === o.value} disabled={busy} onClick={() => value !== o.value && onPick(o.value)}
+        className={cn('min-h-[40px] rounded-lg border px-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500', value === o.value ? 'border-primary-600 bg-primary-600 text-white' : 'border-gray-300 bg-white text-gray-800 hover:bg-gray-50')}>{o.label}</button>
+    ))}</div>
+  );
+}
+const SOON = 14; // so viele Tage stehen zum Antippen da, spätere über das Datumsfeld
+/** Tage, an denen Gästen eine freie Zeit vorgeschlagen wird. */
+function SlotDays({ days, busy, onDays }: { days: string[]; busy: boolean; onDays: (days: string[]) => void }) {
+  const [later, setLater] = useState('');
+  const today = berlinDate(0), last = addDays(today, 365), soon = Array.from({ length: SOON }, (_, i) => addDays(today, i));
+  const name = (d: string) => `${d === today ? 'Bugün' : d === soon[1] ? 'Yarın' : dayName(d, { weekday: 'short' })} ${d.slice(8)}.${d.slice(5, 7)}`;
+  const canAdd = later >= today && later <= last && !days.includes(later);
+  return (
+    <div className="space-y-2">
+      <div role="group" aria-label="Öneri günleri" className="flex flex-wrap gap-1.5">{[...soon, ...days.filter(d => !soon.includes(d))].map(d => {
+        const on = days.includes(d);
+        return <button key={d} type="button" aria-pressed={on} disabled={busy} onClick={() => onDays(on ? days.filter(x => x !== d) : [...days, d])}
+          className={cn('inline-flex min-h-[40px] items-center gap-1 rounded-lg border px-2.5 text-sm font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500', on ? 'border-primary-600 bg-primary-600 text-white' : 'border-gray-300 bg-white text-gray-800 hover:bg-gray-50')}>{on && <Check size={14} aria-hidden />}{name(d)}</button>;
+      })}</div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2 text-sm text-gray-800">Başka gün <input type="date" value={later} min={today} max={last} onChange={e => setLater(e.target.value)} className="min-h-[40px] rounded-lg border border-gray-300 bg-white px-2 text-sm" /></label>
+        <button type="button" disabled={busy || !canAdd} onClick={() => { onDays([...days, later]); setLater(''); }} className={BTN.plain}>Ekle</button>
+      </div>
+      {!days.length && <p className="text-xs font-semibold text-amber-900">Henüz gün seçmedin, müşteriye hiçbir gün önerilmez.</p>}
+      <p className="text-xs text-gray-700">Seçmediğin günlerde müşteri bir şey görmez, sadece sayılır.</p>
+    </div>
+  );
+}
+/** Freie Zeit auf der Ergebnisseite vorschlagen: aus, Probe oder an; immer oder nur an ausgewählten Tagen. */
+function Slots({ slots: { mode, max, always, days, stats }, cars, busy, onSlots }: { slots: DispoDay['slots']; cars: number; busy: boolean; onSlots: (change: Partial<SlotSettings>) => void }) {
+  const counts: [string, number][] = [['Dolu saate arama', stats.full], ['Boş saat bulundu', stats.free], ['Saati değiştirdi', stats.moved], ['Kendi saatinde kaldı', stats.kept], ['Sipariş verdi', stats.booked]];
+  return (
+    <div className={cn('space-y-3 rounded-lg border px-4 py-3 lg:col-span-3', mode === 'on' ? 'border-emerald-300 bg-emerald-50' : 'border-gray-200 bg-gray-50')}>
+      <div className="flex flex-wrap items-center gap-3">
+        <Clock size={20} className={cn('flex-shrink-0', mode === 'on' ? 'text-emerald-800' : 'text-gray-500')} aria-hidden />
+        <div className="min-w-0 flex-1 basis-60">
+          <h3 className="text-sm font-bold text-gray-900">Sitede dolu saate boş saat öner</h3>
+          <p className="text-xs text-gray-700">{SLOT_MODES.find(m => m.mode === mode)!.text.replace('3 aracımız', `${cars} aracımız`).replace(/^O saatte/, always ? 'O saatte' : 'Seçtiğin günlerde o saatte')}</p>
+        </div>
+        <Choices label="Boş saat önerisi" value={mode} busy={busy} onPick={m => onSlots({ mode: m })} options={SLOT_MODES.map(m => ({ value: m.mode, label: m.label }))} />
+      </div>
+      {mode !== 'off' && <>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="text-sm font-semibold text-gray-900">Hangi günler önerilsin?</span>
+          <Choices label="Hangi günler önerilsin" value={always ? 'always' : 'days'} busy={busy} onPick={v => onSlots({ always: v === 'always' })} options={[{ value: 'always', label: 'Her zaman' }, { value: 'days', label: 'Seçtiğim günler' }]} />
+        </div>
+        {!always && <SlotDays days={days} busy={busy} onDays={d => onSlots({ days: d })} />}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="text-sm font-semibold text-gray-900">En çok ne kadar kaysın?</span>
+          <Choices label="En çok ne kadar kaysın" value={max} busy={busy} onPick={m => onSlots({ max: m })} options={[15, 30, 45, 60].map(m => ({ value: m, label: `${m} dk` }))} />
+        </div>
+        <p className="text-xs text-gray-700">Havalimanına gidişte daha erken, havalimanından alışta daha geç saat önerilir. Aracı olmayan saate gelen siparişte sana gelen e-posta ve WhatsApp’ta „Partner nötig“ yazar.</p>
+        <div className="border-t border-gray-300 pt-3">
+          <p className="mb-1 text-xs font-semibold text-gray-900">Son 30 gün</p>
+          <dl className="flex flex-wrap gap-x-8 gap-y-2">{counts.map(([label, n]) => <div key={label}><dt className="text-xs text-gray-700">{label}</dt><dd className="text-lg font-bold tabular-nums text-gray-900">{n}</dd></div>)}</dl>
+        </div>
+      </>}
+    </div>
+  );
+}
+
+export default function DispoSettings({ day, busy, onNames, onVans, onCalendar, onConnect, onShiftMax, onTraffic, onFlights, onSlots }: {
+  day: DispoDay; busy: boolean; onNames: (names: string[]) => void; onVans: (vans: boolean[]) => void; onCalendar: (on: boolean) => void; onConnect: (on: boolean) => void; onShiftMax: (minutes: number) => void; onTraffic: (on: boolean) => void; onFlights: (on: boolean) => void; onSlots: (change: Partial<SlotSettings>) => void;
 }) {
   const rename = (i: number, name: string) => {
     if (name.trim() !== day.cars[i]) onNames(day.cars.map((c, k) => (k === i ? name.trim() : c === `Araç ${k + 1}` ? '' : c)));
@@ -55,6 +126,7 @@ export default function DispoSettings({ day, busy, onNames, onVans, onCalendar, 
         </div>
         <button type="button" disabled={busy} onClick={() => onConnect(!day.connected)} className={day.connected ? BTN.plain : BTN.main}>{day.connected ? 'Bağlantıyı kes' : 'Takvime bağla'}</button>
       </div>
+      <Slots slots={day.slots} cars={day.cars.length} busy={busy} onSlots={onSlots} />
       <Flights flights={day.flights} busy={busy} onFlights={onFlights} />
       <div>
         <h3 className="mb-2 text-sm font-bold text-gray-900">Araçlar</h3>

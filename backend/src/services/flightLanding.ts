@@ -55,8 +55,8 @@ function fromBooking(info: string | null): Landing | null {
 type Row = { flight: string; landing: string | null; airport: string | null; country: string | null; label: string | null; tried: number };
 const running = new Map<string, Promise<void>>();
 
-/** Landung je Fahrt vom Flughafen (gleiche Reihenfolge wie `rides`); null = nicht bekannt, dann gilt die Abholzeit. */
-export async function landings(date: string, rides: { pickup: number; flight: FlightRef }[]): Promise<(Landing | null)[]> {
+/** Landung je Fahrt vom Flughafen (gleiche Reihenfolge wie `rides`); null = nicht bekannt, dann gilt die Abholzeit. ask = false: keine Abfrage. */
+export async function landings(date: string, rides: { pickup: number; flight: FlightRef }[], ask = true): Promise<(Landing | null)[]> {
   const numbers = rides.map(r => normalizeFlightNumber(r.flight.number)), all = [...new Set(numbers.filter((n): n is string => !!n))];
   const read = async () => new Map((all.length ? await query<Row>(`SELECT flight, landing, airport, country, label, (tries >= ${MAX_TRIES} OR asked_at >= ?) AS tried
     FROM flight_landings WHERE flight_date = ? AND flight IN (${all.map(() => '?').join(',')})`, [berlinMidnightUtcSql(), date, ...all]) : []).map(r => [r.flight, r]));
@@ -64,7 +64,7 @@ export async function landings(date: string, rides: { pickup: number; flight: Fl
   // Gefragt wird nur für heute (was noch kommt) und morgen, und nur, wenn die Buchungsseite den Flug nicht schon geprüft hat
   const now = berlinNowSql(), from = date === berlinDateSql(1) ? 0 : date === berlinDateSql(0) ? minuteOf(now.slice(11, 16)) - 60 : Infinity;
   const open = all.filter(n => !rows.get(n)?.landing && !rows.get(n)?.tried && rides.some((r, i) => numbers[i] === n && !r.flight.info && r.pickup >= from));
-  if (open.length && await apiOn()) {
+  if (ask && open.length && await apiOn()) {
     if (!running.has(date)) running.set(date, lookUp(date, open).catch(e => console.error('[flightLanding]', e?.message || e)).finally(() => running.delete(date)));
     await Promise.race([running.get(date), new Promise(done => setTimeout(done, MAX_WAIT_MS))]);
     rows = await read();
