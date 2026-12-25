@@ -35,7 +35,7 @@ type Design = {
 
 export const design: Record<string, Design> = {
   de: {
-    eyebrow: 'Premium Airport Transfer',
+    eyebrow: 'Taxi-Fahrzeuge · Flughafen München',
     h1a: 'Für jede Gruppe das',
     h1b: 'passende Fahrzeug',
     sub: 'Modern. Komfortabel. Zuverlässig. – Ihr Taxi am Flughafen München.',
@@ -66,7 +66,7 @@ export const design: Record<string, Design> = {
     ctaButton: 'Jetzt Transfer buchen',
   },
   en: {
-    eyebrow: 'Premium Airport Transfer',
+    eyebrow: 'Vehicles · Munich Airport Taxi',
     h1a: 'The right vehicle',
     h1b: 'for every group',
     sub: 'Modern. Comfortable. Reliable. – Your taxi at Munich Airport.',
@@ -97,7 +97,7 @@ export const design: Record<string, Design> = {
     ctaButton: 'Book your transfer now',
   },
   tr: {
-    eyebrow: 'Premium Havalimanı Transferi',
+    eyebrow: 'Araçlar · Münih Havalimanı Taksi',
     h1a: 'Her grup için',
     h1b: 'doğru araç',
     sub: 'Modern. Konforlu. Güvenilir. – Münih Havalimanı\'ndaki taksiniz.',

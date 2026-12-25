@@ -15,6 +15,7 @@ const content = {
     hero_badge1: '20+ Jahre Erfahrung',
     hero_badge2: 'TÜV-geprüft',
     hero_badge3: 'Behördlich konzessioniert',
+    hero_eyebrow: 'Firmentransfer Flughafen München',
     hero_title: 'Firmenkundenportal',
     hero_subtitle: 'Buchen Sie Fahrten für Ihre Gäste in Sekunden, zahlen Sie bequem auf Rechnung und behalten Sie mit dem Sammelrechnungs-Portal jederzeit den Überblick.',
     cta_apply: 'Jetzt Firmenkonto beantragen',
@@ -115,6 +116,7 @@ const content = {
     hero_badge1: '20+ years of experience',
     hero_badge2: 'TÜV-inspected',
     hero_badge3: 'Officially licensed',
+    hero_eyebrow: 'Corporate transfer · Munich Airport',
     hero_title: 'Corporate Client Portal',
     hero_subtitle: 'Book rides for your guests in seconds, pay conveniently by invoice, and keep full control with the collective-invoice portal.',
     cta_apply: 'Apply for a company account',
@@ -215,7 +217,8 @@ const content = {
     hero_badge1: '20+ Yıllık Deneyim',
     hero_badge2: 'TÜV Onaylı',
     hero_badge3: 'Resmi Lisanslı',
-    hero_title: 'Firmenkundenportal',
+    hero_eyebrow: 'Kurumsal transfer · Münih Havalimanı',
+    hero_title: 'Kurumsal Müşteri Portalı',
     hero_subtitle: 'Misafirleriniz için saniyeler içinde rezervasyon yapın, faturalı ödeyin ve toplu fatura portalıyla her zaman kontrolü elinizde tutun.',
     cta_apply: 'Firma Hesabı Başvurusu Yap',
     cta_login: 'Portal Girişi',
@@ -436,7 +439,10 @@ export default function BusinessPage() {
                 </span>
               ))}
             </div>
-            <h1 className="text-4xl font-extrabold leading-[1.05] tracking-tight drop-shadow sm:text-5xl md:text-6xl">{d.hero_title}</h1>
+            <h1 className="text-4xl font-extrabold leading-[1.05] tracking-tight drop-shadow sm:text-5xl md:text-6xl">
+              <span className="mb-3 block text-xs font-bold uppercase tracking-[.2em] text-gold-400">{d.hero_eyebrow}</span>{' '}
+              {d.hero_title}
+            </h1>
             <p className="mt-5 max-w-xl text-lg leading-relaxed text-white/90 drop-shadow md:text-xl">{d.hero_subtitle}</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               {applicationsEnabled && (

@@ -113,10 +113,10 @@ export default async function LeistungenPage({ params }: Props) {
           <nav className="mb-10 flex items-center gap-1.5 text-xs text-white/75">
             <Link href={prefix || '/'} className="hover:text-white">{t.home}</Link><ArrowRight size={12} /><span className="text-white">{t.crumb}</span>
           </nav>
-          <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.2em] text-gold-300 ring-1 ring-white/20 backdrop-blur">
-            <Sparkles size={14} /> {t.eyebrow}
-          </div>
-          <h1 className="mt-4 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight drop-shadow sm:text-5xl md:text-6xl">
+          <h1 className="max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight drop-shadow sm:text-5xl md:text-6xl">
+            <span className="mb-4 flex w-fit items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.2em] text-gold-300 ring-1 ring-white/20 backdrop-blur">
+              <Sparkles size={14} /> {t.eyebrow}
+            </span>{' '}
             {t.h1a} <span className="text-gold-400">{t.h1b}</span>
           </h1>
           <p className="mt-5 max-w-2xl text-lg text-white/90 drop-shadow">{t.sub}</p>

@@ -140,11 +140,11 @@ export default function MeetingPointPage() {
         <img src="/images/treffpunkt/hero-driver.webp" alt={t('signTitle')} className="absolute inset-y-0 right-0 hidden h-full w-[62%] object-cover [mask-image:linear-gradient(to_right,transparent,black_22%)] md:block" fetchPriority="high" />
         <div className="absolute inset-0 bg-[#0b1324]/75 md:bg-transparent md:bg-[linear-gradient(90deg,#0b1324_0%,rgba(11,19,36,0.9)_34%,rgba(11,19,36,0.35)_46%,transparent_58%)]" />
         <div className="relative mx-auto max-w-6xl px-4 pb-10 pt-12 sm:px-6 md:pb-12 md:pt-16">
-          <div className="inline-flex items-center gap-2 rounded-full border border-gold-400/60 bg-primary-900/40 px-3 py-1 text-xs font-bold uppercase tracking-[0.2em] text-gold-400 backdrop-blur">
-            <Plane size={14} className="-rotate-45" /> {t('badge')}
-          </div>
-          <h1 className="mt-5 text-5xl font-extrabold leading-[1.02] tracking-tight drop-shadow md:text-7xl">
-            {t('titleA')}<br /><span className="text-gold-400">{t('titleB')}</span>
+          <h1 className="text-5xl font-extrabold leading-[1.02] tracking-tight drop-shadow md:text-7xl">
+            <span className="mb-5 flex w-fit items-center gap-2 rounded-full border border-gold-400/60 bg-primary-900/40 px-3 py-1 text-xs font-bold uppercase tracking-[0.06em] text-gold-400 backdrop-blur sm:tracking-[0.2em]">
+              <Plane size={14} className="shrink-0 -rotate-45" /> {t('badge')}
+            </span>{' '}
+            {t('titleA')}{' '}<br /><span className="text-gold-400">{t('titleB')}</span>
           </h1>
           <p className="mt-5 max-w-xl text-lg leading-relaxed text-white/90 drop-shadow">
             {t('subtitle')}<br />{t('subtitle2')}

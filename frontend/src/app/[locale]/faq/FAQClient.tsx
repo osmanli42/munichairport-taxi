@@ -70,8 +70,10 @@ export default function FAQClient() {
         <div className="absolute inset-0 bg-gradient-to-r from-primary-900/95 via-primary-900/80 to-primary-900/15" />
         <div className="relative mx-auto max-w-7xl px-4 pb-16 pt-16 sm:px-6 md:pb-20 md:pt-24 lg:px-8">
           <div className="max-w-2xl">
-            <p className="text-xs font-bold uppercase tracking-[.2em] text-gold-400">{dz.eyebrow}</p>
-            <h1 className="mt-3 text-4xl font-extrabold leading-[1.05] tracking-tight drop-shadow sm:text-5xl md:text-6xl">{data.title}</h1>
+            <h1 className="text-4xl font-extrabold leading-[1.05] tracking-tight drop-shadow sm:text-5xl md:text-6xl">
+              <span className="mb-3 block text-xs font-bold uppercase tracking-[.2em] text-gold-400">{dz.eyebrow}</span>{' '}
+              {data.title}
+            </h1>
             <p className="mt-4 text-lg text-white/85 drop-shadow">{data.subtitle}</p>
             <div className="relative mt-8">
               <Search size={20} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />

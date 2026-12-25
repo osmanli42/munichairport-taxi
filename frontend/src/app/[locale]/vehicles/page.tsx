@@ -118,12 +118,12 @@ export default function VehiclesPage() {
         </div>
 
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <div className="flex items-center justify-center gap-3 mb-3">
-            <span className="hidden sm:block h-px w-10 bg-gold-400" />
-            <span className="text-[11px] font-bold tracking-[.2em] uppercase text-gold-400">{dz.eyebrow}</span>
-            <span className="hidden sm:block h-px w-10 bg-gold-400" />
-          </div>
           <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
+            <span className="mb-3 flex items-center justify-center gap-3">
+              <span className="hidden sm:block h-px w-10 bg-gold-400" />
+              <span className="text-[11px] font-bold leading-4 tracking-[.2em] uppercase text-gold-400">{dz.eyebrow}</span>
+              <span className="hidden sm:block h-px w-10 bg-gold-400" />
+            </span>{' '}
             {dz.h1a}<br className="hidden sm:block" />{' '}
             <span className="text-gold-400">{dz.h1b}</span>
           </h1>

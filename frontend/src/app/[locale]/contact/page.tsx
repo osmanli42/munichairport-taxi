@@ -106,8 +106,8 @@ export default function ContactPage() {
         <div className="absolute inset-0 bg-gradient-to-r from-primary-900/95 via-primary-900/80 to-primary-900/10" />
         <div className="relative mx-auto max-w-7xl px-4 pb-36 pt-16 sm:px-6 md:pt-24 lg:px-8">
           <div className="max-w-2xl">
-            <p className="text-xs font-bold uppercase tracking-[.2em] text-gold-400">{t('badge')}</p>
-            <h1 className="mt-3 text-4xl font-extrabold leading-[1.05] tracking-tight drop-shadow sm:text-5xl md:text-6xl">
+            <h1 className="text-4xl font-extrabold leading-[1.05] tracking-tight drop-shadow sm:text-5xl md:text-6xl">
+              <span className="mb-3 block text-xs font-bold uppercase tracking-[.2em] text-gold-400">{t('badge')}</span>{' '}
               {dz.heroTitleA} <span className="text-gold-400">{dz.heroTitleB}</span>
             </h1>
             <p className="mt-4 text-xl font-semibold text-white/95 drop-shadow">{dz.heroTagline}</p>

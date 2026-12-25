@@ -163,7 +163,7 @@
     "hours_value": "24 Stunden, 7 Tage die Woche",
     "whatsapp": "WhatsApp schreiben",
     "call": "Jetzt anrufen",
-    "badge": "Kontakt",
+    "badge": "Kontakt · Taxi Flughafen München",
     "direct_label": "Direkt erreichen",
     "contact_info_title": "Kontaktinformationen",
     "quick_answers_label": "Schnellantworten",
@@ -481,7 +481,7 @@
     "contactHint": "Fragen zu Ihrer Buchung? Rufen Sie uns an oder schreiben Sie per WhatsApp – wir sind rund um die Uhr erreichbar."
   },
   "meetingPoint": {
-    "badge": "Abholung",
+    "badge": "Treffpunkt Flughafen München",
     "title": "Wo wartet Ihr Fahrer?",
     "subtitle": "Ihr Treffpunkt-Guide für den Flughafen München",
     "intro": "Damit Sie nach der Landung entspannt ankommen, erklären wir hier genau, wo und wie Sie Ihren Fahrer am Flughafen München finden – für Terminal 1 und Terminal 2.",

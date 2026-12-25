@@ -163,7 +163,7 @@
     "hours_value": "24 hours, 7 days a week",
     "whatsapp": "Write on WhatsApp",
     "call": "Call Now",
-    "badge": "Contact",
+    "badge": "Contact · Munich Airport Taxi",
     "direct_label": "Reach us directly",
     "contact_info_title": "Contact information",
     "quick_answers_label": "Quick answers",
@@ -481,7 +481,7 @@
     "contactHint": "Questions about your booking? Call us or write on WhatsApp – we're available around the clock."
   },
   "meetingPoint": {
-    "badge": "Pickup",
+    "badge": "Munich Airport meeting point",
     "title": "Where does your driver wait?",
     "subtitle": "Your meeting point guide for Munich Airport",
     "intro": "So you can arrive relaxed after landing, here's exactly where and how to find your driver at Munich Airport – for both Terminal 1 and Terminal 2.",

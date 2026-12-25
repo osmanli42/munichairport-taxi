@@ -20,7 +20,7 @@ type FaqDesign = {
 
 export const faqDesign: Record<string, FaqDesign> = {
   de: {
-    eyebrow: 'Support & Information',
+    eyebrow: 'FAQ · Taxi Flughafen München',
     stats: [
       { icon: Clock, value: '24/7', label: 'Erreichbar' },
       { icon: Plane, value: '60 Min', label: 'Wartezeit Flughafen' },
@@ -41,7 +41,7 @@ export const faqDesign: Record<string, FaqDesign> = {
     signature: 'Mehr als ein Taxi.',
   },
   en: {
-    eyebrow: 'Support & Information',
+    eyebrow: 'FAQ · Munich Airport Taxi',
     stats: [
       { icon: Clock, value: '24/7', label: 'Available' },
       { icon: Plane, value: '60 min', label: 'Airport wait time' },
@@ -62,7 +62,7 @@ export const faqDesign: Record<string, FaqDesign> = {
     signature: 'More than a taxi.',
   },
   tr: {
-    eyebrow: 'Destek & Bilgi',
+    eyebrow: 'SSS · Münih Havalimanı Taksi',
     stats: [
       { icon: Clock, value: '7/24', label: 'Ulaşılabilir' },
       { icon: Plane, value: '60 dk', label: 'Havalimanı bekleme' },

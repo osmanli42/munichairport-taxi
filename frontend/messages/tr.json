@@ -163,7 +163,7 @@
     "hours_value": "Haftanın 7 günü, 24 saat",
     "whatsapp": "WhatsApp'tan Yaz",
     "call": "Hemen Ara",
-    "badge": "İletişim",
+    "badge": "İletişim · Münih Havalimanı Taksi",
     "direct_label": "Doğrudan ulaşın",
     "contact_info_title": "İletişim bilgileri",
     "quick_answers_label": "Hızlı yanıtlar",
@@ -481,7 +481,7 @@
     "contactHint": "Rezervasyonunuzla ilgili sorularınız mı var? Bizi arayın veya WhatsApp'tan yazın – 7/24 hizmetinizdeyiz."
   },
   "meetingPoint": {
-    "badge": "Karşılama",
+    "badge": "Münih Havalimanı buluşma noktası",
     "title": "Şoförünüz sizi nerede bekler?",
     "subtitle": "Münih Havalimanı buluşma noktası rehberiniz",
     "intro": "İnişten sonra rahatça varış yapabilmeniz için, Münih Havalimanı'nda şoförünüzü tam olarak nerede ve nasıl bulacağınızı – hem Terminal 1 hem de Terminal 2 için – anlatıyoruz.",

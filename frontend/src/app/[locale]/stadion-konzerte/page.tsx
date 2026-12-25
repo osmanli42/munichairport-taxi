@@ -74,7 +74,7 @@ function texts(l: Lang, olymp: string | null) {
   };
   if (l === 'tr') return {
     home: 'Ana sayfa', services: 'Hizmetler', crumb: 'Stadyum & konserler',
-    h1a: 'Maça ve konsere', h1b: 'taksiyle',
+    h1a: 'Maç ve konserlere', h1b: 'taksi',
     sub: 'Allianz Arena, Olympiapark veya SAP Garden: Sizi götürür, etkinlikten sonra önceden belirlenen buluşma noktasından tekrar alırız – taksi durağında kuyruk yok.',
     facts: [['Dönüş önceden ayırtılır', Check], ['Sabit buluşma noktası', MapPin], ['8 kişiye kadar van & büyük taksi', Users], ['Havalimanından da', Clock]] as const,
     price: olymp ? `Havalimanı → Olympiapark ${olymp}’dan` : null,
