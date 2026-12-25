@@ -13,7 +13,8 @@ export type Row = Booking & {
   cancel_mail_opened_at?: string | null; cancel_mail_open_client?: string | null; cancel_mail_scan_count?: number | null;
   rechnung_attempts?: number | null; source?: string | null; cancel_reason?: string | null; cancel_note?: string | null; cancelled_at?: string | null;
 };
-export type Sum = { count: number; revenue: number };
+/** Ohne stornierte, mit abgegebenen Fahrten. given = Preis der an Fremdfirmen abgegebenen davon, cancelled = stornierte, die nicht mitzählen. */
+export type Sum = { count: number; revenue: number; cancelled?: number; given?: number; given_count?: number };
 export type QueueKey = 'charge_failed' | 'mail_failed' | 'invoice' | 'unconfirmed' | 'confirm_mail' | 'charge' | 'transfer' | 'open_status' | 'flight' | 'tax';
 export type Overview = {
   today: string; now: string; last_id: number;

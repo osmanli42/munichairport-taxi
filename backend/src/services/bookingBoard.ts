@@ -7,7 +7,7 @@
 import { query } from '../db';
 import { berlinDateSql, berlinEpoch, berlinNowSql } from '../utils/berlinTime';
 import { isOwnEmail, ownEmailSql, OWN_PHONE_E164 } from '../utils/recipient';
-import { bookingDrivers, DRIVER_FIELDS, DRIVER_JOINS, loadCostSettings } from './netEarnings';
+import { add, agg, bookingDrivers, DRIVER_FIELDS, DRIVER_JOINS, loadCostSettings, ownShare } from './netEarnings';
 import { MAIL_MAX_ATTEMPTS } from './mailRetry';
 
 type Sql = { sql: string; params: string[] };
@@ -124,6 +124,20 @@ async function sums(conds: Sql[]): Promise<Sum[]> {
   const [row] = await query<any>(`SELECT ${cols.join(', ')} ${FROM}`, conds.flatMap((c) => [...c.params, ...c.params]));
   return conds.map((_, i) => ({ count: Number(row?.[`n${i}`]) || 0, revenue: Number(row?.[`e${i}`]) || 0 }));
 }
+/** Was davon an Fremdfirmen abgegeben ist, gerechnet wie im Dashboard (netEarnings) */
+async function givenOf(conds: Sql[]): Promise<Array<{ given: number; given_count: number }>> {
+  const rows = await query<any>(`SELECT bookings.id, ${conds.map((c, i) => `(${c.sql}) AS c${i}`).join(', ')} ${FROM} WHERE ${LIVE} AND (${conds.map((c) => c.sql).join(' OR ')})`,
+    [...conds, ...conds].flatMap((c) => c.params));
+  const out = conds.map(agg);
+  if (rows.length) {
+    const settings = await loadCostSettings(), hits = new Map(rows.map((r) => [Number(r.id), r]));
+    for (const b of await query<any>(`SELECT b.id, b.price, b.trip_type, ${DRIVER_FIELDS} FROM bookings b ${DRIVER_JOINS} WHERE b.id IN (${[...hits.keys()].join(',')})`)) {
+      const own = ownShare(bookingDrivers(b, settings), settings);
+      out.forEach((a, i) => { if (Number(hits.get(b.id)[`c${i}`])) add(a, b.price, own); });
+    }
+  }
+  return out.map(({ given, given_count }) => ({ given, given_count }));
+}
 const live = (c: Sql): Sql => ({ sql: `${LIVE} AND ${c.sql}`, params: c.params });
 
 export async function boardOverview(from: string, days: number) {
@@ -132,9 +146,13 @@ export async function boardOverview(from: string, days: number) {
   const queues = await queueConditions();
   const booked = (day: string, until?: string): Sql => ({ sql: 'bookings.created_at >= ? AND bookings.created_at < ?', params: [dayStartUtc(day), until ?? dayStartUtc(nextDay(day))] });
   const sameTimeYesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 19).replace('T', ' ');
-  const [q, tiles, perDay, [last], next] = await Promise.all([
+  const shown = [booked(today), inDays(today, today), inDays(tomorrow, tomorrow), inDays(today, berlinDateSql(6))].map(live);
+  const [q, tiles, given, [gone], perDay, [last], next] = await Promise.all([
     sums(QUEUES.map((k) => queues[k])),
-    sums([booked(today), booked(yesterday, sameTimeYesterday), booked(yesterday), inDays(today, today), inDays(tomorrow, tomorrow), inDays(today, berlinDateSql(6))].map(live)),
+    sums([...shown, ...[booked(yesterday, sameTimeYesterday), booked(yesterday)].map(live)]),
+    givenOf(shown),
+    // Heute gebucht und schon storniert: steht neben der Zahl, zählt aber nicht mit
+    sums([{ sql: `NOT (${LIVE}) AND ${booked(today).sql}`, params: booked(today).params }]),
     sums(strip.map((d) => live(inDays(d, d)))),
     query<{ id: number }>('SELECT MAX(id) AS id FROM bookings'),
     // Heute noch offen und erste Abholung morgen
@@ -148,11 +166,11 @@ export async function boardOverview(from: string, days: number) {
   return {
     today, now: berlinNowSql().replace(' ', 'T').slice(0, 16), last_id: Number(last?.id) || 0,
     queues: QUEUES.map((key, i) => ({ key, ...q[i] })),
-    booked: { today: tiles[0], yesterday_by_now: tiles[1], yesterday: tiles[2] },
+    booked: { today: { ...tiles[0], ...given[0], cancelled: gone.count }, yesterday_by_now: tiles[4], yesterday: tiles[5] },
     rides: {
-      today: { ...tiles[3], legs: legs(today).length, left: legs(today).filter((l) => !Number(l.done)).length, next: legs(today).find((l) => !Number(l.done))?.t ?? null },
-      tomorrow: { ...tiles[4], legs: legs(tomorrow).length, next: legs(tomorrow)[0]?.t ?? null },
-      week: tiles[5],
+      today: { ...tiles[1], ...given[1], legs: legs(today).length, left: legs(today).filter((l) => !Number(l.done)).length, next: legs(today).find((l) => !Number(l.done))?.t ?? null },
+      tomorrow: { ...tiles[2], ...given[2], legs: legs(tomorrow).length, next: legs(tomorrow)[0]?.t ?? null },
+      week: { ...tiles[3], ...given[3] },
     },
     strip: strip.map((date, i) => ({ date, ...perDay[i] })),
   };

@@ -10,7 +10,13 @@ import { euro, money } from '../dashboard/cockpit/model';
 import { dayFilter, Filters, Overview as Data, QUEUE, relDay, sameFilters, Sum } from './model';
 import { FOCUS, SWIPE } from './parts';
 
-const WORTH = 'Summe der Buchungspreise, auch von abgegebenen Fahrten. Fahrten, die nur im Google Kalender stehen, zählt das Dashboard mit.';
+const WORTH = 'Summe der Buchungspreise, auch von abgegebenen Fahrten, ohne stornierte. Fahrten, die nur im Google Kalender stehen, zählt das Dashboard mit.';
+
+/** „davon abgegeben 197 € (1 Fahrt), dazu 1 storniert“: abgegebene sind mitgezählt, stornierte nicht */
+function Included({ sum, className }: { sum: Sum; className: string }) {
+  const parts = [sum.given ? `davon abgegeben ${euro(sum.given)} (${plural(sum.given_count || 0, 'Fahrt', 'Fahrten')})` : '', sum.cancelled ? `dazu ${sum.cancelled} storniert` : ''].filter(Boolean);
+  return parts.length ? <span title="Abgegebene Fahrten fährt eine Fremdfirma. Sie zählen hier mit, im Dashboard stehen sie neben dem Umsatz. Stornierte zählen nicht." className={className}>{parts.join(', ')}</span> : null;
+}
 
 function Tile({ label, sum, sub, main, on, narrow, onClick }: { label: string; sum: Sum; sub: ReactNode; main?: boolean; on: boolean; narrow: boolean; onClick: () => void }) {
   return (
@@ -21,6 +27,7 @@ function Tile({ label, sum, sub, main, on, narrow, onClick }: { label: string; s
         <span className={cn('font-bold leading-none', main ? 'text-5xl text-gold-400' : 'text-4xl text-primary-700')}>{sum.count}</span>
         <span className={cn('whitespace-nowrap font-bold leading-none', main ? 'text-2xl text-white' : 'text-lg text-gray-900', narrow && !main && 'text-[15px]')}>{narrow && !main ? euro(sum.revenue) : money(sum.revenue)}</span>
       </span>
+      <Included sum={sum} className={cn('mt-1.5 text-[13px] leading-snug', main ? 'text-primary-100' : 'text-gray-500')} />
       <span className={cn('mt-2.5 text-[13px] leading-snug', main ? 'text-primary-100' : 'text-gray-600')}>{sub}</span>
     </button>
   );

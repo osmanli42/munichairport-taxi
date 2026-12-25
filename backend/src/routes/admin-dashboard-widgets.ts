@@ -5,6 +5,7 @@
 //                   per call → only for flights close in time, cached, with a daily cap)
 //   PUT /events   — the admin's own event list (trade fairs etc.)
 //   PUT /flight-status — switch live flight status on/off
+//   GET /given    — rides handed to other firms, last 12 months and already assigned ones
 //   GET /plan     — 7 days of rides with calendar entry and driver, weather, dashboard settings
 //   PUT /driver   — write a driver into the calendar entry (only on an explicit click)
 //   PUT /settings — day goal, driver assignment and weather switches
@@ -20,6 +21,7 @@ import { calendarEventsCached, classifyEvents, loadBookingRefs, RE_CAL_CANCELLED
 import { calendarWriteEnabled, classifyEvent } from '../services/calendarInvoice';
 import { assignCalendarDriver, driverChoices, knownDrivers } from '../services/calendarDriverAssign';
 import { add, agg, bookingDrivers, calendarDrivers, driverKind, DRIVER_FIELDS, DRIVER_JOINS, loadCostSettings, nameKey, ownShare } from '../services/netEarnings';
+import { givenRides } from '../services/givenRides';
 import { weatherHours } from '../services/weather';
 import { getFlightStatus, normalizeFlightNumber, FlightStatus } from '../services/flightStatus';
 import { flightQuota, flightApiAllowed } from '../services/flightQuota';
@@ -382,6 +384,18 @@ router.get('/overview', authenticateAdmin, async (_req: AuthRequest, res: Respon
     now, drivers, forecast: fc, missed, receivables: recv, funnel: fun,
     events: events?.events ?? null, event_sources: events?.sources ?? null, custom_events: custom,
   });
+});
+
+router.get('/given', authenticateAdmin, async (_req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const today = berlinDateSql(0), [y, m] = today.split('-').map(Number);
+    const from = new Date(Date.UTC(y, m - 12, 1)).toISOString().slice(0, 10);
+    const includeCalendar = ((await getSetting('stats_include_calendar')) ?? '1') === '1';
+    res.json({ from, include_calendar: includeCalendar, rides: await givenRides(from, includeCalendar) });
+  } catch (error) {
+    console.error('[dashboard-widgets] given:', error);
+    res.status(500).json({ error: 'Abgegebene Fahrten konnten nicht geladen werden' });
+  }
 });
 
 router.get('/plan', authenticateAdmin, async (_req: AuthRequest, res: Response): Promise<void> => {

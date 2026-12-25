@@ -127,3 +127,12 @@ export type WeekPlan = {
   now: string; settings: DashSettings; can_write: boolean; calendar: boolean;
   entries: PlanEntry[]; conflicts: DriverPlan['conflicts']; choices: DriverChoice[]; weather: WeatherHour[];
 };
+
+/** GET /api/admin/dashboard-widgets/given: an Fremdfirmen abgegebene Fahrten nach Fahrttag, neueste zuerst. */
+export type GivenRide = {
+  /** Buchung oder null = steht nur im Kalender */
+  id: number | null; time: string; name: string; from: string | null; to: string | null; price: number | null; estimated: boolean; roundtrip: boolean;
+  /** abgegebener Teil des Preises */
+  given: number; firms: Array<{ name: string; given: number }>;
+};
+export type GivenRides = { from: string; include_calendar: boolean; rides: GivenRide[] };

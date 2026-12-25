@@ -20,6 +20,7 @@ import Archive from './Archive';
 import Attention from './Attention';
 import { NOBODY } from './Board';
 import Explorer, { View } from './Explorer';
+import GivenAway from './GivenAway';
 import { DayGoal, TomorrowCheck } from './Hero';
 import { difference, KpiCard, KpiId, TodayDetail, WeekDetail } from './Kpis';
 import { buildRides, euro, FilterKey, Ride, stateOf, sumRides } from './model';
@@ -30,12 +31,13 @@ const LAYOUT: LayoutEntry[] = [
   { id: 'kpis', w: 12 }, { id: 'quick', w: 12 }, { id: 'hero', w: 12 }, { id: 'attention', w: 12 }, { id: 'schedule', w: 12 },
   { id: 'charges', w: 6 }, { id: 'flights', w: 6 },
   { id: 'forecast', w: 3 }, { id: 'funnel', w: 3 }, { id: 'receivables', w: 3 }, { id: 'month', w: 3 },
+  { id: 'given', w: 12 },
   { id: 'events', w: 12 }, { id: 'archive', w: 12 }, { id: 'missed', w: 12 }, { id: 'capacity', w: 12 },
   { id: 'recent', w: 8 }, { id: 'reports', w: 4 },
 ];
 const LABELS: Record<string, string> = {
   quick: 'Schnellaktionen', hero: 'Tagesziel und Morgen', attention: 'Zu erledigen', schedule: 'Fahrplan', kpis: 'Kennzahlen und Verlauf', charges: 'Morgen abbuchen', flights: 'Flugstatus',
-  forecast: 'Monatsprognose', funnel: 'Website heute', receivables: 'Offene Forderungen', month: 'Monat im Überblick', events: 'Feiertage und Events', archive: 'Tagesarchiv', missed: 'Verpasste Kunden',
+  forecast: 'Monatsprognose', funnel: 'Website heute', receivables: 'Offene Forderungen', month: 'Monat im Überblick', given: 'Abgegebene Fahrten', events: 'Feiertage und Events', archive: 'Tagesarchiv', missed: 'Verpasste Kunden',
   capacity: 'Auslastung 7 Tage', recent: 'Letzte Buchungen', reports: 'Finanzamt, Vormonat, Gesamtumsatz',
 };
 const FIXED = ['attention', 'schedule'];
@@ -245,6 +247,7 @@ export default function Cockpit({ reloadToken, onOpenBooking, onShowCard, onChar
     funnel: <FunnelCard f={widgets?.funnel ?? null} />,
     receivables: <ReceivablesCard r={widgets?.receivables ?? null} onGoTab={onGoTab} />,
     month: <MonthOverview month={data.month} />,
+    given: <GivenAway now={now} reloadToken={round} onOpenBooking={onOpenBooking} />,
     events: widgets?.events ? <EventsStrip events={widgets.events} custom={widgets.custom_events || []} sources={widgets.event_sources} today={today} onSaved={loadWidgets} /> : null,
     archive: <Archive today={today} reloadToken={round} onOpenBooking={onOpenBooking} />,
     missed: <MissedCustomers data={widgets?.missed ?? null} onGoLive={() => onGoTab('live')} />,

@@ -967,6 +967,12 @@ export const adminApi = {
     return response.data;
   },
 
+  /** An Fremdfirmen abgegebene Fahrten der letzten 12 Monate und schon vergebene */
+  getGivenRides: async (): Promise<import('@/components/dashboard/types').GivenRides> => {
+    const response = await api.get('/admin/dashboard-widgets/given');
+    return response.data;
+  },
+
   saveDashSettings: async (patch: Partial<import('@/components/dashboard/types').DashSettings>): Promise<import('@/components/dashboard/types').DashSettings> => {
     const response = await api.put('/admin/dashboard-widgets/settings', patch);
     return response.data.settings;
