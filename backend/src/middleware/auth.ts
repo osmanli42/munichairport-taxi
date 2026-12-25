@@ -129,6 +129,15 @@ export async function authenticateAdmin(req: AuthRequest, res: Response, next: N
   }
 }
 
+/** Öffentliche Route: kommt die Anfrage aus einem Browser mit gültiger Admin-Anmeldung? Gleiche Prüfung wie authenticateAdmin, ohne abzuweisen. */
+export function isAdminRequest(req: Request): Promise<boolean> {
+  if (!req.headers.authorization) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const refuse = { status: () => ({ json: () => resolve(false) }) } as unknown as Response;
+    void authenticateAdmin(req, refuse, () => resolve(true));
+  });
+}
+
 export function generateToken(id: number, username: string, tokenVersion = 0): string {
   return jwt.sign({ id, username, tv: tokenVersion }, JWT_SECRET, { expiresIn: '24h' });
 }

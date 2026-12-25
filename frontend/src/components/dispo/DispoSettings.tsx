@@ -42,7 +42,7 @@ function Flights({ flights: { on, quota }, busy, onFlights }: { flights: DispoDa
 
 const SLOT_MODES: { mode: SlotMode; label: string; text: string }[] = [
   { mode: 'off', label: 'Kapalı', text: 'Hiçbir şey hesaplanmaz.' },
-  { mode: 'trial', label: 'Deneme', text: 'Müşteri bir şey görmez, sadece aşağıda sayılır.' },
+  { mode: 'trial', label: 'Deneme', text: 'Müşteri bir şey görmez, sadece aşağıda sayılır. Bu tarayıcıda admin girişin açıkken kutuyu sitede sadece sen görürsün, senin aramaların sayılmaz.' },
   { mode: 'on', label: 'Açık', text: 'O saatte 3 aracımız da doluysa müşteriye en yakın boş saat gösterilir. Kendi saatinde kalıp sipariş verebilir.' },
 ];
 function Choices<T extends string | number>({ label, value, options, busy, onPick }: { label: string; value: T; options: { value: T; label: string }[]; busy: boolean; onPick: (value: T) => void }) {

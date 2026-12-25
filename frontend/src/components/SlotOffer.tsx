@@ -2,8 +2,9 @@
 
 // Ergebnisseite: sind zur Wunschzeit alle eigenen Wagen unterwegs, die nächste freie Zeit vorschlagen. Der Server
 // antwortet nur, wenn der Admin es im Dispo-Tab angeschaltet hat; der Gast darf immer bei seiner Zeit bleiben.
+// Wer in diesem Browser als Admin angemeldet ist, sieht den Kasten schon in der Probe (preview).
 import { useEffect, useState } from 'react';
-import { Check, Clock } from 'lucide-react';
+import { Check, Clock, Eye } from 'lucide-react';
 
 const BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
 const API_URL = BASE.endsWith('/api') ? BASE : `${BASE}/api`;
@@ -34,26 +35,30 @@ const idOf = (o: Offer) => `${o.leg}|${o.date}|${o.time}`;
 export default function SlotOffer({ locale, out, back, passengers, onPick }: { locale: string; out: SlotTrip; back?: SlotTrip; passengers: number; onPick: (leg: Leg, time: string) => void }) {
   const t = TEXT[locale as keyof typeof TEXT] || TEXT.de;
   const question = JSON.stringify({ out, back, passengers });
-  const [found, setFound] = useState<{ question: string; offers: Offer[] } | null>(null);
+  const [found, setFound] = useState<{ question: string; offers: Offer[]; preview: boolean } | null>(null);
   const [picked, setPicked] = useState<{ leg: Leg; date: string; time: string } | null>(null);
 
   useEffect(() => {
-    let visitor: string | null = null;
-    try { visitor = localStorage.getItem('mt_visitor_id'); } catch { /* ohne Speicher kein Vorschlag */ }
-    if (!visitor) return;
     let gone = false;
-    fetch(`${API_URL}/slots`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...JSON.parse(question), visitor_id: visitor }) })
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (!gone && Array.isArray(d?.offers)) setFound({ question, offers: d.offers.filter((o: Offer) => !kept().includes(idOf(o))) }); })
-      .catch(() => {});
-    return () => { gone = true; };
+    // einen Takt später: beim allerersten Aufruf legt VisitorTracker die Besucher-ID im selben Durchgang an
+    const start = setTimeout(() => {
+      let visitor: string | null = null, admin: string | null = null;
+      try { visitor = localStorage.getItem('mt_visitor_id'); admin = localStorage.getItem('admin_token'); } catch { /* ohne Speicher kein Vorschlag */ }
+      if (!visitor && !admin) return;
+      fetch(`${API_URL}/slots`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(admin && { Authorization: `Bearer ${admin}` }) }, body: JSON.stringify({ ...JSON.parse(question), visitor_id: visitor }) })
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => { if (!gone && Array.isArray(d?.offers)) setFound({ question, preview: !!d.preview, offers: d.offers.filter((o: Offer) => d.preview || !kept().includes(idOf(o))) }); })
+        .catch(() => {});
+    }, 0);
+    return () => { gone = true; clearTimeout(start); };
   }, [question]);
 
+  const preview = !!found?.preview;
   function answer(o: Offer, choice: 'moved' | 'kept') {
-    fetch(`${API_URL}/slots/answer`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visitor_id: localStorage.getItem('mt_visitor_id'), date: o.date, leg: o.leg, time: o.time, answer: choice }) }).catch(() => {});
+    if (!preview) fetch(`${API_URL}/slots/answer`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visitor_id: localStorage.getItem('mt_visitor_id'), date: o.date, leg: o.leg, time: o.time, answer: choice }) }).catch(() => {});
     setFound(f => f && { ...f, offers: f.offers.filter(x => x !== o) });
     if (choice === 'moved') { setPicked({ leg: o.leg, date: o.date, time: o.free }); onPick(o.leg, o.free); return; }
-    try { sessionStorage.setItem(KEPT, JSON.stringify([...kept(), idOf(o)].slice(-20))); } catch { /* dann eben beim nächsten Laden noch einmal */ }
+    if (!preview) try { sessionStorage.setItem(KEPT, JSON.stringify([...kept(), idOf(o)].slice(-20))); } catch { /* dann eben beim nächsten Laden noch einmal */ }
   }
 
   const offers = found?.question === question ? found.offers : [];
@@ -71,6 +76,7 @@ export default function SlotOffer({ locale, out, back, passengers, onPick }: { l
           <div className="flex min-w-0 flex-1 items-start gap-3">
             <Clock size={22} className="mt-0.5 shrink-0 text-primary-800" aria-hidden />
             <div>
+              {preview && <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-primary-800"><Eye size={14} className="shrink-0" aria-hidden /> Deneme: bu kutuyu sadece sen görüyorsun.</p>}
               <p className="text-base font-bold leading-snug text-gray-900">{o.leg === 'back' && t.back}{t.full(o.time)} {t.free(o.free)}</p>
               <p className="mt-1 text-sm text-gray-600">{t.still(o.time)}</p>
             </div>

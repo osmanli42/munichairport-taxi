@@ -1,5 +1,7 @@
-// Freie Abholzeit für die Ergebnisseite (services/slotOffer.ts). Öffentlich; antwortet nur, wenn der Admin es angeschaltet hat.
+// Freie Abholzeit für die Ergebnisseite (services/slotOffer.ts). Öffentlich; antwortet nur, wenn der Admin es
+// angeschaltet hat. Ein angemeldeter Admin sieht den Vorschlag schon in der Probe (preview) und wird nicht gezählt.
 import { Router, Request, Response } from 'express';
+import { isAdminRequest } from '../middleware/auth';
 import { berlinDateSql } from '../utils/berlinTime';
 import { getClientIp } from '../utils/ipGeo';
 import { isRateLimited, registerFailure } from '../utils/rateLimit';
@@ -20,12 +22,12 @@ function legOf(leg: 'out' | 'back', b: any): SlotLeg | null {
 }
 
 router.post('/', async (req: Request, res: Response): Promise<void> => {
-  const visitor = visitorOf(req.body?.visitor_id), key = `slots:${getClientIp(req)}`;
+  const admin = await isAdminRequest(req), visitor = admin ? null : visitorOf(req.body?.visitor_id), key = `slots:${getClientIp(req)}`;
   const legs = [legOf('out', req.body?.out), legOf('back', req.body?.back)].filter((l): l is SlotLeg => !!l);
-  if (!visitor || !legs.length || isRateLimited(key, PER_HOUR)) { res.json({ offers: [] }); return; }
+  if ((!visitor && !admin) || !legs.length || isRateLimited(key, PER_HOUR)) { res.json({ offers: [] }); return; }
   registerFailure(key, 3_600_000); // zählt jede Anfrage
   try {
-    res.json({ offers: await offersFor(visitor, legs, Number(req.body?.passengers) > 4) });
+    res.json(await offersFor(visitor, legs, Number(req.body?.passengers) > 4));
   } catch (e: any) {
     console.error('[slots]', e?.message || e);
     res.json({ offers: [] });

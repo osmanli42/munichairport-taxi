@@ -1,6 +1,7 @@
 // Sind zur Wunschzeit alle eigenen Wagen unterwegs, bekommt der Gast auf /ergebnisse die nächste freie Zeit vorgeschlagen.
 // Gerechnet wird mit dem Plan des Dispo-Tabs (dispo.slotFor). Er darf immer bei seiner Zeit bleiben; dann steht in der
-// Admin-Nachricht zur Buchung, dass ein Partner nötig ist. Probe (Standard) = nur zählen, der Gast sieht nichts.
+// Admin-Nachricht zur Buchung, dass ein Partner nötig ist. Probe (Standard) = nur zählen, der Gast sieht nichts; nur wer im
+// selben Browser als Admin angemeldet ist, sieht den Vorschlag schon.
 import { query, run } from '../db';
 import { berlinDateSql, berlinEpoch } from '../utils/berlinTime';
 import { demandSettings, directionOf, ridesNear } from './demandPace';
@@ -61,11 +62,12 @@ export async function checkSlot(l: SlotLeg, van: boolean, max: number, minAdvanc
 }
 
 export interface SlotOffer { leg: 'out' | 'back'; date: string; time: string; free: string }
-/** Vorschläge für eine Suche; jede volle Zeit wird je Besucher einmal gezählt. Leer, solange der Gast nichts sehen soll. */
-export async function offersFor(visitor: string, legs: SlotLeg[], van: boolean): Promise<SlotOffer[]> {
+/** Vorschläge für eine Suche; jede volle Zeit wird je Besucher einmal gezählt. Leer, solange der Gast nichts sehen soll. visitor null = Admin: sieht ihn auch in der Probe und zählt nie. */
+export async function offersFor(visitor: string | null, legs: SlotLeg[], van: boolean): Promise<{ offers: SlotOffer[]; preview: boolean }> {
   const { mode, max, always, days } = await slotSettings();
-  if (mode === 'off') return [];
-  const shows = (date: string) => mode === 'on' && (always || days.includes(date));
+  const preview = visitor === null && mode === 'trial';
+  if (mode === 'off') return { offers: [], preview };
+  const shows = (date: string) => (mode === 'on' || preview) && (always || days.includes(date));
   const [adv] = await query<{ setting_value: string }>(`SELECT setting_value FROM settings WHERE setting_key = 'min_advance_hours'`);
   const hits = await Promise.all(legs.map(l => checkSlot(l, van, max, Number(adv?.setting_value) || 1.5)));
   const offers: SlotOffer[] = [];
@@ -75,11 +77,11 @@ export async function offersFor(visitor: string, legs: SlotLeg[], van: boolean):
     // Hin- und Rückfahrt am selben Tag dürfen sich nicht überholen
     const other = legs.find(o => o !== l && o.date === l.date);
     if (hit.free !== null && other && (l.leg === 'out' ? hit.free >= other.minute : hit.free <= other.minute)) hit.free = null;
-    await run(`INSERT INTO slot_offers (visitor_id, ride_date, leg, wanted, offered, shown) VALUES (?, ?, ?, ?, ?, ?)
+    if (visitor) await run(`INSERT INTO slot_offers (visitor_id, ride_date, leg, wanted, offered, shown) VALUES (?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE offered = VALUES(offered), shown = GREATEST(shown, VALUES(shown))`, [visitor, l.date, l.leg, l.minute, hit.free, shows(l.date) && hit.free !== null ? 1 : 0]);
     if (shows(l.date) && hit.free !== null) offers.push({ leg: l.leg, date: l.date, time: hhmm(l.minute), free: hhmm(hit.free) });
   }
-  return offers;
+  return { offers, preview };
 }
 
 export async function answerSlot(visitor: string, date: string, leg: 'out' | 'back', minute: number, answer: 'moved' | 'kept'): Promise<void> {
