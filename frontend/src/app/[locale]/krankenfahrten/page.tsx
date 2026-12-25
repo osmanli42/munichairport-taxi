@@ -5,6 +5,7 @@ import {
   MessageCircle, Phone, Plane, ShieldCheck, Star, Stethoscope, UserRound, Users, X,
 } from 'lucide-react';
 import { CONTACT_INFO } from '@/lib/utils';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Krankenfahrten (seated patient transport): for patients, statutory health insurers (Muster 4),
@@ -429,6 +430,7 @@ export default function KrankenfahrtenPage({ params }: Props) {
           <p className="mt-6 text-sm text-white/70">{CONTACT_INFO.email}</p>
         </div>
       </section>
+      <SeoExtras locale={l} path="/krankenfahrten" />
     </div>
   );
 }

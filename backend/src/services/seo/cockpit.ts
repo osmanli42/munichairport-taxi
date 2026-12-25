@@ -34,10 +34,10 @@ async function todos(kw: Awaited<ReturnType<typeof keywordBoard>>): Promise<Todo
   ]);
   const closed = new Set(states.map((s) => s.task_key));
   const out: Todo[] = [];
-  const weight: Record<string, number> = { revert_meta: 96, notice: 70, index_request: 88, indexnow: 82, track_keyword: 62, set_meta: 74 };
+  const weight: Record<string, number> = { revert_meta: 96, notice: 70, index_request: 88, indexnow: 82, track_keyword: 62, set_meta: 74, add_links: 72, redirect: 80 };
   for (const a of actions) {
     const payload = (() => { try { return JSON.parse(a.payload); } catch { return {}; } })();
-    out.push({ id: `a${a.id}`, source: 'action', title: a.title, detail: a.error ? `Olmadı: ${a.error}` : a.kind === 'set_meta' ? `${a.target} · ${a.reason}` : a.reason, impact: weight[a.kind] || 60, tab: 'autopilot', target: a.target, action: { ...a, payload } });
+    out.push({ id: `a${a.id}`, source: 'action', title: a.title, detail: a.error ? `Olmadı: ${a.error}` : ['set_meta', 'add_links', 'redirect'].includes(a.kind) ? `${a.target} · ${a.reason}` : a.reason, impact: weight[a.kind] || 60, tab: 'autopilot', target: a.target, action: { ...a, payload } });
   }
   const add = (key: string, t: Omit<Todo, 'id' | 'task_key'>) => { const k = sha(key); if (!closed.has(k)) out.push({ id: `t${k}`, task_key: k, ...t }); };
   if (foreign.length) {
@@ -74,7 +74,7 @@ export async function cockpit(days: number) {
   const [totals, organic, positions, kw, index, changes, cfg, proposed] = await Promise.all([
     gscTotals(days), organicSplit(days), positionDistribution(days), keywordBoard(days),
     query<any>(`SELECT DATE_FORMAT(date, '%Y-%m-%d') AS date, total, indexed FROM seo_index_daily ORDER BY date DESC LIMIT 95`),
-    query<any>(`SELECT DATE_FORMAT(decided_at, '%Y-%m-%d') AS date, COUNT(*) AS n, MIN(title) AS title FROM seo_actions WHERE status = 'applied' AND kind IN ('set_meta', 'index_request', 'indexnow') AND decided_at >= NOW() - INTERVAL 95 DAY GROUP BY date`),
+    query<any>(`SELECT DATE_FORMAT(decided_at, '%Y-%m-%d') AS date, COUNT(*) AS n, MIN(title) AS title FROM seo_actions WHERE status = 'applied' AND kind IN ('set_meta', 'add_links', 'add_section', 'hide_page', 'redirect', 'index_request', 'indexnow') AND decided_at >= NOW() - INTERVAL 95 DAY GROUP BY date`),
     autopilotConfig(), proposedCount(),
   ]);
   const ix = index[0] || null;

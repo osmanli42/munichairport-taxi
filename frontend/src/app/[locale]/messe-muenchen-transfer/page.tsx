@@ -4,6 +4,7 @@ import { ArrowRight, BadgeCheck, Building2, CalendarClock, Car, Check, Clock, Fi
 import { CONTACT_INFO } from '@/lib/utils';
 import CityBooking from '@/components/city/CityBooking';
 import { DESTS, quote, eur } from '@/lib/guideQuote';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Guide: Munich Airport ↔ Messe München (Riem) taxi transfer for trade-fair visitors and exhibitors.
@@ -264,6 +265,7 @@ export default async function MesseTransferPage({ params }: Props) {
           <Link href={`${prefix}/munich-airport-to-city-centre`} className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-primary-900 hover:underline">{t.more} <ArrowRight size={14} /></Link>
         </section>
       </div>
+      <SeoExtras locale={l} path="/messe-muenchen-transfer" />
     </div>
   );
 }

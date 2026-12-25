@@ -9,6 +9,7 @@ import {
   Trophy, MessageCircle, ArrowRight, BadgeCheck, Car,
 } from 'lucide-react';
 import { aboutDesign, contactExtraIcons } from './aboutDesign';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 async function baseMetadata({
@@ -234,6 +235,7 @@ export default function AboutPage() {
       </section>
 
       <AboutGuide locale={locale} />
+      <SeoExtras locale={locale} path="/about" />
     </div>
   );
 }

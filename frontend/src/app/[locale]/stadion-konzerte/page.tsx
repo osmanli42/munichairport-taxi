@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ArrowRight, Check, Clock, MapPin, MessageCircle, Phone, Ticket, Users } from 'lucide-react';
 import { CONTACT_INFO } from '@/lib/utils';
 import { DESTS, quote, eur } from '@/lib/guideQuote';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Stadium & concert transfer (Allianz Arena, Olympiapark, SAP Garden, Zenith …): outward trip
@@ -205,6 +206,7 @@ export default async function StadionKonzertePage({ params }: Props) {
           <Link href={`${prefix}/leistungen`} className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-primary-900 hover:underline">{t.services} <ArrowRight size={14} /></Link>
         </section>
       </div>
+      <SeoExtras locale={l} path="/stadion-konzerte" />
     </div>
   );
 }

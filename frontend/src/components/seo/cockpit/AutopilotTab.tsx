@@ -39,7 +39,7 @@ export default function AutopilotTab() {
       <Box title={`Onayını bekleyenler${d.queue.length ? ` (${d.queue.length})` : ''}`} right={d.queue.length > 1 ? <button type="button" onClick={() => open({ kind: 'action', action: d.queue[0], queue: d.queue })} className={BTN.plain}>Sırayla incele<ChevronRight size={15} aria-hidden /></button> : undefined}>
         {!d.queue.length ? <Nothing>Bekleyen öneri yok.</Nothing> : <ul className="divide-y divide-gray-100">{d.queue.map((a: Action) => (
           <li key={a.id} className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50 sm:px-5">
-            <button type="button" onClick={() => open({ kind: 'action', action: a })} className={cn('min-w-0 flex-1 rounded text-left', FOCUS)}><span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-gray-900">{a.kind === 'set_meta' ? a.target : a.title}{a.status === 'failed' && <StatusTag a={a} />}</span><span className="line-clamp-2 break-words text-sm text-gray-600">{a.error || (a.kind === 'set_meta' ? `${a.title}. ${(a.reason || '').replace(/^./, (c) => c.toLocaleUpperCase('tr'))}` : a.reason?.replace(/\n/g, ' · '))}</span></button>
+            <button type="button" onClick={() => open({ kind: 'action', action: a })} className={cn('min-w-0 flex-1 rounded text-left', FOCUS)}><span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-gray-900">{['set_meta', 'add_links', 'redirect'].includes(a.kind) ? a.target : a.title}{a.status === 'failed' && <StatusTag a={a} />}</span><span className="line-clamp-2 break-words text-sm text-gray-600">{a.error || (['set_meta', 'add_links', 'redirect'].includes(a.kind) ? `${a.title}. ${(a.reason || '').replace(/^./, (c) => c.toLocaleUpperCase('tr'))}` : a.reason?.replace(/\n/g, ' · '))}</span></button>
             <button type="button" onClick={() => void run(`r${a.id}`, () => act(a.id, 'reject'), 'Öneri reddedildi.')} aria-label={`Reddet: ${a.title}`} title="Reddet" className={cn(BTN.icon, 'hidden sm:inline-flex')}>{busy === `r${a.id}` ? <Spin on /> : <X size={16} />}</button>
             <button type="button" onClick={() => open({ kind: 'action', action: a, queue: d.queue })} className={BTN.plain}>İncele<ChevronRight size={15} aria-hidden /></button>
           </li>))}</ul>}
@@ -58,7 +58,7 @@ export default function AutopilotTab() {
         <Box title="Yapılanlar" sub="Başlık değişikliklerinin etkisi 28 gün önce ve sonra karşılaştırılır.">
           {!d.log.length ? <Nothing>Henüz bir değişiklik yok.</Nothing> : <><ul className="divide-y divide-gray-100">{d.log.slice(0, log).map((a: Action) => (
             <li key={a.id} className="flex items-start gap-3 px-4 py-3 sm:px-5"><button type="button" onClick={() => open({ kind: 'action', action: a })} className={cn('min-w-0 flex-1 rounded text-left', FOCUS)}><span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-gray-900">{a.title}<StatusTag a={a} />{a.payload?.auto && <Tag tone="info">otomatik</Tag>}</span><span className="block break-words text-sm text-gray-600">{a.kind === 'set_meta' ? a.target : a.target.slice(0, 120)}, {dayTime(a.decided_at)}</span><Effect a={a} /></button>
-              {a.status === 'applied' && ['set_meta', 'track_keyword', 'index_request'].includes(a.kind) && <button type="button" title="Geri al" aria-label={`Geri al: ${a.title}`} disabled={!!busy} onClick={() => void run(`u${a.id}`, () => act(a.id, 'revert'), 'Geri alındı.')} className={BTN.icon}>{busy === `u${a.id}` ? <Spin on /> : <RotateCcw size={16} />}</button>}</li>))}</ul>
+              {a.status === 'applied' && ['set_meta', 'add_links', 'add_section', 'hide_page', 'redirect', 'track_keyword', 'index_request'].includes(a.kind) && <button type="button" title="Geri al" aria-label={`Geri al: ${a.title}`} disabled={!!busy} onClick={() => void run(`u${a.id}`, () => act(a.id, 'revert'), 'Geri alındı.')} className={BTN.icon}>{busy === `u${a.id}` ? <Spin on /> : <RotateCcw size={16} />}</button>}</li>))}</ul>
             {d.log.length > log && <div className="border-t border-gray-100 p-3 text-center"><button type="button" onClick={() => setLog(log + 20)} className={BTN.plain}>Daha fazla göster</button></div>}</>}
         </Box>
         <Box title={<span className="inline-flex items-center gap-2"><ShieldCheck size={18} className="text-emerald-700" aria-hidden />Sınırlar</span>}>
@@ -66,13 +66,19 @@ export default function AutopilotTab() {
             <label className="flex items-center justify-between gap-3"><span className="text-gray-800">Günde en fazla otomatik değişiklik</span><select value={cfg.maxPerDay} onChange={(e) => save({ maxPerDay: Number(e.target.value) })} className={cn('min-h-[40px] rounded-lg border border-gray-300 bg-white px-3 font-semibold', FOCUS)}>{[1, 2, 3, 5, 10].map((n) => <option key={n}>{n}</option>)}</select></label>
             <Protected paths={cfg.protectedPaths} save={(protectedPaths) => save({ protectedPaths })} />
             <div className="flex items-start justify-between gap-3 border-t border-gray-100 pt-4"><span><b className="font-semibold text-gray-900">Başlık değişiklikleri sitede geçerli</b><span className="block text-gray-600">Kapatırsan bütün sayfalar hemen kendi eski metnine döner.</span></span><Toggle on={d.overrides_enabled} label="Başlık değişiklikleri sitede geçerli" onChange={(on) => void run('ov', () => api('/overrides-enabled', 'PUT', { on }), on ? 'Değişiklikler yeniden geçerli.' : 'Site kendi metinlerini gösteriyor.')} /></div>
-            <p className="border-t border-gray-100 pt-4 text-gray-600">Otopilot fiyatlara, sayfa içeriğine, reklamlara ve başka sitelere dokunmaz.</p>
+            <Switch on={d.switches.extras} label="Sayfa ekleri sitede geçerli" text="Eklediğin linkler ve bölümler ile Google'dan gizlenen sayfalar. Kapatırsan site eski hâline döner." onChange={(extras) => void run('sw', () => api('/switches', 'PUT', { extras }), extras ? 'Sayfa ekleri açık.' : 'Sayfa ekleri kapalı.')} />
+            <Switch on={d.switches.redirects} label="Yönlendirmeler geçerli" text="Kapatırsan eski adresler yeniden hata sayfası gösterir." onChange={(redirects) => void run('sw', () => api('/switches', 'PUT', { redirects }), redirects ? 'Yönlendirmeler açık.' : 'Yönlendirmeler kapalı.')} />
+            <p className="border-t border-gray-100 pt-4 text-gray-600">Otopilot fiyatlara, yazılı metinlere, reklamlara ve başka sitelere dokunmaz.</p>
           </div>
         </Box>
       </div>
     </div>
   );
 }
+
+const Switch = ({ on, label, text, onChange }: { on: boolean; label: string; text: string; onChange: (v: boolean) => void }) => (
+  <div className="flex items-start justify-between gap-3 border-t border-gray-100 pt-4"><span><b className="font-semibold text-gray-900">{label}</b><span className="block text-gray-600">{text}</span></span><Toggle on={on} label={label} onChange={onChange} /></div>
+);
 
 function Effect({ a }: { a: Action }) {
   const e = a.effect, i = a.index_effect;

@@ -4,8 +4,9 @@
 //
 // Limits that always hold, also in auto mode: the main switch, at most N changes a day, protected
 // pages are never changed, checkMeta() must pass, paid services stop at their monthly limit. Rules
-// can only touch title/description, the list of followed keywords and notifications to search
-// engines — never prices, page content or links on other websites.
+// can only touch title/description, links between our own pages, redirects of addresses that do not
+// exist, the list of followed keywords and notifications to search engines — never prices, written
+// text or other websites.
 
 import crypto from 'crypto';
 import { query, run } from '../../db';
@@ -16,19 +17,22 @@ import { suggestMeta } from './ai';
 import { getConfig, setConfig } from './config';
 import { indexNowLast, pendingUrls, submitIndexNow } from './indexnow';
 import { mail, trackedKeywordList } from './insights';
+import { checkHide, checkLinks, checkRedirect, checkSection, cleanPath, getExtra, linkSources, notFoundList, putExtra, putLinks, putRedirect, removeExtra, removeLinks, removeRedirect, weakPages } from './extras';
 import { adsTerms, checkSerp, cleanKeyword, groupOf, refreshMetrics, setTracked, variantKey } from './keywords';
 import { organicSplit } from './organic';
 import { checkMeta, editable, getOverride, localeOf, putOverride, removeOverride, shortenDescription, shortenTitle, toTemplate } from './overrides';
 import { Capability, CAPABILITY_LABELS, capabilities, fetchRefDomains } from './providers';
 
 export type Mode = 'off' | 'suggest' | 'auto';
-export type RuleId = 'meta_fix' | 'ctr_boost' | 'keyword_watch' | 'index_push' | 'indexnow' | 'effect_guard' | 'rank_check' | 'metrics_refresh' | 'backlink_watch' | 'weekly_report';
+export type RuleId = 'meta_fix' | 'ctr_boost' | 'link_boost' | 'redirect_fix' | 'keyword_watch' | 'index_push' | 'indexnow' | 'effect_guard' | 'rank_check' | 'metrics_refresh' | 'backlink_watch' | 'weekly_report';
 type RuleDef = { id: RuleId; name: string; what: string; modes: Mode[]; initial: Mode; needs?: Capability; every: string; group: 'pages' | 'google' | 'data' };
 
 export const RULES: RuleDef[] = [
   { id: 'meta_fix', group: 'pages', name: 'Uzun başlık ve açıklamaları kısalt', what: 'Google\'ın sonunu kestiği başlık ve açıklamalar için kısa bir sürüm hazırlar.', modes: ['off', 'suggest', 'auto'], initial: 'suggest', every: 'Her gün' },
   { id: 'ctr_boost', group: 'pages', name: 'Az tıklanan sayfaya yeni başlık yaz', what: 'İlk 15 sırada olup az tıklanan sayfalar için yeni başlık önerir.', modes: ['off', 'suggest', 'auto'], initial: 'suggest', needs: 'ai', every: 'Her gün' },
   { id: 'effect_guard', group: 'pages', name: 'Zarar eden değişikliği geri al', what: 'Yeni başlıktan 28 gün sonra tıklamalar belirgin düştüyse eski metne döner.', modes: ['off', 'suggest', 'auto'], initial: 'suggest', every: 'Her gün' },
+  { id: 'link_boost', group: 'pages', name: 'Yalnız kalan sayfalara link ver', what: 'Üçten az sayfanın link verdiği sayfalara benzer sayfalardan link ekler.', modes: ['off', 'suggest', 'auto'], initial: 'suggest', every: 'Her gün' },
+  { id: 'redirect_fix', group: 'pages', name: 'Olmayan adresleri doğru sayfaya gönder', what: 'Ziyaretçilerin veya Google\'ın aradığı eski adresler için uygun sayfayı bulur ve yönlendirir.', modes: ['off', 'suggest', 'auto'], initial: 'suggest', every: 'Her gün' },
   { id: 'index_push', group: 'google', name: 'Google\'a yeniden taratılacak sayfaları seç', what: 'Google\'ın eski hâliyle bildiği sayfalardan her gün en önemli 10 tanesini listeler. Google\'a isteği sen gönderirsin, bunun için otomatik yol yok.', modes: ['off', 'suggest'], initial: 'suggest', every: 'Her gün' },
   { id: 'indexnow', group: 'google', name: 'Değişen sayfaları Bing\'e bildir', what: 'Yeni ve değişen sayfaları Bing, DuckDuckGo, Ecosia ve Yahoo\'ya anında haber verir. Ücretsiz.', modes: ['off', 'suggest', 'auto'], initial: 'suggest', every: 'Her gün' },
   { id: 'keyword_watch', group: 'data', name: 'Değerli yeni kelimeleri takibe al', what: 'Reklamda sipariş getiren veya Google\'da yeni görünen kelimeleri takip listesine ekler.', modes: ['off', 'suggest', 'auto'], initial: 'suggest', every: 'Pazartesi' },
@@ -61,7 +65,7 @@ export async function saveAutopilotConfig(p: Partial<AutopilotConfig>): Promise<
 
 // ---- Queue -----------------------------------------------------------------------------------------
 
-type Draft = { rule: RuleId | 'manual'; kind: 'set_meta' | 'track_keyword' | 'indexnow' | 'index_request' | 'revert_meta' | 'notice'; target: string; title: string; reason: string; payload: any; key: string };
+type Draft = { rule: RuleId | 'manual'; kind: 'set_meta' | 'add_links' | 'add_section' | 'hide_page' | 'redirect' | 'track_keyword' | 'indexnow' | 'index_request' | 'revert_meta' | 'notice'; target: string; title: string; reason: string; payload: any; key: string };
 const sha = (s: string) => crypto.createHash('sha1').update(s).digest('hex');
 const parse = (v: string | null) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
 const REJECT_DAYS = 90; // a rejected proposal does not come back for this long
@@ -83,7 +87,7 @@ const toAction = (r: any) => ({ ...r, payload: parse(r.payload), before: parse(r
 const one = async (id: number) => { const [r] = await query<any>(`${SELECT} WHERE id = ?`, [id]); if (!r) throw new Error('Kayıt bulunamadı'); return toAction(r); };
 
 /** Carries out one proposal. `edit` = text the admin changed before approving. */
-export async function applyAction(id: number, edit?: { title?: string; description?: string }) {
+export async function applyAction(id: number, edit?: { title?: string; description?: string; label?: string; from?: string[]; to?: string }) {
   const a = await one(id);
   if (a.status !== 'proposed' && a.status !== 'failed') throw new Error('Bu öneri zaten işlendi');
   let before: any = null;
@@ -96,6 +100,25 @@ export async function applyAction(id: number, edit?: { title?: string; descripti
       const o = await getOverride(a.target);
       before = o ? { title: o.title, description: o.description, action_id: o.action_id } : null;
       await putOverride(a.target, payload.title, payload.description, id);
+    } else if (a.kind === 'add_links') {
+      payload = { ...payload, label: edit?.label ?? payload.label, from: edit?.from ?? payload.from };
+      await checkLinks(a.target, payload.label, payload.from);
+      await putLinks(a.target, payload.label, payload.from, id);
+    } else if (a.kind === 'add_section') {
+      const c = checkSection(a.target, payload);
+      if (c.errors.length) throw new Error(c.errors[0]);
+      before = await getExtra(a.target, 'section');
+      await putExtra(a.target, 'section', { heading: payload.heading.trim(), text: payload.text.trim() }, id);
+    } else if (a.kind === 'hide_page') {
+      checkHide(a.target);
+      if (await getExtra(a.target, 'hidden')) throw new Error('Bu sayfa zaten gizli');
+      await putExtra(a.target, 'hidden', {}, id);
+    } else if (a.kind === 'redirect') {
+      payload = { ...payload, to: edit?.to ?? payload.to };
+      const from = await checkRedirect(cleanPath(a.target), payload.to);
+      const [old] = await query<any>(`SELECT to_path, action_id FROM seo_redirects WHERE from_path = ?`, [from]);
+      before = old || null;
+      await putRedirect(from, payload.to, id);
     } else if (a.kind === 'track_keyword') {
       for (const k of payload.keywords) await setTracked(k, true);
     } else if (a.kind === 'indexnow') {
@@ -133,6 +156,23 @@ export async function revertAction(id: number) {
     if (o && o.action_id !== id) throw new Error('Bu sayfa sonradan yeniden değiştirildi. Önce en son değişikliği geri al.');
     if (a.before) await putOverride(a.target, a.before.title, a.before.description, a.before.action_id ?? null);
     else await removeOverride(a.target);
+  } else if (a.kind === 'add_links') {
+    await removeLinks(id);
+  } else if (a.kind === 'add_section') {
+    const x = await getExtra(a.target, 'section');
+    if (x && x.action_id !== id) throw new Error('Bu bölüm sonradan yeniden değiştirildi. Önce en son değişikliği geri al.');
+    if (a.before) await putExtra(a.target, 'section', a.before.payload, a.before.action_id ?? null);
+    else await removeExtra(a.target, 'section');
+  } else if (a.kind === 'hide_page') {
+    const x = await getExtra(a.target, 'hidden');
+    if (x && x.action_id !== id) throw new Error('Bu sayfa sonradan yeniden gizlendi. Önce en son değişikliği geri al.');
+    await removeExtra(a.target, 'hidden');
+  } else if (a.kind === 'redirect') {
+    const from = cleanPath(a.target)!;
+    const [x] = await query<any>(`SELECT action_id FROM seo_redirects WHERE from_path = ?`, [from]);
+    if (x && x.action_id !== id) throw new Error('Bu yönlendirme sonradan değiştirildi. Önce en son değişikliği geri al.');
+    if (a.before) await putRedirect(from, a.before.to_path, a.before.action_id);
+    else await removeRedirect(from);
   } else if (a.kind === 'track_keyword') {
     for (const k of a.payload.keywords) await setTracked(k, false);
   } else if (a.kind === 'index_request') {
@@ -150,6 +190,13 @@ export async function setMetaByAdmin(path: string, title: string, description: s
   if (c.errors.length) throw new Error(c.errors[0]);
   const id = await insert({ rule: 'manual', kind: 'set_meta', target: path, title: 'Başlık elle değiştirildi', reason: '', payload: { title, description }, key: `${path}|${Date.now()}` }, 'admin');
   return applyAction(id!);
+}
+
+/** Changes made by hand on a page: same log and undo as the autopilot's. */
+export async function changeByAdmin(kind: 'add_links' | 'add_section' | 'hide_page' | 'redirect', target: string, payload: any) {
+  const title = { add_links: 'Sayfaya iç link verildi', add_section: 'Sayfaya bölüm eklendi', hide_page: 'Sayfa Google\'dan gizlendi', redirect: 'Eski adres yönlendirildi' }[kind];
+  const id = await insert({ rule: 'manual', kind, target, title, reason: '', payload, key: `${target}|${Date.now()}` }, 'admin');
+  try { return await applyAction(id!); } catch (e) { await run(`DELETE FROM seo_actions WHERE id = ? AND status = 'failed'`, [id]); throw e; } // a refused form is not a failed job
 }
 
 // ---- Effect before / after ---------------------------------------------------------------------------
@@ -248,6 +295,26 @@ const RUNNERS: Record<RuleId, (c: Ctx) => Promise<Draft[] | void>> = {
       out.push({ rule: 'effect_guard', kind: 'revert_meta', target: a.target, title: 'Yeni başlık daha az tıklanıyor, eskisine dön', reason: `Önce ${e.before.clicks} tıklama / ${e.before.impressions} gösterim, sonra ${e.after.clicks} / ${e.after.impressions} (${e.days} gün).`, payload: { action_id: a.id, title: a.before?.title || null, old: a.payload }, key: `revert|${a.id}` });
     }
     return out;
+  },
+
+  async link_boost({ cfg }) {
+    const out: Draft[] = [];
+    for (const path of await weakPages()) {
+      if (out.length >= 10) break;
+      if (isProtected(cfg, path)) continue;
+      const s = await linkSources(path);
+      const from = s.suggestions.filter((x) => !isProtected(cfg, x.path)).slice(0, 3).map((x) => x.path);
+      if (from.length < 2) continue;
+      out.push({ rule: 'link_boost', kind: 'add_links', target: path, title: 'Bu sayfaya benzer sayfalardan link ver', reason: 'Sitede bu sayfaya üçten az sayfa link veriyor. Google böyle sayfaları önemsiz sayar ve seyrek tarar.', payload: { label: s.label, from }, key: path });
+    }
+    return out;
+  },
+
+  async redirect_fix() {
+    const { missing } = await notFoundList();
+    return missing.filter((m) => !m.ignored && m.match?.sure && (m.engines >= 1 || m.visitors >= 3)).slice(0, 10).map((m) => ({
+      rule: 'redirect_fix' as const, kind: 'redirect' as const, target: m.path, title: 'Olmayan adresi doğru sayfaya gönder', reason: `${m.visitors} ziyaretçi ve ${m.engines} arama motoru isteği geldi, sayfa yok.${m.referrer ? ` Link veren: ${m.referrer}` : ''}`, payload: { to: m.match!.to }, key: m.path,
+    }));
   },
 
   async index_push() {

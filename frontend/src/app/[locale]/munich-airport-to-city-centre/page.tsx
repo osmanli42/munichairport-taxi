@@ -4,6 +4,7 @@ import { ArrowRight, BadgeCheck, Bus, Car, Check, Clock, Luggage, MapPin, Phone,
 import { CONTACT_INFO } from '@/lib/utils';
 import CityBooking from '@/components/city/CityBooking';
 import { DESTS, quote, eur } from '@/lib/guideQuote';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Guide: Munich Airport → city centre (taxi vs S-Bahn vs bus). Public-transport facts from
@@ -298,6 +299,7 @@ export default async function AirportToCityPage({ params }: Props) {
         </section>
         <p className="pb-8 text-[11px] text-gray-400">{t.sources}</p>
       </div>
+      <SeoExtras locale={l} path="/munich-airport-to-city-centre" />
     </div>
   );
 }

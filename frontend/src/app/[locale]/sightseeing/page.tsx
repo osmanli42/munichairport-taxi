@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRight, Camera, Car, Check, Clock, Hourglass, MapPin, MessageCircle, Phone, Plane, Route, Users } from 'lucide-react';
 import { CONTACT_INFO } from '@/lib/utils';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Sightseeing & day trips by taxi from Munich / Munich Airport. Price per trip on request
@@ -269,6 +270,7 @@ export default function SightseeingPage({ params }: Props) {
           <Link href={`${prefix}/leistungen`} className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-primary-900 hover:underline">{t.services} <ArrowRight size={14} /></Link>
         </section>
       </div>
+      <SeoExtras locale={l} path="/sightseeing" />
     </div>
   );
 }

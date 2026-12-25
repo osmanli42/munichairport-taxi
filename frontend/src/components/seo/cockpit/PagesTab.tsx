@@ -2,23 +2,25 @@
 
 // SEO kokpiti: sayfa tablosu ve sayfa ayrıntısı (Google durumu, başlık düzenleme, kelimeler, sorunlar).
 import { useMemo, useState } from 'react';
-import { ArrowUpRight, Download, Search } from 'lucide-react';
+import { ArrowUpRight, Download, RefreshCw, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SWIPE } from '../../bookings/parts';
 import { MetaEditor } from './actions';
+import { FIX_LABEL, partOf } from './ChecksTab';
 import { api, Box, BTN, Caps, Change, Chip, Confirm, day, download, Drawer, Fact, FOCUS, inspectUrl, livePage, Loading, nf, Nothing, Part, Problem, RankTag, Tag, useApi, useRows, useRun, useSeo } from './lib';
+import PageExtras, { PartId } from './PageExtras';
 
 type Agg = { clicks: number; impressions: number; position: number };
 type Row = {
   path: string; locale: 'de' | 'en' | 'tr'; type: 'home' | 'city' | 'page'; editable: boolean; title: string; meta: string; words: number | null; inlinks: number | null; gsc: Agg | null; prev: Agg | null;
-  queries: Array<{ query: string } & Agg>; issues: Array<{ type: string; label: string; severity: 'error' | 'warning' | 'notice'; detail: string }>; organic: { sessions: number; bookings: number; revenue: number } | null;
-  index: { state: 'indexed' | 'out' | 'foreign' | 'unknown'; reason: string | null; fix: string | null; foreign: string | null; last_crawl: string | null; stale: boolean } | null; override: { title: string | null; description: string | null; updated_at: string } | null;
+  queries: Array<{ query: string } & Agg>; issues: Array<{ type: string; label: string; fix: string; by: 'meta' | 'section' | 'links' | 'hide' | 'host' | 'code'; severity: 'error' | 'warning' | 'notice'; detail: string }>; organic: { sessions: number; bookings: number; revenue: number } | null;
+  index: { state: 'indexed' | 'out' | 'foreign' | 'unknown'; reason: string | null; fix: string | null; foreign: string | null; last_crawl: string | null; stale: boolean } | null; override: { title: string | null; description: string | null; updated_at: string } | null; extras: Array<'hidden' | 'section' | 'links'>;
 };
 type FilterId = 'all' | 'seen' | 'out' | 'foreign' | 'issues' | 'edited';
 const real = (r: Row) => r.issues.filter((i) => i.severity !== 'notice');
 const FILTERS: Array<[FilterId, string, (r: Row) => boolean]> = [
   ['all', 'Hepsi', () => true], ['seen', 'Google\'da görünen', (r) => (r.gsc?.impressions || 0) > 0], ['out', 'İndekste değil', (r) => r.index?.state === 'out'],
-  ['foreign', 'Yabancı adres', (r) => r.index?.state === 'foreign'], ['issues', 'Sorunlu', (r) => real(r).length > 0], ['edited', 'Başlığı değiştirilen', (r) => !!r.override],
+  ['foreign', 'Yabancı adres', (r) => r.index?.state === 'foreign'], ['issues', 'Sorunlu', (r) => real(r).length > 0], ['edited', 'Değiştirdiklerin', (r) => !!r.override || r.extras.length > 0],
 ];
 type Sort = 'impressions' | 'visits' | 'inlinks' | 'path' | 'crawl';
 const SORTS: Array<[Sort, string]> = [['impressions', 'En çok görünen'], ['visits', 'En çok ziyaret'], ['inlinks', 'En az iç link'], ['crawl', 'En eski tarama'], ['path', 'A–Z']];
@@ -71,12 +73,12 @@ export default function PagesTab({ target }: { target?: string }) {
         </table></div>}
         {rows.length > limit && <div className="border-t border-gray-100 p-3 text-center"><button type="button" onClick={() => setLimit(limit + 100)} className={BTN.plain}>Daha fazla göster ({nf(rows.length - limit)})</button></div>}
       </Box>
-      {openPath && <PageDrawer path={openPath} focus={panel?.kind === 'page' ? panel.focus : undefined} onNav={shown.length > 1 ? list.move : null} />}
+      {openPath && <PageDrawer path={openPath} focus={panel?.kind === 'page' ? panel.focus : undefined} part={panel?.kind === 'page' ? panel.part : undefined} onNav={shown.length > 1 ? list.move : null} />}
     </div>
   );
 }
 
-export function PageDrawer({ path, focus, onNav }: { path: string; focus?: string; onNav?: ((by: number) => void) | null }) {
+export function PageDrawer({ path, focus, part, onNav }: { path: string; focus?: string; part?: PartId; onNav?: ((by: number) => void) | null }) {
   const { days, open, say } = useSeo();
   const { data: d, error, reload } = useApi<{ pages: Row[]; caps: Caps; overrides_enabled: boolean }>(`/pages?days=${days}`);
   const { data: log } = useApi<{ log: any[] }>('/autopilot');
@@ -106,10 +108,12 @@ export function PageDrawer({ path, focus, onNav }: { path: string; focus?: strin
           : <p className="text-sm text-gray-600">Bu sayfanın başlığı buradan değiştirilemiyor. Google'da da çıkması gerekmeyen veya kodla yönetilen bir sayfa.</p>}
       </Part>
 
+      <PageExtras path={path} part={part} caps={d.caps} />
+
       <Part title="Hangi aramalarda çıkıyor?">{r.queries.length ? <ul className="space-y-1">{r.queries.map((x) => <li key={x.query}><button type="button" onClick={() => open({ kind: 'keyword', keyword: x.query })} className={cn('flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-gray-50', FOCUS)}><RankTag p={x.position} /><span className="min-w-0 flex-1 truncate font-medium text-gray-900">{x.query}</span><span className="shrink-0 text-xs tabular-nums text-gray-600">{nf(x.impressions)} gösterim</span></button></li>)}</ul> : <p className="text-sm text-gray-600">Son {days} günde Google bu sayfayı göstermedi.</p>}</Part>
 
-      <Part title="Sayfanın durumu"><ul className="space-y-1.5 text-sm text-gray-700">
-        {r.issues.map((i) => <li key={i.type + i.detail} className="flex items-start gap-2"><Tag tone={i.severity === 'error' ? 'bad' : i.severity === 'warning' ? 'warn' : 'quiet'}>{i.severity === 'error' ? 'Hata' : i.severity === 'warning' ? 'Uyarı' : 'Not'}</Tag><span className="min-w-0 break-words">{i.label}</span></li>)}
+      <Part title="Sayfanın durumu" right={<button type="button" disabled={busy === 'check'} onClick={() => void run('check', () => api('/checks/page', 'POST', { path }), (x: any) => say(x.open ? 'info' : 'good', x.open ? `Kontrol edildi, ${x.open} not var.` : 'Kontrol edildi, sorun yok.'))} className="inline-flex min-h-[36px] items-center gap-1.5 text-sm font-semibold text-primary-600 underline disabled:opacity-60"><RefreshCw size={14} className={cn(busy === 'check' && 'animate-spin motion-reduce:animate-none')} aria-hidden />Şimdi kontrol et</button>}><ul className="space-y-1.5 text-sm text-gray-700">
+        {r.issues.map((i) => <li key={i.type + i.detail} className="flex items-start gap-2"><Tag tone={i.severity === 'error' ? 'bad' : i.severity === 'warning' ? 'warn' : 'quiet'}>{i.severity === 'error' ? 'Hata' : i.severity === 'warning' ? 'Uyarı' : 'Not'}</Tag><span className="min-w-0 flex-1 break-words"><span className="font-medium text-gray-900">{i.label}</span>{i.detail && <span className="block text-gray-600">{i.detail}</span>}<span className="block text-gray-600">{i.fix}</span>{partOf(i.by) && <button type="button" onClick={() => open({ kind: 'page', path, part: partOf(i.by) })} className="min-h-[32px] font-semibold text-primary-600 underline">{FIX_LABEL[i.by]}</button>}</span></li>)}
         <li>{r.words != null ? `${nf(r.words)} kelime metin` : 'Metin ölçülmedi'}{r.inlinks != null && `, ${r.inlinks} iç link`}{(r.inlinks ?? 99) < 3 && '. İlgili sayfalardan buraya link vermek yardımcı olur.'}</li>
       </ul></Part>
       <button type="button" onClick={() => { void navigator.clipboard.writeText(livePage(path)); say('info', 'Adres kopyalandı.'); }} className={BTN.plain}>Adresi kopyala</button>

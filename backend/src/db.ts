@@ -1113,6 +1113,65 @@ export async function initializeDatabase(): Promise<void> {
       ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
     `);
 
+    // SEO: what an audit remembers about a page (services/seo/audit.ts) — text fingerprint, links in the
+    // main text, share of text that is only on this page, date of the last real change (sitemap lastmod).
+    for (const col of ['h1 VARCHAR(300) DEFAULT NULL', 'text_hash CHAR(40) DEFAULT NULL', 'outlinks MEDIUMTEXT DEFAULT NULL', 'unique_share DECIMAL(5,1) DEFAULT NULL', 'content_changed_at DATETIME DEFAULT NULL']) {
+      try { await conn.execute(`ALTER TABLE seo_audit_pages ADD COLUMN ${col}`); } catch (e: any) { if (!e.message?.includes('Duplicate column')) throw e; }
+    }
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS seo_page_changes (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        path VARCHAR(190) NOT NULL,
+        changed_at DATETIME NOT NULL,
+        changes TEXT NOT NULL,
+        KEY idx_seo_changes_path (path, changed_at)
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    // Changes the admin makes to a page without a deploy (services/seo/extras.ts):
+    // kind 'hidden' = not in Google, 'section' = extra heading + text at the end of the page.
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS seo_page_extras (
+        path VARCHAR(190) NOT NULL,
+        kind VARCHAR(10) NOT NULL,
+        payload TEXT NOT NULL,
+        action_id INT DEFAULT NULL,
+        updated_at DATETIME NOT NULL,
+        PRIMARY KEY (path, kind)
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS seo_page_links (
+        from_path VARCHAR(190) NOT NULL,
+        to_path VARCHAR(190) NOT NULL,
+        label VARCHAR(90) NOT NULL,
+        action_id INT DEFAULT NULL,
+        created_at DATETIME NOT NULL,
+        PRIMARY KEY (from_path, to_path)
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS seo_redirects (
+        from_path VARCHAR(190) NOT NULL PRIMARY KEY,
+        to_path VARCHAR(190) NOT NULL,
+        hits INT NOT NULL DEFAULT 0,
+        last_hit DATETIME DEFAULT NULL,
+        action_id INT DEFAULT NULL,
+        created_at DATETIME NOT NULL
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+    // Addresses somebody asked for that do not exist. No IP, no visitor id: only the address and counters.
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS seo_not_found (
+        path VARCHAR(190) NOT NULL PRIMARY KEY,
+        visitors INT NOT NULL DEFAULT 0,
+        engines INT NOT NULL DEFAULT 0,
+        referrer VARCHAR(200) DEFAULT NULL,
+        first_seen DATETIME NOT NULL,
+        last_seen DATETIME NOT NULL,
+        ignored TINYINT(1) NOT NULL DEFAULT 0
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `);
+
     // Rides from the operator's Google Calendar, mirrored for the statistics
     // (services/calendarRides.ts). kind tells whether an event is a ride of its own or
     // just the calendar copy of a booking / an imported booking / cancelled.

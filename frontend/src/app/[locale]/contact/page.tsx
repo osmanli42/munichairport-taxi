@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { CONTACT_INFO } from '@/lib/utils';
 import { contactDesign, heroStatIcons } from './contactDesign';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 async function baseMetadata({
@@ -278,6 +279,7 @@ export default function ContactPage() {
           </div>
         </div>
       </section>
+      <SeoExtras locale={locale} path="/contact" />
     </div>
   );
 }

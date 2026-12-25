@@ -42,10 +42,10 @@ export function useApi<T = any>(path: string | null) {
 }
 
 export type TabId = 'today' | 'keywords' | 'pages' | 'autopilot' | 'rivals' | 'backlinks' | 'health' | 'connections';
-export type Panel = { kind: 'keyword'; keyword: string } | { kind: 'page'; path: string; focus?: string } | { kind: 'action'; action: Action; queue?: Action[] };
+export type Panel = { kind: 'keyword'; keyword: string } | { kind: 'page'; path: string; focus?: string; part?: 'links' | 'section' | 'hide' } | { kind: 'action'; action: Action; queue?: Action[] };
 export type Caps = Record<'serp' | 'metrics' | 'backlinks' | 'ai' | 'bing', string | null>;
 export type Action = {
-  id: number; rule: string; kind: 'set_meta' | 'track_keyword' | 'indexnow' | 'index_request' | 'revert_meta' | 'notice'; target: string; title: string; reason: string | null; payload: any; before?: any;
+  id: number; rule: string; kind: 'set_meta' | 'add_links' | 'add_section' | 'hide_page' | 'redirect' | 'track_keyword' | 'indexnow' | 'index_request' | 'revert_meta' | 'notice'; target: string; title: string; reason: string | null; payload: any; before?: any;
   status: 'proposed' | 'applied' | 'rejected' | 'reverted' | 'failed'; source?: string; error: string | null; created_at?: string; decided_at?: string | null; reverted_at?: string | null; effect?: any; index_effect?: any;
 };
 type Ctx = {

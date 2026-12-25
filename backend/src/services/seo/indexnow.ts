@@ -18,7 +18,7 @@ export async function pendingUrls(): Promise<string[]> {
   if (!last) return (await query<{ url: string }>(`SELECT url FROM seo_index_pages WHERE in_sitemap = 1 ORDER BY url`)).map((r) => r.url);
   const since = last.at.replace('T', ' ').slice(0, 19);
   const fresh = await query<{ url: string }>(`SELECT url FROM seo_index_pages WHERE in_sitemap = 1 AND first_seen > ?`, [since]);
-  const changed = await query<{ path: string }>(`SELECT path FROM seo_overrides WHERE updated_at > ?`, [since]);
+  const changed = await query<{ path: string }>(`SELECT path FROM seo_overrides WHERE updated_at > ? UNION SELECT path FROM seo_page_extras WHERE updated_at > ? UNION SELECT from_path FROM seo_page_links WHERE created_at > ? UNION SELECT path FROM seo_page_changes WHERE changed_at > ?`, [since, since, since, since]);
   return Array.from(new Set([...fresh.map((r) => r.url), ...changed.map((r) => `https://${HOST}${r.path === '/' ? '/' : r.path}`)]));
 }
 

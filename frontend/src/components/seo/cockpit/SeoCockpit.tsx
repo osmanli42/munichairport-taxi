@@ -12,9 +12,11 @@ import SiteCheck from '../SiteCheck';
 import Technical from '../Technical';
 import { ActionDrawer } from './actions';
 import AutopilotTab from './AutopilotTab';
+import ChecksTab from './ChecksTab';
 import ConnectionsTab from './ConnectionsTab';
 import KeywordsTab, { KeywordDrawer } from './KeywordsTab';
 import { Box, BTN, CARD, day, FOCUS, nf, Panel, SeoContext, TabId, Tag, useApi, useSeo } from './lib';
+import MissingTab from './MissingTab';
 import PagesTab, { PageDrawer } from './PagesTab';
 import RivalsTab from './RivalsTab';
 import TodayTab from './TodayTab';
@@ -78,13 +80,13 @@ export default function SeoCockpit({ onClassic, onRemindersChange }: { onClassic
             {tab === 'autopilot' && <AutopilotTab />}
             {tab === 'rivals' && <RivalsTab />}
             {tab === 'backlinks' && <BacklinksTab onRemindersChange={onRemindersChange} />}
-            {tab === 'health' && <HealthTab onRemindersChange={onRemindersChange} />}
+            {tab === 'health' && <HealthTab target={target.value} onRemindersChange={onRemindersChange} />}
             {tab === 'connections' && <ConnectionsTab target={target.value} />}
           </div>
         </div>
         {panel?.kind === 'action' && <ActionDrawer action={panel.action} queue={panel.queue} onClose={() => open(null)} />}
         {!own && panel?.kind === 'keyword' && <KeywordDrawer keyword={panel.keyword} />}
-        {!own && panel?.kind === 'page' && <PageDrawer path={panel.path} focus={panel.focus} />}
+        {!own && panel?.kind === 'page' && <PageDrawer path={panel.path} focus={panel.focus} part={panel.part} />}
         <Toasts list={toasts} drop={drop} />
       </div>
     </SeoContext.Provider>
@@ -107,12 +109,14 @@ function Nav({ tab, onTab }: { tab: TabId; onTab: (t: TabId) => void }) {
   );
 }
 
-type HealthView = 'index' | 'tech' | 'check' | 'tasks';
-function HealthTab({ onRemindersChange }: { onRemindersChange?: () => void }) {
-  const [view, setView] = useState<HealthView>((read('seo_health_view') as HealthView) || 'index');
+type HealthView = 'checks' | 'missing' | 'index' | 'tech' | 'check' | 'tasks';
+function HealthTab({ target, onRemindersChange }: { target?: string; onRemindersChange?: () => void }) {
+  const [view, setView] = useState<HealthView>(target === 'checks' || target === 'missing' ? target : (read('seo_health_view') as HealthView) || 'checks');
   return (
     <div className="space-y-4">
-      <Segmented<HealthView> label="Site sağlığı" value={view} options={[['index', 'Google indeksi'], ['tech', 'Teknik tarama ve hız'], ['check', 'Website kontrolü'], ['tasks', 'Bütün görevler']]} onChange={(v) => { setView(v); write('seo_health_view', v); }} />
+      <Segmented<HealthView> label="Site sağlığı" value={view} options={[['checks', 'Kontroller'], ['missing', 'Kayıp adresler'], ['index', 'Google indeksi'], ['tech', 'Teknik tarama ve hız'], ['check', 'Website kontrolü'], ['tasks', 'Bütün görevler']]} onChange={(v) => { setView(v); write('seo_health_view', v); }} />
+      {view === 'checks' && <ChecksTab />}
+      {view === 'missing' && <MissingTab />}
       {view === 'index' && <Indexing onRemindersChange={onRemindersChange} />}
       {view === 'tech' && <Technical />}
       {view === 'check' && <SiteCheck />}

@@ -51,6 +51,9 @@ const FORBIDDEN: Array<[RegExp, string]> = [
   [/nr\.?\s?1|nummer 1|#1|number one|1 numara/i, '„1 numara“ iddiası yazma'],
 ];
 
+/** Claims that must not appear in any text of the site. */
+export const claimErrors = (text: string) => FORBIDDEN.filter(([re]) => re.test(text)).map(([, msg]) => msg);
+
 export function checkMeta(path: string, title: string, description: string): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -63,7 +66,7 @@ export function checkMeta(path: string, title: string, description: string): { e
   if (unknown.length) errors.push(`Bu sayfada olmayan alan: {${unknown[0]}}`);
   if (/[<>]/.test(title + description)) errors.push('< ve > kullanılamaz');
   if (PRICE_RE.test(`${title} ${description}`)) errors.push(names.includes('preis') ? 'Fiyatı elle yazma, {preis} kullan. Fiyat değişince başlık da değişir.' : 'Fiyat yazma, fiyat değişince başlık yanlış kalır.');
-  for (const [re, msg] of FORBIDDEN) if (re.test(`${title} ${description}`)) errors.push(msg);
+  errors.push(...claimErrors(`${title} ${description}`));
   if (t.length > 70) errors.push(`Başlık çok uzun (${t.length}/${TITLE_MAX})`);
   else if (t.length > TITLE_MAX) warnings.push(`Başlık ${t.length} karakter, Google sonunu kesebilir`);
   if (title.trim() && t.length < 25) warnings.push('Başlık kısa, yer boş kalıyor');

@@ -36,7 +36,7 @@ export async function generateMetadata({
       locale: locale === 'de' ? 'de_DE' : locale === 'en' ? 'en_US' : 'tr_TR',
       images: [
         {
-          url: '/og-image.jpg',
+          url: `/images/share-${locale}.jpg`,
           width: 1200,
           height: 630,
           alt: 'Munich Airport Taxi – Flughafentransfer München',
@@ -47,7 +47,7 @@ export async function generateMetadata({
       card: 'summary_large_image',
       title: t('home_title'),
       description: t('home_description'),
-      images: ['/og-image.jpg'],
+      images: [`/images/share-${locale}.jpg`],
     },
     robots: {
       index: true,

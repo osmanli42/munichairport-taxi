@@ -1,9 +1,9 @@
-import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { MapPin, Clock, Phone, ArrowRight, Check, Users } from 'lucide-react';
 import { CONTACT_INFO } from '@/lib/utils';
+import { missingPage } from '@/lib/missingPage';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,7 +61,7 @@ const FAQ_INDEXES = [0, 1, 2, 3] as const;
 
 export default async function RouteLandingPage({ params }: Props) {
   const route = await fetchRoute(params.routeSlug);
-  if (!route) notFound();
+  if (!route) return missingPage(params.locale, `/${params.routeSlug}`);
 
   const t = await getTranslations({ locale: params.locale, namespace: 'routePage' });
   const locale = params.locale;

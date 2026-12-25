@@ -19,6 +19,7 @@ import { heroTextFor, heroEffects } from '@/lib/heroSeasons';
 import { resolveHeroSeasonImg } from '@/lib/heroSeasonServer';
 import { CONTACT_INFO } from '@/lib/utils';
 import { Outfit } from 'next/font/google';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 const heroFont = Outfit({ subsets: ['latin', 'latin-ext'], weight: ['300', '400', '600'], display: 'swap' });
@@ -168,13 +169,14 @@ function HomeContent({ seasonImg }: { seasonImg: string | null }) {
                 <span className="h-px w-5 sm:w-8 shrink-0 lg:hidden" style={{ background: GOLD }} />
               </div>
             ))}
-            <h1
+            {/* Saisonspruch: optisch die Überschrift, für Suchmaschinen steht die H1 mit „Taxi Flughafen München“ in HomeSeoContent */}
+            <p
               className={`${heroFont.className} font-semibold tracking-[-0.01em] leading-[1.12] ${seasonText ? 'text-[30px]' : 'text-[34px]'} sm:text-5xl lg:text-[clamp(34px,min(4.2vw,7.6vh),64px)] mb-4 lg:mb-[clamp(6px,2.2vh,24px)]`}
               style={{ textShadow: '0 2px 18px rgba(0,0,0,0.35)' }}
             >
               {seasonText ? seasonText.title : t('title')}
               <span className="block" style={{ color: GOLD }}>{seasonText ? seasonText.subtitle : t('subtitle')}</span>
-            </h1>
+            </p>
 
             <p className={`${heroFont.className} font-light text-white/95 ${seasonText ? 'text-[15px] leading-snug' : 'text-lg'} sm:text-xl lg:text-[clamp(16px,3vh,26px)] lg:leading-[1.4] ${seasonText ? 'lg:max-w-[clamp(480px,90vh,780px)]' : 'lg:max-w-[clamp(440px,72vh,620px)]'} mb-4 sm:mb-8 lg:mb-[clamp(10px,5.6vh,54px)]`}>
               {seasonText
@@ -547,6 +549,7 @@ function HomeContent({ seasonImg }: { seasonImg: string | null }) {
 
       {/* SEO-Text + FAQ (Hauptkeywords) */}
       <HomeSeoContent locale={locale} />
+      <SeoExtras locale={locale} path="/" />
 
       {/* CTA Section */}
       <section className="bg-primary-600 py-16">

@@ -8,6 +8,7 @@ import { cityImages } from '@/lib/cityImages';
 import { SERVICES, serviceHref, lang, type ServiceKey } from '@/lib/services';
 import { design, incIcons } from '../vehicles/design';
 import { texts, SKI, SKI_MORE, FAR } from './content';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Overview of all services (Leistungen). Prices live from the engine (cached 1 h, see guideQuote).
@@ -346,6 +347,7 @@ export default async function LeistungenPage({ params }: Props) {
           })}
         </p>
       </div>
+      <SeoExtras locale={l} path="/leistungen" />
     </div>
   );
 }

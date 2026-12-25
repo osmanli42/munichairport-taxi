@@ -9,25 +9,26 @@ import { CONTACT_INFO } from '@/lib/utils';
 import { useParams } from 'next/navigation';
 import SearchBar from '@/components/SearchBar';
 
-const caveat = Caveat({ subsets: ['latin'], weight: ['600'], display: 'swap' });
+const caveat = Caveat({ subsets: ['latin', 'latin-ext'], weight: ['600'], display: 'swap' });
 
-// Oktoberfest 2026: 19. September – 4. Oktober
-const OKTOBERFEST_START = new Date('2026-09-19T12:00:00');
-const OKTOBERFEST_END = new Date('2026-10-04T23:59:59');
+// Termine 2027 laut https://www.oktoberfest.de/informationen/termine (Stand 24.12.2026).
+// Jährlich anpassen: hier, die Texte unten und oktoberfest_title/_description in messages/*.json.
+const OKTOBERFEST = { start: '2027-09-18', end: '2027-10-03', url: 'https://www.oktoberfest.de/informationen/termine' };
 
 export default function OktoberfestPage() {
   const params = useParams();
   const locale = (params?.locale as string) ?? 'de';
   const isEN = locale === 'en';
+  const isTR = locale === 'tr';
   const now = new Date();
-  const isLive = now >= OKTOBERFEST_START && now <= OKTOBERFEST_END;
+  const isLive = now >= new Date(`${OKTOBERFEST.start}T12:00:00+02:00`) && now <= new Date(`${OKTOBERFEST.end}T23:59:59+02:00`);
 
   const ui = isEN ? {
-    title: 'Oktoberfest 2026 Munich',
-    titleA: 'Oktoberfest 2026',
+    title: 'Oktoberfest 2027 Munich',
+    titleA: 'Oktoberfest 2027',
     titleB: 'Munich',
     subtitle: 'The World\'s Largest Folk Festival',
-    dates: '19 SEPTEMBER – 4 OCTOBER 2026',
+    dates: '18 SEPTEMBER – 3 OCTOBER 2027',
     live: 'Happening right now',
     heroFeatures: [
       { a: 'Straight from the airport', b: 'to the Oktoberfest' },
@@ -41,7 +42,7 @@ export default function OktoberfestPage() {
     factsTitleA: 'Impressive',
     factsTitleB: 'facts',
     factsSub: 'The Oktoberfest is more than a festival – it is a piece of Bavarian joy of life.',
-    datesTitleA: '2026',
+    datesTitleA: '2027',
     datesTitleB: 'Official dates & programme',
     allDates: 'See all dates',
     highlight: 'Key date',
@@ -60,11 +61,10 @@ export default function OktoberfestPage() {
       { value: '~400,000', label: 'Roast chickens eaten', img: 'hendl' },
     ],
     schedule: [
-      { date: 'Sat, 19 Sep 2026', icon: '🎉', event: 'Opening & official tapping of the first barrel', highlight: true },
-      { date: 'Sun, 20 Sep 2026', icon: '👫', event: 'Opening Sunday – costume and riflemen\'s parade', highlight: false },
-      { date: 'Sat, 26 – Sun, 27 Sep 2026', icon: '🎶', event: 'Folklore weekend – folk music & traditional fashion', highlight: false },
-      { date: 'Tue, 29 Sep 2026', icon: '👨‍👩‍👧', event: 'Family day – reduced ride prices', highlight: false },
-      { date: 'Sun, 4 Oct 2026', icon: '🍺', event: 'Last Wiesn day – finale of the Oktoberfest 2026', highlight: true },
+      { date: 'Sat, 18 Sep 2027', icon: '🎉', event: 'Entry of the landlords at 10:45 am, first barrel tapped at noon', highlight: true },
+      { date: 'Sun, 19 Sep 2027', icon: '👫', event: 'Costume and riflemen\'s parade through the city centre', highlight: false },
+      { date: 'Sun, 26 Sep 2027', icon: '🎶', event: 'Open-air concert of all festival bands below the Bavaria statue, 11 am', highlight: false },
+      { date: 'Sun, 3 Oct 2027', icon: '🍺', event: 'Last day – gun salute below the Bavaria statue at midday', highlight: true },
     ],
     tips: [
       { icon: '🎫', tip: 'Book tent reservations months in advance' },
@@ -88,12 +88,77 @@ export default function OktoberfestPage() {
       { year: '1950', text: 'Munich\'s mayor Thomas Wimmer tapped the first barrel for the first time. Since then the mayor calls "O\'zapft is!" and the festival begins.' },
       { year: '2000s', text: 'The Oktoberfest becomes a global brand: visitors from over 200 nations travel to Munich every year and generate more than €1.3 billion for the city\'s economy.' },
     ],
+  } : isTR ? {
+    title: 'Oktoberfest 2027 Münih',
+    titleA: 'Oktoberfest 2027',
+    titleB: 'Münih',
+    subtitle: 'Dünyanın en büyük halk festivali',
+    dates: '18 EYLÜL – 3 EKİM 2027',
+    live: 'Şu anda sürüyor',
+    heroFeatures: [
+      { a: 'Havalimanından doğrudan', b: 'Oktoberfest’e' },
+      { a: 'Sabit fiyat', b: 'gizli ücret yok' },
+      { a: 'Dakik', b: 've güvenilir' },
+      { a: 'Konforlu', b: 'gruplar ve aileler için' },
+    ],
+    searchBadgeA: '1–8 kişi',
+    searchBadgeB: 'Van ve minibüs',
+    factsEyebrow: 'Rakamlarla Oktoberfest',
+    factsTitleA: 'Etkileyici',
+    factsTitleB: 'bilgiler',
+    factsSub: 'Oktoberfest bir festivalden fazlasıdır: Bavyera yaşam sevincinin bir parçasıdır.',
+    datesTitleA: '2027',
+    datesTitleB: 'Resmî tarihler ve program',
+    allDates: 'Bütün tarihleri gör',
+    highlight: 'Önemli gün',
+    tipsTitleA: 'Ziyaretçiler',
+    tipsTitleB: 'için ipuçları',
+    historyTitle: 'Oktoberfest’in tarihi',
+    taxiTitle: 'Oktoberfest taksisi – Münih Havalimanı’ndan sabit fiyat',
+    taxiSubtitle: 'Sizi Münih Havalimanı’ndan (MUC) doğrudan Wiesn’e götürürüz: stressiz, dakik ve sabit fiyatla.',
+    bookBtn: 'Taksi rezervasyonu yap',
+    stats: [
+      { value: '~6 mln.', label: 'Yılda ziyaretçi', img: 'besucher' },
+      { value: '7,7 mln.', label: 'Litre bira', img: 'bier' },
+      { value: '16', label: 'Festival günü', img: 'festtage' },
+      { value: '~500 €', label: 'Kişi başı ortalama harcama', img: 'ausgaben' },
+      { value: '14', label: 'Büyük bira çadırı', img: 'zelte' },
+      { value: '~400.000', label: 'Yenen piliç (Hendl)', img: 'hendl' },
+    ],
+    schedule: [
+      { date: 'Cmt, 18 Eylül 2027', icon: '🎉', event: 'Saat 10:45’te çadır sahiplerinin geçidi, 12’de ilk fıçının açılışı', highlight: true },
+      { date: 'Paz, 19 Eylül 2027', icon: '👫', event: 'Şehir merkezinde geleneksel kıyafet ve atıcılar geçidi', highlight: false },
+      { date: 'Paz, 26 Eylül 2027', icon: '🎶', event: 'Bavaria heykelinin altında bütün çadır orkestralarının konseri, saat 11', highlight: false },
+      { date: 'Paz, 3 Ekim 2027', icon: '🍺', event: 'Son gün – öğle saatinde Bavaria heykelinde geleneksel top atışı', highlight: true },
+    ],
+    tips: [
+      { icon: '🎫', tip: 'Çadırda yer ayırtmayı aylar öncesinden yapın' },
+      { icon: '👗', tip: 'Dirndl veya Lederhosen giyin – yer bulma şansınız artar' },
+      { icon: '🚌', tip: 'Toplu taşıma çok kalabalık – en rahat seçenek özel taksi' },
+      { icon: '💶', tip: 'Yanınızda nakit bulundurun – birçok çadır nakit tercih eder' },
+      { icon: '⏰', tip: 'Erken gelin – masa bulma şansı en çok öğleden öncedir' },
+      { icon: '🏨', tip: 'Oteli 6–12 ay önceden ayırtın – Wiesn sırasında Münih doludur' },
+    ],
+    trust: [
+      { label: 'Ücretsiz iptal', sub: '3 saat öncesine kadar' },
+      { label: 'Sabit fiyat garantisi', sub: '' },
+      { label: '7/24 müşteri hizmeti', sub: '' },
+      { label: 'Modern araçlar', sub: '' },
+      { label: 'Güvenle varış', sub: '' },
+    ],
+    history: [
+      { year: '1810', text: 'İlk Oktoberfest, 17 Ekim 1810’da Bavyera Veliaht Prensi Ludwig ile Saksonya-Hildburghausen Prensesi Therese’nin düğünü için yapıldı. Festival alanına gelinin adıyla „Theresienwiese“ denildi.' },
+      { year: '1818', text: 'İlk eğlence araçları geldi: Atlıkarıncalar ve salıncaklar festivali ziyaretçiler için daha çekici yaptı.' },
+      { year: '1896', text: 'Küçük bira kulübelerinin yerini binlerce kişilik büyük bira çadırları aldı. Bugün bildiğimiz Oktoberfest böyle doğdu.' },
+      { year: '1950', text: 'Münih Belediye Başkanı Thomas Wimmer ilk fıçıyı ilk kez törenle açtı. O günden beri belediye başkanı „O’zapft is!“ diye seslenir ve festival başlar.' },
+      { year: '2000’ler', text: 'Oktoberfest dünya çapında bir marka oldu. Her yıl 200’den fazla ülkeden ziyaretçi Münih’e gelir ve şehir ekonomisine 1,3 milyar euro’dan fazla kazandırır.' },
+    ],
   } : {
-    title: 'Oktoberfest 2026 München',
-    titleA: 'Oktoberfest 2026',
+    title: 'Oktoberfest 2027 München',
+    titleA: 'Oktoberfest 2027',
     titleB: 'München',
     subtitle: 'Das größte Volksfest der Welt',
-    dates: '19. SEPTEMBER – 4. OKTOBER 2026',
+    dates: '18. SEPTEMBER – 3. OKTOBER 2027',
     live: 'Findet gerade statt',
     heroFeatures: [
       { a: 'Direkt vom Flughafen', b: 'zum Oktoberfest' },
@@ -107,7 +172,7 @@ export default function OktoberfestPage() {
     factsTitleA: 'Beeindruckende',
     factsTitleB: 'Fakten',
     factsSub: 'Das Oktoberfest ist mehr als ein Fest – es ist ein Stück bayerische Lebensfreude.',
-    datesTitleA: '2026',
+    datesTitleA: '2027',
     datesTitleB: 'Offizielle Termine & Programm',
     allDates: 'Alle Termine ansehen',
     highlight: 'Highlight',
@@ -126,11 +191,10 @@ export default function OktoberfestPage() {
       { value: '~400.000', label: 'Verzehrte Hendl (Hähnchen)', img: 'hendl' },
     ],
     schedule: [
-      { date: 'Sa., 19. Sept. 2026', icon: '🎉', event: 'Eröffnung & offizielles Anzapfen des ersten Fasses', highlight: true },
-      { date: 'So., 20. Sept. 2026', icon: '👫', event: 'Eröffnungssonntag – Trachten- und Schützenzug', highlight: false },
-      { date: 'Sa., 26. – So., 27. Sept. 2026', icon: '🎶', event: 'Trachtenwochenende – Folklore & Trachtenmode', highlight: false },
-      { date: 'Di., 29. Sept. 2026', icon: '👨‍👩‍👧', event: 'Familientag – ermäßigte Fahrpreise', highlight: false },
-      { date: 'So., 4. Okt. 2026', icon: '🍺', event: 'Letzter Wiesn-Tag – Ausklang des Oktoberfestes 2026', highlight: true },
+      { date: 'Sa., 18. Sept. 2027', icon: '🎉', event: 'Einzug der Wiesnwirte um 10:45 Uhr, Anstich um 12 Uhr', highlight: true },
+      { date: 'So., 19. Sept. 2027', icon: '👫', event: 'Trachten- und Schützenzug durch die Innenstadt', highlight: false },
+      { date: 'So., 26. Sept. 2027', icon: '🎶', event: 'Platzkonzert der Wiesnwirte unter der Bavaria, 11 Uhr', highlight: false },
+      { date: 'So., 3. Okt. 2027', icon: '🍺', event: 'Letzter Wiesn-Tag – Böllerschießen an der Bavaria zur Mittagszeit', highlight: true },
     ],
     tips: [
       { icon: '🎫', tip: 'Zeltreservierungen Monate im Voraus buchen' },
@@ -164,7 +228,7 @@ export default function OktoberfestPage() {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://flughafen-muenchen.taxi' },
+      { '@type': 'ListItem', position: 1, name: 'Home', item: `https://flughafen-muenchen.taxi${locale === 'de' ? '' : `/${locale}`}` },
       { '@type': 'ListItem', position: 2, name: ui.title },
     ],
   };
@@ -173,8 +237,8 @@ export default function OktoberfestPage() {
     '@context': 'https://schema.org',
     '@type': 'Event',
     name: ui.title,
-    startDate: '2026-09-19',
-    endDate: '2026-10-04',
+    startDate: OKTOBERFEST.start,
+    endDate: OKTOBERFEST.end,
     eventStatus: 'https://schema.org/EventScheduled',
     eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
     location: {
@@ -205,7 +269,7 @@ export default function OktoberfestPage() {
           {/* Großraumtaxi rechts, weich eingeblendet */}
           <img
             src="/images/grossraumtaxi.webp"
-            alt={isEN ? 'Large taxi to Oktoberfest' : 'Großraumtaxi zum Oktoberfest'}
+            alt={isEN ? 'Large taxi to Oktoberfest' : isTR ? 'Oktoberfest için büyük taksi' : 'Großraumtaxi zum Oktoberfest'}
             className="hidden lg:block absolute right-[-40px] bottom-[86px] w-[560px] xl:w-[660px] max-w-[48vw]"
             style={{
               WebkitMaskImage: 'radial-gradient(72% 66% at 55% 52%, #000 20%, rgba(0,0,0,.6) 50%, transparent 76%)',
@@ -229,7 +293,7 @@ export default function OktoberfestPage() {
           <p className="mt-3 text-lg md:text-xl text-white/90">{ui.subtitle}</p>
 
           <div className="mt-7 h-[118px] select-none" aria-hidden="true">
-            <span className={`${caveat.className} inline-block text-[34px] leading-[1.15] text-white -rotate-[8deg] origin-top-left`}>Mehr als<br />ein Taxi.</span>
+            <span className={`${caveat.className} inline-block text-[34px] leading-[1.15] text-white -rotate-[8deg] origin-top-left`}>{isEN ? <>More than<br />a taxi.</> : isTR ? <>Taksiden<br />fazlası.</> : <>Mehr als<br />ein Taxi.</>}</span>
             <svg className="mt-3 ml-1 w-[130px] h-4" viewBox="0 0 200 20" fill="none" preserveAspectRatio="none">
               <path d="M4 16 C 60 12, 130 5, 196 3" stroke="#f6c644" strokeWidth="3" strokeLinecap="round" />
             </svg>
@@ -305,12 +369,12 @@ export default function OktoberfestPage() {
           <h2 className="text-2xl md:text-3xl font-extrabold text-primary-800">
             <span className="text-primary-500">{ui.datesTitleA}</span> {ui.datesTitleB}
           </h2>
-          <a href="https://www.oktoberfest.de/programm" target="_blank" rel="noopener noreferrer"
+          <a href={OKTOBERFEST.url} target="_blank" rel="noopener noreferrer"
             className="inline-flex items-center gap-2 text-sm font-semibold text-primary-800 bg-white border border-gray-200 hover:border-primary-400 rounded-xl px-4 py-2.5 transition-colors">
             {ui.allDates} <ArrowRight size={15} />
           </a>
         </div>
-        <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {ui.schedule.map(item => (
             <article key={item.date} className={`rounded-2xl bg-white border p-4 flex flex-col ${item.highlight ? 'border-gold-400' : 'border-gray-100'}`}>
               <p className="text-xs font-semibold text-gray-500">{item.date}</p>

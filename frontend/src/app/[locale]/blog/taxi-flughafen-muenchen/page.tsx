@@ -13,6 +13,7 @@ import DepartureCalc from '@/components/city/DepartureCalc';
 import RouteSketch from '@/components/city/RouteSketch';
 import PriceTabs from '@/components/city/PriceTabs';
 import { eur, getAreaPrices, type PricedRow } from '@/lib/blogAirportPrices';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 // Same page template as the city pages (/blog/taxi-<ort>-flughafen-muenchen), for Munich itself.
@@ -464,6 +465,7 @@ export default async function TaxiFlughafenMuenchenPage() {
           </p>
         )}
       </div>
+      <SeoExtras locale="de" path="/blog/taxi-flughafen-muenchen" />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   CheckCircle2, ChevronRight, ShieldCheck, Star, User, CircleDot,
 } from 'lucide-react';
 import { CONTACT_INFO } from '@/lib/utils';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 async function baseMetadata({
@@ -346,6 +347,7 @@ export default function MeetingPointPage() {
           </div>
         </section>
       </div>
+      <SeoExtras locale={locale} path="/treffpunkt-flughafen-muenchen" />
     </div>
   );
 }

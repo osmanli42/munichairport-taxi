@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import {
   ArrowRight, Baby, BadgeCheck, Car, ChevronDown, Clock, CreditCard, Luggage,
@@ -14,6 +13,8 @@ import CityBooking from '@/components/city/CityBooking';
 import DepartureCalc from '@/components/city/DepartureCalc';
 import RouteSketch from '@/components/city/RouteSketch';
 import { cityImages } from '@/lib/cityImages';
+import SeoExtras from '@/components/SeoExtras';
+import { missingPage } from '@/lib/missingPage';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 export const dynamic = 'force-dynamic';
@@ -128,6 +129,8 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
     return { preis: money((await livePrices(city)).kombi, lang(props.params.locale)), km: String(r.km), min: String(r.min) };
   });
 }
+
+const MUNICH_SLUG = 'taxi-muenchen-flughafen-muenchen';
 
 // Internal links: 8 neighbouring routes (same district / country, similar distance to MUC).
 function nearbyCities(city: CityData): CityData[] {
@@ -323,7 +326,7 @@ const AIRPORT_LNG = 11.7861;
 
 export default async function CityBlogPage({ params }: Props) {
   const city: CityData | undefined = citiesBySlug[params.citySlug];
-  if (!city) notFound();
+  if (!city) return missingPage(params.locale, `/blog/${params.citySlug}`);
   const l = lang(params.locale);
   const prefix = l === 'de' ? '' : `/${l}`;
   const r = route(city);
@@ -606,6 +609,8 @@ export default async function CityBlogPage({ params }: Props) {
         </div>
       </div>
 
+      <SeoExtras locale={l} path={`/blog/${city.slug}`} />
+
       {/* ── More routes with city photos (dark band) ─────────────────────── */}
       <section className="relative mt-12 overflow-hidden bg-primary-900 py-10 text-white">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -635,6 +640,7 @@ export default async function CityBlogPage({ params }: Props) {
             ))}
           </ul>
           <p className="mt-5 flex flex-wrap gap-x-5 gap-y-1 text-sm text-white/80">
+            {city.slug !== MUNICH_SLUG && <Link href={`${prefix}/blog/${MUNICH_SLUG}`} className="hover:text-gold-300 hover:underline">{l === 'de' ? 'Taxi München → Flughafen' : l === 'tr' ? 'Münih → havalimanı taksi' : 'Taxi Munich → airport'}</Link>}
             <Link href={`${prefix}/munich-airport-to-city-centre`} className="hover:text-gold-300 hover:underline">{l === 'de' ? 'Ratgeber: Flughafen → Innenstadt' : l === 'tr' ? 'Rehber: Havalimanı → şehir merkezi' : 'Guide: Munich Airport → city centre'}</Link>
             <Link href={`${prefix}/messe-muenchen-transfer`} className="hover:text-gold-300 hover:underline">{l === 'de' ? 'Messe-Transfer München' : l === 'tr' ? 'Messe München transferi' : 'Messe München transfer'}</Link>
             <Link href={`${prefix}/treffpunkt-flughafen-muenchen`} className="hover:text-gold-300 hover:underline">{l === 'de' ? 'Treffpunkt am Flughafen' : l === 'tr' ? 'Havalimanında buluşma noktası' : 'Meeting point at the airport'}</Link>

@@ -2,6 +2,7 @@ import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
 import FAQClient from './FAQClient';
 import { faqData } from './faqData';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 async function baseMetadata({
@@ -63,6 +64,7 @@ export default function FAQPage({
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
       />
       <FAQClient />
+      <SeoExtras locale={locale} path="/faq" />
     </>
   );
 }

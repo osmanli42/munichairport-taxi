@@ -1,5 +1,6 @@
 import { getTranslations } from 'next-intl/server';
 import type { Metadata } from 'next';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 async function baseMetadata({
@@ -47,6 +48,6 @@ export async function generateMetadata(props: { params: { locale: string } }): P
   return withSeoOverride(await baseMetadata(props), props.params.locale, '/oktoberfest');
 }
 
-export default function OktoberfestLayout({ children }: { children: React.ReactNode }) {
-  return children;
+export default function OktoberfestLayout({ children, params }: { children: React.ReactNode; params: { locale: string } }) {
+  return <>{children}<SeoExtras locale={params.locale} path="/oktoberfest" /></>;
 }

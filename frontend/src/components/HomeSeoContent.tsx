@@ -8,7 +8,7 @@ import { ChevronDown, MapPin } from 'lucide-react';
 type Block = { h3: string; p: string };
 type Copy = {
   eyebrow: string;
-  h2: string;
+  h1: string;
   intro: string;
   blocks: Block[];
   guide: string;
@@ -21,7 +21,7 @@ type Copy = {
 const COPY: Record<'de' | 'en' | 'tr', Copy> = {
   de: {
     eyebrow: 'Flughafentransfer München',
-    h2: 'Flughafentaxi München zum Festpreis, rund um die Uhr',
+    h1: 'Taxi Flughafen München zum Festpreis, rund um die Uhr',
     intro:
       'Ob Abflug oder Ankunft: Mit Flughafen-muenchen.TAXI buchen Sie Ihr Taxi zum Flughafen München (MUC) online in weniger als einer Minute. Der Preis wird vor der Buchung berechnet und bleibt fest – auch bei Stau oder Umleitung.',
     blocks: [
@@ -45,7 +45,7 @@ const COPY: Record<'de' | 'en' | 'tr', Copy> = {
   },
   en: {
     eyebrow: 'Munich Airport transfer',
-    h2: 'Munich Airport Taxi – fixed price, 24/7',
+    h1: 'Munich Airport Taxi – fixed price, 24/7',
     intro:
       'Departing or arriving: with Flughafen-muenchen.TAXI you book your taxi to or from Munich Airport (MUC) online in under a minute. The price is calculated before you book and stays fixed – even in traffic or on a detour.',
     blocks: [
@@ -69,7 +69,7 @@ const COPY: Record<'de' | 'en' | 'tr', Copy> = {
   },
   tr: {
     eyebrow: 'Münih Havalimanı transferi',
-    h2: 'Münih Havalimanı Taksi – sabit fiyat, 7/24',
+    h1: 'Münih Havalimanı Taksi – sabit fiyat, 7/24',
     intro:
       'Gidiş ya da varış: Flughafen-muenchen.TAXI ile Münih Havalimanı (MUC) taksinizi bir dakikadan kısa sürede online ayırtın. Fiyat rezervasyondan önce hesaplanır ve sabit kalır – trafikte veya yol değişikliğinde bile.',
     blocks: [
@@ -110,7 +110,7 @@ const CITIES: { slug: string; name: string }[] = [
 
 // Date the home page content last changed (shown to search engines as dateModified).
 // Update it together with real content changes on the home page, not on every deploy.
-const HOME_UPDATED = '2026-10-06';
+const HOME_UPDATED = '2026-12-24';
 const SITE = 'https://flughafen-muenchen.taxi';
 
 export default function HomeSeoContent({ locale }: { locale: string }) {
@@ -145,7 +145,7 @@ export default function HomeSeoContent({ locale }: { locale: string }) {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="max-w-3xl">
           <p className="text-xs font-bold tracking-[.18em] uppercase mb-3 text-gold-500">{c.eyebrow}</p>
-          <h2 className="text-3xl font-bold text-primary-600">{c.h2}</h2>
+          <h1 className="text-3xl font-bold text-primary-600">{c.h1}</h1>
           <p className="text-gray-600 mt-4 leading-relaxed">{c.intro}</p>
         </div>
 

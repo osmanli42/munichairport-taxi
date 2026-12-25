@@ -4,9 +4,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, Check, Copy, KeyRound, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { LinkForm } from './PageExtras';
 import { Action, api, BTN, Caps, Confirm, day, dayTime, Drawer, FOCUS, inspectUrl, livePage, nf, Part, Spin, Tag, useApi, useRun, useSeo } from './lib';
 
-export const act = (id: number, what: 'apply' | 'reject' | 'reopen' | 'revert', edit?: { title: string; description: string }) => api<Action>(`/actions/${id}/${what}`, 'POST', edit ? { edit } : {});
+type Edit = { title?: string; description?: string; label?: string; from?: string[]; to?: string };
+export const act = (id: number, what: 'apply' | 'reject' | 'reopen' | 'revert', edit?: Edit) => api<Action>(`/actions/${id}/${what}`, 'POST', edit ? { edit } : {});
 
 type Var = { name: string; label: string; sample: string };
 type Meta = { path: string; editable: boolean; live: { title: string; description: string }; template: { title: string; description: string }; vars: Var[] };
@@ -89,7 +91,7 @@ export function ActionDrawer({ action, queue, onClose }: { action: Action; queue
   const step = (by: number, left = queue) => { const n = left?.[Math.max(0, Math.min((left?.length || 1) - 1, at + by))]; if (n) show({ kind: 'action', action: n, queue: left }); };
   const next = () => { const left = queue?.filter((x) => x.id !== a.id); if (!left?.length) return onClose(); show({ kind: 'action', action: left[Math.min(Math.max(at, 0), left.length - 1)], queue: left }); };
   const undo = () => void act(a.id, 'revert').then(() => { say('info', 'Geri alındı.'); bump(); }, (e) => say('bad', e.message));
-  const apply = (text: string, edit?: { title: string; description: string }) => void run('apply', () => act(a.id, 'apply', edit), () => { say('good', text, ['set_meta', 'track_keyword', 'index_request'].includes(a.kind) ? { label: 'Geri al', run: undo } : undefined); next(); });
+  const apply = (text: string, edit?: Edit) => void run('apply', () => act(a.id, 'apply', edit), () => { say('good', text, ['set_meta', 'add_links', 'redirect', 'track_keyword', 'index_request'].includes(a.kind) ? { label: 'Geri al', run: undo } : undefined); next(); });
   const reject = () => void run('reject', () => act(a.id, 'reject'), () => { say('info', 'Öneri reddedildi. 90 gün boyunca tekrar gelmez.', { label: 'Geri al', run: () => void act(a.id, 'reopen').then(bump) }); next(); });
   const no = open ? <button type="button" disabled={!!busy} onClick={reject} className={BTN.plain}><Spin on={busy === 'reject'} />Reddet</button> : null;
   return (
@@ -106,6 +108,11 @@ export function ActionDrawer({ action, queue, onClose }: { action: Action; queue
           : <Snippet path={a.target} title={p.title} description={p.description} />}</Part>
       </>}
 
+      {a.kind === 'add_links' && <><PageLink path={a.target} />{open ? <LinksAction key={a.id} a={a} busy={busy === 'apply'} onSave={(label, from) => apply('Linkler yayınlandı.', { label, from })} no={no} /> : <Part title={`„${p.label}“ linki şu sayfalarda`}><ul className="space-y-1 text-sm text-gray-800">{(p.from || []).map((x: string) => <li key={x} className="break-all">{x}</li>)}</ul></Part>}</>}
+      {a.kind === 'add_section' && <><PageLink path={a.target} /><Part title={p.heading}><p className="whitespace-pre-line text-sm text-gray-700">{p.text}</p></Part></>}
+      {a.kind === 'hide_page' && <><PageLink path={a.target} /><p className="text-sm text-gray-700">Sayfa sitede duruyor, Google sonuçlarında gösterilmiyor.</p></>}
+      {a.kind === 'redirect' && <RedirectAction key={a.id} a={a} open={open} busy={busy === 'apply'} onSave={(to) => apply('Yönlendirme yayında.', { to })} no={no} />}
+
       {a.kind === 'index_request' && <IndexList info={p.info || []} paths={p.paths || []} open={open} busy={busy === 'apply'} onDone={() => apply('Kaydedildi. Google taradıkça sonuç Otopilot geçmişinde görünür.')} no={no} />}
 
       {a.kind === 'track_keyword' && <><ul className="flex flex-wrap gap-1.5">{(p.keywords || []).map((k: string) => <li key={k}><Tag tone="info" className="text-sm">{k}</Tag></li>)}</ul>{open && <div className="flex flex-wrap gap-2"><button type="button" disabled={!!busy} onClick={() => apply('Kelimeler takibe alındı.')} className={BTN.main}><Spin on={busy === 'apply'} />Takibe al</button>{no}</div>}</>}
@@ -116,6 +123,26 @@ export function ActionDrawer({ action, queue, onClose }: { action: Action; queue
 
       {a.kind === 'notice' && open && <div className="flex flex-wrap gap-2"><button type="button" disabled={!!busy} onClick={() => apply('Tamam.')} className={BTN.main}>Gördüm</button><button type="button" onClick={() => { onClose(); go('backlinks'); }} className={BTN.plain}>Backlinkleri aç</button></div>}
     </Drawer>
+  );
+}
+
+const PageLink = ({ path }: { path: string }) => <p className="text-sm"><a href={livePage(path)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 break-all font-semibold text-primary-600 underline">{path}<ArrowUpRight size={14} aria-hidden /></a></p>;
+
+function LinksAction({ a, busy, onSave, no }: { a: Action; busy: boolean; onSave: (label: string, from: string[]) => void; no: React.ReactNode }) {
+  const { data: d } = useApi<any>(`/page-extras?path=${encodeURIComponent(a.target)}`);
+  if (!d) return <div className="h-48 animate-pulse rounded-xl bg-gray-100" />;
+  return <LinkForm path={a.target} links={d.links} start={{ label: a.payload.label, from: a.payload.from }} busy={busy} onSave={onSave} saveLabel="Onayla ve yayınla" extra={no} />;
+}
+
+function RedirectAction({ a, open, busy, onSave, no }: { a: Action; open: boolean; busy: boolean; onSave: (to: string) => void; no: React.ReactNode }) {
+  const { data: d } = useApi<any>(open ? '/not-found' : null);
+  const [to, setTo] = useState<string>(a.payload.to);
+  return (
+    <>
+      <dl className="space-y-2 text-sm"><div><dt className="text-gray-600">Olmayan adres</dt><dd className="break-all font-semibold text-gray-900">{a.target}</dd></div>
+        <div><dt className="text-gray-600">Gideceği sayfa</dt><dd className="break-all font-semibold text-gray-900">{open ? <><input value={to} list="seo-redirect-pages" aria-label="Gideceği sayfa" onChange={(e) => setTo(e.target.value)} className={cn('mt-1 min-h-[40px] w-full rounded-lg border border-gray-300 bg-white px-3', FOCUS)} /><datalist id="seo-redirect-pages">{(d?.paths || []).map((p: string) => <option key={p} value={p} />)}</datalist></> : a.payload.to}</dd></div></dl>
+      {open && <div className="flex flex-wrap gap-2"><Confirm label="Yönlendir" question={`${a.target} adresini açan herkes ${to} sayfasına gitsin mi?`} yes="Evet, yönlendir" busy={busy} disabled={!!d && !d.paths.includes(to)} onYes={() => onSave(to)} />{no}</div>}
+    </>
   );
 }
 

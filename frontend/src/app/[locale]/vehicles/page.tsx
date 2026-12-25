@@ -5,6 +5,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Users, ArrowRight, Plane, Check } from 'lucide-react';
 import { design, incIcons, trustIcons, featureIcons } from './design';
+import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
 async function baseMetadata({
@@ -200,7 +201,7 @@ export default function VehiclesPage() {
                     </ul>
 
                     <Link
-                      href="/#booking"
+                      href={`${locale === 'de' ? '' : `/${locale}`}/#booking`}
                       className="mt-auto flex items-center justify-center gap-2 rounded-xl font-bold text-sm py-3.5 transition-all hover:-translate-y-0.5"
                       style={oneCikan
                         ? { background: '#c9a84c', color: '#0f1b2d', boxShadow: '0 4px 16px rgba(201,168,76,.35)' }
@@ -274,7 +275,7 @@ export default function VehiclesPage() {
       <section style={{ background: '#0f1b2d' }}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 flex flex-col sm:flex-row items-center justify-center gap-5 sm:gap-8">
           <Link
-            href="/#booking"
+            href={`${locale === 'de' ? '' : `/${locale}`}/#booking`}
             className="flex items-center justify-center gap-2 rounded-xl font-bold text-sm px-7 py-3.5 transition-all hover:-translate-y-0.5 w-full sm:w-auto"
             style={{ background: '#c9a84c', color: '#0f1b2d', boxShadow: '0 4px 18px rgba(201,168,76,.35)' }}
           >
@@ -283,6 +284,7 @@ export default function VehiclesPage() {
           <p className="text-sm text-center" style={{ color: '#9fb0c6' }}>{dz.ctaText}</p>
         </div>
       </section>
+      <SeoExtras locale={locale} path="/vehicles" />
     </>
   );
 }
