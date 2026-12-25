@@ -86,8 +86,8 @@ export default function Conversation(p: ConversationProps) {
 
   // ---- KI ---------------------------------------------------------------------------------------
 
-  const aiOn = la.settings?.ai_draft_enabled === '1', aiDead = chats.ai === 'no_key' || chats.ai === 'bad_key' || chats.ai === 'no_credit', canTranslate = la.settings?.ai_translate_enabled !== '0' && !aiDead;
-  const suggest = useCallback(async (auto: boolean) => {
+  const aiOn = la.settings?.ai_draft_enabled === '1', aiAuto = la.settings?.ai_auto_enabled === '1', aiDead = chats.ai === 'no_key' || chats.ai === 'bad_key' || chats.ai === 'no_credit', canTranslate = la.settings?.ai_translate_enabled !== '0' && !aiDead;
+  const suggest = useCallback(async (auto: boolean, again = false) => {
     setAiBusy(true); if (!auto) setNote(true);
     try {
       // Erst lesen, was er möchte, und den echten Preis dazu holen; klappt das nicht, kommen die Vorschläge ohne
@@ -97,15 +97,18 @@ export default function Conversation(p: ConversationProps) {
         if (facts) found = await readWish(facts, ctx, o => chats.prices(id, o));
         if (alive.current && found) setWish({ for: lastId, data: found });
       } catch (e) { if (e instanceof ChatError && e.ai) throw e; }
-      const data = await chats.suggest({ session_id: id, lang: siteLang(path), doing: row ? doing(row) : '', auto, fresh: !auto, facts: !!found, offer: found && offerOf(found) });
+      const data = await chats.suggest({ session_id: id, lang: siteLang(path), doing: row ? doing(row) : '', auto, fresh: again, facts: !!found, offer: found && offerOf(found) });
       if (!alive.current) return;
       const about = open[open.length - 1]?.id; if (about && data.question_tr) setTurkish(t => ({ ...t, [about]: data.question_tr }));
       setAi({ for: lastId, data }); if (!auto || chosen.current !== lastId) setMode('ai'); setNote(false); // selbst gewählte Ansicht nicht umschalten
     } catch (e) { if (alive.current && !auto && !(e instanceof ChatError && e.ai)) setErr(e instanceof Error ? e.message : 'Öneri alınamadı'); } finally { if (alive.current) setAiBusy(false); }
   }, [chats, id, path, row, lastId, open, msgs, ctx, la.settings]);
   // Kunde hat geschrieben: Vorschläge vorbereiten, einmal pro Nachricht
-  useEffect(() => { if (!live || !aiOn || aiDead || !open.length || asked.current === lastId) return; asked.current = lastId; void suggest(true); }, [live, aiOn, aiDead, open.length, lastId, suggest]);
+  useEffect(() => { if (!live || !aiOn || !aiAuto || aiDead || !open.length || asked.current === lastId) return; asked.current = lastId; void suggest(true); }, [live, aiOn, aiAuto, aiDead, open.length, lastId, suggest]);
   const wished = wish && wish.for === lastId ? wish.data : null, fresh = ai && ai.for === lastId ? ai.data : null, showAi = mode === 'ai' && (!!fresh || aiBusy);
+
+  // Jede Anfrage kostet: liegt für diese Nachricht schon etwas bereit, erst das zeigen; neu gefragt wird nur aus der offenen Ansicht heraus
+  const askAi = () => { chosen.current = lastId; if (fresh && !showAi) setMode('ai'); else void suggest(false, !!fresh); }, canAsk = aiOn && !aiDead && !aiBusy && !fresh && open.length > 0;
 
   // ---- Schreiben und Senden ------------------------------------------------------------------
 
@@ -203,10 +206,11 @@ export default function Conversation(p: ConversationProps) {
         <div className="relative border-t border-gray-200 bg-white">
           {palette && <ReplyPalette replies={chats.replies} lang={lang} preview={r => text(r, lang)} onPick={choose} onManage={() => { setPalette(false); p.onManage(); }} onClose={() => { setPalette(false); field.current?.focus(); }} />}
           {wished && <WishStrip wish={wished} writing={!!draft.body} today={p.today} canAdd={canSend} onPrice={n => add(formatPrice(n))} onCard={q => prepare(cardText(q.card), 'trip_card', q.card)} />}
-          {(suggestions.length > 0 || aiBusy || note) && (
+          {(suggestions.length > 0 || aiBusy || note || canAsk) && (
             <section aria-label="Önerilen cevaplar" className="border-b border-gray-100 px-3 pb-2 pt-2">
               <div className="mb-1 flex min-h-[28px] items-center gap-1 text-xs font-semibold text-gray-600">
-                {fresh || aiBusy ? <>{(['ai', 'ready'] as const).map(k => <button key={k} type="button" aria-pressed={mode === k} onClick={() => { chosen.current = lastId; setMode(k); }} className={cn('inline-flex min-h-[28px] items-center gap-1 rounded-md px-2', mode === k ? 'bg-primary-50 text-primary-700' : 'hover:bg-gray-100', FOCUS)}>{k === 'ai' && (aiBusy ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <Sparkles size={12} aria-hidden />)}{k === 'ai' ? 'Yapay zekâ' : 'Hazır cevaplar'}</button>)}</> : <span>{suggestions[0]?.why || 'Öneri'}</span>}
+                {fresh || aiBusy ? <>{(['ai', 'ready'] as const).map(k => <button key={k} type="button" aria-pressed={mode === k} onClick={() => { chosen.current = lastId; setMode(k); }} className={cn('inline-flex min-h-[28px] items-center gap-1 rounded-md px-2', mode === k ? 'bg-primary-50 text-primary-700' : 'hover:bg-gray-100', FOCUS)}>{k === 'ai' && (aiBusy ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <Sparkles size={12} aria-hidden />)}{k === 'ai' ? 'Yapay zekâ' : 'Hazır cevaplar'}</button>)}</> : <span className="min-w-0 truncate">{suggestions[0]?.why || 'Öneri'}</span>}
+                {canAsk && <button type="button" onClick={askAi} title="Üç cevap, fiyat ve takvim durumu hazırlar" className={cn('order-last ml-auto inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-md bg-primary-50 px-2.5 text-primary-700 hover:bg-primary-100 lg:ml-2', FOCUS)}><Sparkles size={13} aria-hidden />Yapay zekâya sor</button>}
                 {!compact && suggestions.length > 0 && <span className="ml-auto font-normal max-lg:hidden">Alt + 1, 2, 3</span>}
               </div>
               {note && !aiBusy && !fresh && chats.ai !== 'ok' && chats.ai !== 'untested' && <p role="status" className="mb-1.5 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"><span className="min-w-0 flex-1">{AI_NOTE[chats.ai]}</span><button type="button" onClick={() => setNote(false)} aria-label="Kapat" className="shrink-0"><X size={15} /></button></p>}
@@ -231,7 +235,7 @@ export default function Conversation(p: ConversationProps) {
             {err && <p role="alert" className="px-1 text-sm font-semibold text-red-700">{err}</p>}
             <div className="flex flex-wrap items-center gap-1">
               <Tool icon={<Zap size={17} aria-hidden />} label="Hazır cevaplar ( / )" text={compact ? undefined : <span className="max-sm:sr-only">Cevaplar</span>} on={palette} onClick={() => setPalette(o => !o)} />
-              {aiOn && <Tool icon={aiBusy ? <Loader2 size={17} className="animate-spin" aria-hidden /> : <Sparkles size={17} aria-hidden />} label="Yapay zekâ cevap önersin" disabled={aiBusy} onClick={() => void suggest(false)} />}
+              {aiOn && <Tool icon={aiBusy ? <Loader2 size={17} className="animate-spin" aria-hidden /> : <Sparkles size={17} aria-hidden />} label="Yapay zekâ cevap önersin" disabled={aiBusy} onClick={askAi} />}
               {canTranslate && <Tool icon={translating ? <Loader2 size={17} className="animate-spin" aria-hidden /> : <Languages size={17} aria-hidden />} label={`Yazdığımı çevir (${LANG_NAME[lang]})`} disabled={translating || !draft.body.trim()} onClick={() => void translate()} />}
               <input ref={file} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={e => void take(e.target.files?.[0])} />
               <Tool icon={<ImagePlus size={17} aria-hidden />} label="Resim ekle (yapıştır veya sürükle de olur)" onClick={() => file.current?.click()} />

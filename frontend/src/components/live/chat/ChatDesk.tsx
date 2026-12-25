@@ -82,7 +82,8 @@ export default function ChatDesk(p: Props) {
             <div className="absolute right-0 top-12 z-30 w-80 max-w-[calc(100vw-2rem)] rounded-2xl bg-white p-2 shadow-xl ring-1 ring-gray-200">
               <Switch k="enabled" title="Canlı Asistan açık" text="Kapalıyken ziyaretçiler sohbeti görmez" def="0" />
               <Switch k="quick_replies_enabled" title="Uyan hazır cevapları öner" text="Müşterinin sorusuna ve bulunduğu adıma göre" />
-              <Switch k="ai_draft_enabled" title="Yapay zekâ önerileri" text="Müşteri yazınca üç cevap hazırlar, sen gönderirsin" />
+              <Switch k="ai_draft_enabled" title="Yapay zekâ önerileri" text="Sorduğunda üç cevap hazırlar, sen gönderirsin" />
+              <Switch k="ai_auto_enabled" title="Kendiliğinden hazırla" text="Her müşteri mesajında sormadan çalışır, daha çok bakiye harcar" def="0" />
               <Switch k="ai_facts_enabled" title="Fiyat ve takvim kontrolü" text="Yapay zekâ istenen yolculuğu okur, sitenin fiyatını ve o saatteki araç durumunu ekler" />
               <Switch k="ai_translate_enabled" title="Çeviri" text="Türkçe yaz, müşterinin dilinde gönder" />
               <p className="mx-3 mt-1 border-t border-gray-100 pb-1 pt-2.5 text-sm text-gray-700"><span aria-hidden className={cn('mr-2 inline-block h-2 w-2 rounded-full', chats.ai === 'ok' ? 'bg-emerald-500' : chats.ai === 'untested' ? 'bg-gray-400' : 'bg-amber-500')} />{AI_STATE[chats.ai]}</p>
