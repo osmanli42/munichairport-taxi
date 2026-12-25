@@ -5,8 +5,8 @@
 const DRIVER_NOISE = /^(kk|ödendi|odendi|ödedi|bende|bargeld|bar|taxi|bus\S*|\d*x\S*|sitz\S*|maxi\S*|get-?e|rechnung\S*|g[öo]n\S*|kombi|van|fs-nr|nr|stamm|kein|e-?mail|ile|ok|iptal\S*|yok|var|al[ıi]nd[ıi]|kindersitz\S*|\d+\S*)$/i;
 
 export function driverTokens(location: string): string[] {
-  // "Taxi Gitti" = handed over to another taxi.
-  if (/taxi\s+gitti/i.test(location)) return ['Fremdtaxi'];
+  // "Taxi Gitti", "Taxi EG", "Taxi Call" = handed over to another taxi.
+  if (/taxi\s+(gitti|eg|call)(?!\p{L})/iu.test(location)) return ['Fremdtaxi'];
   const tokens = location
     .replace(/[☀-➿️\u{1F000}-\u{1FAFF}]/gu, ' ')
     .replace(/\*+[^*]*\*+/g, ' ')
@@ -14,9 +14,9 @@ export function driverTokens(location: string): string[] {
     .filter(Boolean);
   const out: string[] = [];
   for (let i = tokens.length - 1; i >= 0 && out.length < 3; i--) {
-    const t = tokens[i].replace(/[,;:]+$/, '');
+    const t = tokens[i].replace(/[,;:]+$/, '').replace(/(\p{L}{3})\.\p{L}$/u, '$1'); // "Gökhan.C" → Gökhan
     if (t === '&' || /^und$/i.test(t) || t === '+') continue;
-    if (!out.length && /^\p{L}\.$/u.test(t)) continue; // "Gökhan C." → Gökhan
+    if (!out.length && /^(\p{L}|\p{Lu}\p{L}{1,2})\.$/u.test(t)) continue; // "Gökhan C.", "Gökhan Ca." → Gökhan
     if (DRIVER_NOISE.test(t) || !/\p{L}/u.test(t) || t.length < 3) break;
     out.unshift(t);
     // Only keep going across an explicit "A & B".

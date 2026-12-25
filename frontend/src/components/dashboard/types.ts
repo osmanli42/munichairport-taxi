@@ -138,9 +138,9 @@ export type GivenRide = {
 export type GivenRides = { from: string; include_calendar: boolean; rides: GivenRide[] };
 /** GET /api/admin/dashboard-widgets/by-driver: Statistik „Fahrten nach Fahrer“ */
 type RideSum = { count: number; sum: number; ahead: number; unpriced: number };
-/** partner/own/former (früherer Mitarbeiter) = unsere, fremd = abgegeben, none = kein Fahrer eingetragen */
-export type DriverSum = RideSum & { key: string; name: string; kind: 'partner' | 'own' | 'former' | 'fremd' | 'unknown' | 'none' };
+/** partner/own/former (früherer Mitarbeiter) = unsere, fremd = abgegeben; ohne Fahrer: none = schon gefahren, open = steht noch an */
+export type DriverSum = RideSum & { key: string; name: string; kind: 'partner' | 'own' | 'former' | 'fremd' | 'unknown' | 'none' | 'open' };
 export type DriverRole = 'own' | 'former' | 'fremd';
 export type DriverSums = { first: string | null; own: RideSum; given: RideSum; drivers: DriverSum[] };
-/** amount = Anteil dieses Fahrers am Preis */
-export type DriverRide = Omit<GivenRide, 'given' | 'firms'> & { amount: number };
+/** amount = Anteil dieses Fahrers am Preis; leg = er fährt nur die Hinfahrt oder nur die Rückfahrt (Abholzeit back) */
+export type DriverRide = Omit<GivenRide, 'given' | 'firms'> & { amount: number; back: string | null; leg: 'out' | 'back' | null };

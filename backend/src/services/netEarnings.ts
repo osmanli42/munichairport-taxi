@@ -22,6 +22,8 @@ export interface CostSettings {
   ownDrivers: string[];
   /** Frühere Mitarbeiter: ihre Fahrten zählen weiter wie die der eigenen Fahrer */
   formerDrivers: string[];
+  /** Alle Namen (nameKey), die mindestens dreimal als Fahrer im Kalender stehen: findet sie auch vor einer Notiz */
+  calendarNames: Set<string>;
   /** Monatliche Fixkosten (Versicherung, Leasing …) — nicht je Fahrt, sondern anteilig je Tag */
   fixedMonthly: Array<{ name: string; amount: number }>;
 }
@@ -45,6 +47,7 @@ export async function loadCostSettings(): Promise<CostSettings> {
     partners: list(s.cost_partner_drivers, 'M.Ali'),
     ownDrivers: list(s.cost_own_drivers, DEFAULT_OWN_DRIVERS).filter((n) => !inList(n, formerDrivers)),
     formerDrivers,
+    calendarNames: await calendarNames(),
     fixedMonthly: parseFixed(s.cost_fixed_monthly),
   };
 }
@@ -111,15 +114,32 @@ export async function calendarDriverCounts(): Promise<Array<{ key: string; name:
   return out;
 }
 
-// Fahrer im „Ort“. Steht am Ende noch eine Notiz („M.ALi 35€“, „Saban 173€ alındı“), gilt der letzte
-// Name davor, der eigener Fahrer oder Partner ist.
+// Über die ganze Zeit gezählt, damit sich alte Zahlen nicht ändern, wenn jemand nicht mehr für uns fährt
+let namesCache: { at: number; names: Set<string> } | null = null;
+async function calendarNames(): Promise<Set<string>> {
+  if (namesCache && Date.now() - namesCache.at < 60 * 60_000) return namesCache.names;
+  const m = new Map<string, number>();
+  for (const r of await query<{ location: string }>(`SELECT location FROM calendar_rides WHERE location IS NOT NULL AND location <> ''`))
+    for (const t of driverTokens(r.location)) if (looksLikeName(t) && t !== 'Fremdtaxi') m.set(nameKey(t), (m.get(nameKey(t)) || 0) + 1);
+  namesCache = { at: Date.now(), names: new Set([...m].filter(([, n]) => n >= 3).map(([k]) => k)) };
+  return namesCache.names;
+}
+
+// Fahrer im „Ort“. Steht am Ende noch eine Notiz („M.ALi 35€“, „Sadık 110€“), gilt der letzte Name davor,
+// den wir kennen; eigene Fahrer und Partner gehen vor.
 // Orte und Notizen am Ende des „Ort“-Felds, die kein Name sind
 const NOT_A_NAME = /m[üu]nchen|flughafen|dachau|\d|^(call|ca|kar|kadar|itibaren|verilecek|yoldan|bindiler|[çc][ıi]kacak|uyanamam\p{L}*|yap[ıi]lmad[ıi]|gelmedi|[iİ]\u0307?pta+l+)\P{L}*$/iu;
 function locationDrivers(location: string, s: CostSettings): string[] {
   const end = driverTokens(location).filter((t) => !NOT_A_NAME.test(t));
   const names = end.filter((t) => driverKind(t, s) !== 'unknown');
-  if (names.length) return names;
-  return location.split(/[\s,;:]+/).filter((w) => isPartnerDriver(w, s.partners) || inList(w, [...s.ownDrivers, ...s.formerDrivers])).slice(-1);
+  const words = location.split(/[\s,;:]+|\.{2,}/), familiar = (w: string) => looksLikeName(w) && !NOT_A_NAME.test(w) && s.calendarNames.has(nameKey(w));
+  if (names.length) {
+    // „Musa Aydın“ ist Musa: steht vor einem fremden Namen direkt noch ein bekannter, ist das der Vorname
+    const last = names[0], first = words[words.lastIndexOf(last) - 1] || '';
+    return names.length === 1 && driverKind(last, s) === 'fremd' && last !== 'Fremdtaxi' && familiar(first) ? locationDrivers(location.slice(0, location.lastIndexOf(last)), s) : names;
+  }
+  const ours = words.filter((w) => isPartnerDriver(w, s.partners) || inList(w, [...s.ownDrivers, ...s.formerDrivers]));
+  return (ours.length ? ours : words.filter(familiar)).slice(-1);
 }
 
 /**
@@ -137,15 +157,16 @@ export function rideDrivers(assigned: string | null | undefined, locations: stri
 
 /** Fahrer einer Buchung (braucht DRIVER_FIELDS) oder eines Termins, der nur im Kalender steht. */
 export const bookingDrivers = (b: { driver_name?: string | null; cal_location?: string | null; trip_type?: string | null }, s: CostSettings) =>
-  rideDrivers(b.driver_name, String(b.cal_location || '').split('\n').filter(Boolean), b.trip_type === 'roundtrip', s);
+  rideDrivers(b.driver_name, b.cal_location == null ? [] : String(b.cal_location).split('\n'), b.trip_type === 'roundtrip', s);
 export const calendarDrivers = (location: string | null | undefined, s: CostSettings) => rideDrivers(null, location ? [location] : [], false, s);
 
 // Zugewiesener Fahrer und die „Ort“-Felder der Kalenderkopien der Buchung (eine Zeile je Termin, nach Uhrzeit:
-// bei Hin & Rück steht der Fahrer der Hinfahrt zuerst). Buchung = Alias b
+// bei Hin & Rück steht der Fahrer der Hinfahrt zuerst; ein leeres „Ort“ bleibt als leere Zeile, sonst bekäme der
+// Fahrer der Hinfahrt auch die Rückfahrt). Buchung = Alias b
 export const DRIVER_FIELDS = `d.name AS driver_name, cr.location AS cal_location`;
 export const DRIVER_JOINS = `LEFT JOIN drivers d ON d.id = b.assigned_driver_id
-          LEFT JOIN (SELECT booking_id, GROUP_CONCAT(RIGHT(REPLACE(location, '\n', ' '), 160) ORDER BY ride_time SEPARATOR '\n') AS location FROM calendar_rides
-                      WHERE booking_id IS NOT NULL AND kind <> 'cancelled' AND location IS NOT NULL AND location <> '' GROUP BY booking_id) cr ON cr.booking_id = b.id`;
+          LEFT JOIN (SELECT booking_id, GROUP_CONCAT(RIGHT(REPLACE(COALESCE(location, ''), '\n', ' '), 160) ORDER BY ride_time SEPARATOR '\n') AS location FROM calendar_rides
+                      WHERE booking_id IS NOT NULL AND kind <> 'cancelled' GROUP BY booking_id) cr ON cr.booking_id = b.id`;
 
 // Anteile je Fahrtteil: von den Fahrern eines Teils die der genannten Art, gemittelt über alle Teile
 const shareOf = (parts: string[][], s: CostSettings, kind: DriverKind) =>

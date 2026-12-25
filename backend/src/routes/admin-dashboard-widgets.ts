@@ -405,8 +405,9 @@ router.get('/by-driver', authenticateAdmin, async (req: AuthRequest, res: Respon
     const period = String(req.query.period || ''), key = String(req.query.key || '');
     if (!/^(\d{4}(-\d{2})?)?$/.test(period)) { res.status(400).json({ error: 'Ungültiger Zeitraum' }); return; }
     const includeCalendar = ((await getSetting('stats_include_calendar')) ?? '1') === '1';
-    if (key) { res.json({ rides: await ridesOfDriver(key, period, includeCalendar) }); return; }
-    const [first, sums] = await Promise.all([firstRideMonth(includeCalendar), driverSums(period, includeCalendar, wall(berlinNowSql()))]);
+    const now = wall(berlinNowSql());
+    if (key) { res.json({ rides: await ridesOfDriver(key, period, includeCalendar, now) }); return; }
+    const [first, sums] = await Promise.all([firstRideMonth(includeCalendar), driverSums(period, includeCalendar, now)]);
     res.json({ first, ...sums });
   } catch (error) {
     console.error('[dashboard-widgets] by-driver:', error);
