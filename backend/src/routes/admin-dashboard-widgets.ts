@@ -6,6 +6,8 @@
 //   PUT /events   — the admin's own event list (trade fairs etc.)
 //   PUT /flight-status — switch live flight status on/off
 //   GET /given    — rides handed to other firms, last 12 months and already assigned ones
+//   GET /by-driver — Statistik: rides and sums per driver (?period=2026-12|2026), with ?key= the rides of one
+//   PUT /by-driver — is this name our driver, a former employee or another company?
 //   GET /plan     — 7 days of rides with calendar entry and driver, weather, dashboard settings
 //   PUT /driver   — write a driver into the calendar entry (only on an explicit click)
 //   PUT /settings — day goal, driver assignment and weather switches
@@ -21,7 +23,7 @@ import { calendarEventsCached, classifyEvents, loadBookingRefs, RE_CAL_CANCELLED
 import { calendarWriteEnabled, classifyEvent } from '../services/calendarInvoice';
 import { assignCalendarDriver, driverChoices, knownDrivers } from '../services/calendarDriverAssign';
 import { add, agg, bookingDrivers, calendarDrivers, driverKind, DRIVER_FIELDS, DRIVER_JOINS, loadCostSettings, nameKey, ownShare } from '../services/netEarnings';
-import { givenRides } from '../services/givenRides';
+import { driverSums, firstRideMonth, givenRides, ridesOfDriver } from '../services/givenRides';
 import { weatherHours } from '../services/weather';
 import { getFlightStatus, normalizeFlightNumber, FlightStatus } from '../services/flightStatus';
 import { flightQuota, flightApiAllowed } from '../services/flightQuota';
@@ -395,6 +397,39 @@ router.get('/given', authenticateAdmin, async (_req: AuthRequest, res: Response)
   } catch (error) {
     console.error('[dashboard-widgets] given:', error);
     res.status(500).json({ error: 'Abgegebene Fahrten konnten nicht geladen werden' });
+  }
+});
+
+router.get('/by-driver', authenticateAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const period = String(req.query.period || ''), key = String(req.query.key || '');
+    if (!/^(\d{4}(-\d{2})?)?$/.test(period)) { res.status(400).json({ error: 'Ungültiger Zeitraum' }); return; }
+    const includeCalendar = ((await getSetting('stats_include_calendar')) ?? '1') === '1';
+    if (key) { res.json({ rides: await ridesOfDriver(key, period, includeCalendar) }); return; }
+    const [first, sums] = await Promise.all([firstRideMonth(includeCalendar), driverSums(period, includeCalendar, wall(berlinNowSql()))]);
+    res.json({ first, ...sums });
+  } catch (error) {
+    console.error('[dashboard-widgets] by-driver:', error);
+    res.status(500).json({ error: 'Fahrten nach Fahrer konnten nicht geladen werden' });
+  }
+});
+
+// Wer ist das? Schreibt den Namen in die passende Liste (Preise, Kosten) und nimmt ihn aus der anderen; „fremd“ = in keiner.
+router.put('/by-driver', authenticateAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const name = String(req.body?.name || '').trim(), role = String(req.body?.role || '');
+    if (!/^[\p{L}][\p{L}.' -]{1,39}$/u.test(name) || !['own', 'former', 'fremd'].includes(role)) { res.status(400).json({ error: 'Ungültiger Name' }); return; }
+    const costs = await loadCostSettings();
+    if (costs.partners.some((p) => nameKey(p) === nameKey(name))) { res.status(400).json({ error: 'Partner werden unter Preise, Kosten geändert' }); return; }
+    const without = (l: string[]) => l.filter((n) => nameKey(n) !== nameKey(name)), own = without(costs.ownDrivers), former = without(costs.formerDrivers);
+    if (role === 'own') own.push(name); else if (role === 'former') former.push(name);
+    if (Math.max(own.join(', ').length, former.join(', ').length) > 300) { res.status(400).json({ error: 'Die Liste ist zu lang' }); return; }
+    await setSetting('cost_own_drivers', own.join(', '));
+    await setSetting('cost_former_drivers', former.join(', '));
+    res.json({ success: true });
+  } catch (error) {
+    console.error('[dashboard-widgets] by-driver put:', error);
+    res.status(500).json({ error: 'Speichern fehlgeschlagen' });
   }
 });
 

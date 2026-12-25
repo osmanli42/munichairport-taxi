@@ -12,12 +12,12 @@ import { euro, money, place } from './model';
 
 const SHORT = 6;
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500';
-const shiftMonth = (m: string, by: number) => { const [y, n] = m.split('-').map(Number); return new Date(Date.UTC(y, n - 1 + by, 1)).toISOString().slice(0, 7); };
-const monthName = (m: string) => `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
+export const shiftMonth = (m: string, by: number) => { const [y, n] = m.split('-').map(Number); return new Date(Date.UTC(y, n - 1 + by, 1)).toISOString().slice(0, 7); };
+export const monthName = (m: string) => `${MONTHS[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
 const total = (l: GivenRide[]) => l.reduce((a, r) => a + r.given, 0);
-const rides = (n: number) => plural(n, 'Fahrt', 'Fahrten');
+export const rides = (n: number) => plural(n, 'Fahrt', 'Fahrten');
 /** „Fremdtaxi“ steht für „Taxi gitti“ im Kalender: abgegeben, aber ohne Namen */
-const firmName = (n: string) => (n === 'Fremdtaxi' ? 'Ohne Namen' : n);
+export const firmName = (n: string) => (n === 'Fremdtaxi' ? 'Ohne Namen' : n);
 
 export default function GivenAway({ now, reloadToken, onOpenBooking }: { now: string; reloadToken: number; onOpenBooking: (id: number) => void }) {
   const [data, setData] = useState<GivenRides | null>(null), [error, setError] = useState(false);

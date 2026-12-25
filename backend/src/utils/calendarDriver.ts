@@ -27,6 +27,11 @@ export function driverTokens(location: string): string[] {
   return out;
 }
 
+// Notizen, die statt eines Namens am Ende stehen („Kindersitz“ kommt oft genug vor, um wie ein Fahrer auszusehen)
+const NOTE = /^(kinder|baby|hund|koffer|gep[äa]ck|ipta|hotel|flughafen|m[üu]nchen|dachau|freising|kar\.|ca\.)/i;
+/** Namen schreibt der Disponent groß („iLhan“ ist ein Vertipper), Notizen klein */
+export const looksLikeName = (word: string) => /^i?\p{Lu}\p{L}{2}/u.test(word.replace(/\./g, '')) && !NOTE.test(word);
+
 const SIGNS = String.raw`(?:[\s☀-➿️\u{1F000}-\u{1FAFF}]|\*+[^*]*\*+)*`;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const FREMDTAXI = 'Fremdtaxi';

@@ -42,6 +42,7 @@ import Dashboard from '@/components/Dashboard';
 import CardPaidNotice from '@/components/CardPaidNotice';
 import CancelCalendarNotice from '@/components/CancelCalendarNotice';
 import CalendarRevenuePanel from '@/components/CalendarRevenuePanel';
+import RidesByDriver from '@/components/dashboard/RidesByDriver';
 import BookingTrackingPanel from '@/components/tracking/BookingTrackingPanel';
 import TrackingAlerts from '@/components/tracking/TrackingAlerts';
 
@@ -2252,8 +2253,8 @@ export default function AdminPage() {
                   <Field type="text" widthClass="w-40" aria-label="Partner" {...sv('cost_partner_drivers', 'M.Ali')} />
                 </SettingCard>
               </div>
-              <DriverListEditor value={settings.cost_own_drivers ?? 'Zeki, Saban, Muhammet, Ilker, Selahattin, Tevfik'}
-                onChange={(v) => editSetting('cost_own_drivers', v)} />
+              <DriverListEditor value={settings.cost_own_drivers ?? ''} onChange={(v) => editSetting('cost_own_drivers', v)}
+                former={settings.cost_former_drivers ?? ''} onFormerChange={(v) => editSetting('cost_former_drivers', v)} />
               <FixedCostsEditor value={settings.cost_fixed_monthly || '[]'} onChange={(v) => editSetting('cost_fixed_monthly', v)} />
             </SectionCard>
 
@@ -2474,6 +2475,8 @@ export default function AdminPage() {
                     );
                   })()}
                 </div>
+
+                <RidesByDriver onOpenBooking={openBookingById} />
 
                 {/* Vehicle + Payment breakdown */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -4711,9 +4714,9 @@ function FixedCostsEditor({ value, onChange }: { value: string; onChange: (v: st
   );
 }
 
-// Eigene Fahrer für „Uns bleibt“: wer regelmäßig im Kalender als Fahrer steht und hier fehlt
-// (und nicht Partner ist), gilt als Fremdfirma — die Fahrt zählt dann weder als Umsatz noch mit Diesel.
-function DriverListEditor({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+// Eigene Fahrer und frühere Mitarbeiter: wer im Kalender als Fahrer steht und hier fehlt (und nicht Partner
+// ist), gilt als Fremdfirma — die Fahrt zählt dann weder als Umsatz noch mit Diesel.
+function DriverListEditor({ value, onChange, former, onFormerChange }: { value: string; onChange: (v: string) => void; former: string; onFormerChange: (v: string) => void }) {
   const [names, setNames] = useState<{ name: string; count: number; kind: 'partner' | 'own' | 'fremd' | 'rare' }[] | null>(null);
   useEffect(() => {
     let token = '';
@@ -4726,15 +4729,19 @@ function DriverListEditor({ value, onChange }: { value: string; onChange: (v: st
     partner: 'bg-emerald-50 text-emerald-800 ring-emerald-200', own: 'bg-blue-50 text-blue-800 ring-blue-200',
     fremd: 'bg-amber-50 text-amber-800 ring-amber-200', rare: 'bg-gray-50 text-gray-500 ring-gray-200',
   };
-  const label: Record<string, string> = { partner: 'Partner', own: 'eigener Fahrer', fremd: 'Fremdfirma', rare: 'selten – zählt als unsere Fahrt' };
+  const label: Record<string, string> = { partner: 'Partner', own: 'eigener Fahrer', fremd: 'Fremdfirma', rare: 'kein Name, wird nicht beachtet' };
   return (
     <div className="mt-4 rounded-xl border border-gray-200/70 bg-gray-50/60 p-4">
       <div className="text-sm font-semibold text-gray-900">Eigene Fahrer</div>
       <div className="text-xs text-gray-500">
-        Mit Komma trennen. Steht ein anderer Name regelmäßig (≥ 6× in 6 Monaten) am Ende des Kalender-„Ort“, fuhr eine
-        Fremdfirma zur Unterstützung: diese Fahrt zählt im Dashboard weder im Umsatz noch in „Uns bleibt“ und steht extra als „abgegeben“.
+        Mit Komma trennen. Steht ein anderer Name am Ende des Kalender-„Ort“, fuhr eine Fremdfirma: diese Fahrt zählt
+        weder im Umsatz noch in „Uns bleibt“ und steht extra als „abgegeben“. Einzelne Namen lassen sich auch unter Statistik, Fahrten nach Fahrer zuordnen.
       </div>
       <input value={value} onChange={(e) => onChange(e.target.value)} aria-label="Eigene Fahrer"
+        className="mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100" />
+      <label className="mt-3 block text-sm font-semibold text-gray-900" htmlFor="former-drivers">Frühere Mitarbeiter</label>
+      <div className="text-xs text-gray-500">Ihre Fahrten zählen weiter zu unserem Umsatz.</div>
+      <input id="former-drivers" value={former} onChange={(e) => onFormerChange(e.target.value)}
         className="mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100" />
       <div className="mt-3 text-xs font-medium text-gray-600">Namen im Kalender (letzte 6 Monate) – so werden sie gezählt:</div>
       <div className="mt-1.5 flex flex-wrap gap-1.5">

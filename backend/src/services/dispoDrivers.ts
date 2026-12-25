@@ -2,7 +2,7 @@
 // („✅ Bus4 KK ödendi Saban“); seinen Wagen findet das System über die Wagennamen („Saban / Muhammet“). Wer bei mehreren
 // Wagen steht, ist Springer. Namen, die bei uns nicht fahren (Fremdfirma, „Taxi gitti“), zählen wie beim Partner.
 import { query } from '../db';
-import { driverTokens, FREMDTAXI } from '../utils/calendarDriver';
+import { driverTokens, FREMDTAXI, looksLikeName } from '../utils/calendarDriver';
 import { RE_CAL_CANCELLED } from './calendarRides';
 import { calendarRideKey } from './demandPace';
 import { CostSettings, driverKind, nameKey } from './netEarnings';
@@ -14,9 +14,6 @@ export interface Crew { drivers: Driver[]; unknown: string | null }
 export const NO_CREW: Crew = { drivers: [], unknown: null };
 
 export const keyOf = (name: string) => nameKey(name).replace(/d$/, 't'); // Muhammed = Muhammet
-// Notizen, die statt eines Namens am Ende stehen („Kindersitz“ kommt oft genug vor, um wie ein Fahrer auszusehen)
-const NOTE = /^(kinder|baby|hund|koffer|gep[äa]ck|ipta|hotel|flughafen|m[üu]nchen|dachau|freising|kar\.|ca\.)/i;
-const looksLikeName = (word: string) => /^\p{Lu}\p{L}{2}/u.test(word.replace(/\./g, '')) && !NOTE.test(word);
 
 /** read = wer fährt laut „Ort“; inCar = eigene Fahrer, die in den Wagen gehören; knows = Wort ist ein Fahrer */
 export interface CrewReader { read: (locations: string[]) => Crew; inCar: (car: number) => Driver[]; knows: (word: string) => boolean }

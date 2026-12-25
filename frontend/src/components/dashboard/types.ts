@@ -136,3 +136,11 @@ export type GivenRide = {
   given: number; firms: Array<{ name: string; given: number }>;
 };
 export type GivenRides = { from: string; include_calendar: boolean; rides: GivenRide[] };
+/** GET /api/admin/dashboard-widgets/by-driver: Statistik „Fahrten nach Fahrer“ */
+type RideSum = { count: number; sum: number; ahead: number; unpriced: number };
+/** partner/own/former (früherer Mitarbeiter) = unsere, fremd = abgegeben, none = kein Fahrer eingetragen */
+export type DriverSum = RideSum & { key: string; name: string; kind: 'partner' | 'own' | 'former' | 'fremd' | 'unknown' | 'none' };
+export type DriverRole = 'own' | 'former' | 'fremd';
+export type DriverSums = { first: string | null; own: RideSum; given: RideSum; drivers: DriverSum[] };
+/** amount = Anteil dieses Fahrers am Preis */
+export type DriverRide = Omit<GivenRide, 'given' | 'firms'> & { amount: number };

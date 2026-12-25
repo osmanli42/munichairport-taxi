@@ -972,6 +972,11 @@ export const adminApi = {
     const response = await api.get('/admin/dashboard-widgets/given');
     return response.data;
   },
+  /** Statistik: Anzahl und Summe je Fahrer; period '' = alles, „2026“ oder „2026-12“ */
+  getDriverSums: async (period: string): Promise<import('@/components/dashboard/types').DriverSums> => (await api.get('/admin/dashboard-widgets/by-driver', { params: { period } })).data,
+  /** Ist das unser Fahrer, ein früherer Mitarbeiter oder eine andere Firma? */
+  setDriverRole: async (name: string, role: import('@/components/dashboard/types').DriverRole): Promise<void> => { await api.put('/admin/dashboard-widgets/by-driver', { name, role }); },
+  getRidesOfDriver: async (period: string, key: string): Promise<import('@/components/dashboard/types').DriverRide[]> => (await api.get('/admin/dashboard-widgets/by-driver', { params: { period, key } })).data.rides,
 
   saveDashSettings: async (patch: Partial<import('@/components/dashboard/types').DashSettings>): Promise<import('@/components/dashboard/types').DashSettings> => {
     const response = await api.put('/admin/dashboard-widgets/settings', patch);

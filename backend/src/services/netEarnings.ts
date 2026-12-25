@@ -6,44 +6,46 @@
 // Fahrer: zugewiesener Fahrer der Buchung, sonst das Ende des „Ort“-Felds im Kalendertermin. Stehen
 // Hin- und Rückfahrt mit verschiedenen Fahrern im Kalender, zählt jede Strecke zur Hälfte.
 // Ohne erkennbaren Fahrer wird vorsichtig der normale Fahreranteil abgezogen.
-// Fremdfirma: steht ein Name regelmäßig als Fahrer im Kalender, gehört aber weder zu den eigenen
-// Fahrern (cost_own_drivers) noch zum Partner, fuhr eine Fremdfirma „zur Unterstützung“ — diese
+// Fremdfirma: jeder Name am Ende des „Ort“-Felds, der weder eigener Fahrer (cost_own_drivers), früherer
+// Mitarbeiter (cost_former_drivers) noch Partner (cost_partner_drivers) ist — diese
 // Fahrt bringt uns nichts und zählt weder im Umsatz noch in „Uns bleibt“; das Dashboard zeigt sie extra (given).
 // km: Buchungen haben distance_km; sonst (Kalender, alte Buchungen) Google Distance Matrix,
 // dauerhaft in distance_cache gespeichert (pro Anfrage begrenzt, Rest beim nächsten Laden).
 import crypto from 'crypto';
 import { query, run } from '../db';
 import { drivingDistanceKm, distanceAddress } from './calendarInvoice';
-import { driverTokens } from '../utils/calendarDriver';
+import { driverTokens, looksLikeName } from '../utils/calendarDriver';
 
 export interface CostSettings {
   driverPct: number; lPer100: number; eurPerL: number; partners: string[];
-  /** Eigene Fahrer (Fahreranteil) — wer sonst regelmäßig im Kalender als Fahrer steht, ist Fremdfirma */
+  /** Eigene Fahrer (Fahreranteil) — jeder andere Name im Kalender ist Fremdfirma */
   ownDrivers: string[];
+  /** Frühere Mitarbeiter: ihre Fahrten zählen weiter wie die der eigenen Fahrer */
+  formerDrivers: string[];
   /** Monatliche Fixkosten (Versicherung, Leasing …) — nicht je Fahrt, sondern anteilig je Tag */
   fixedMonthly: Array<{ name: string; amount: number }>;
-  /** Namen, die in den letzten 180 Tagen ≥ FREQUENT_MIN mal als Fahrer im Kalender stehen (nameKey) */
-  frequent: Set<string>;
 }
 
 const num = (v: unknown, d: number) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : d; };
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const list = (v: unknown, d: string) => String(v ?? d).split(',').map((p) => p.trim()).filter(Boolean);
-export const DEFAULT_OWN_DRIVERS = 'Zeki, Saban, Muhammet, Ilker, Selahattin, Tevfik';
+export const DEFAULT_OWN_DRIVERS = 'Zeki, Saban, Muhammet';
+export const DEFAULT_FORMER_DRIVERS = 'Selahattin, Ilker, Tevfik';
 
 export async function loadCostSettings(): Promise<CostSettings> {
   const rows = await query<{ setting_key: string; setting_value: string }>(
     `SELECT setting_key, setting_value FROM settings WHERE setting_key IN
-      ('cost_driver_share_pct', 'cost_fuel_l_per_100km', 'cost_fuel_eur_per_l', 'cost_partner_drivers', 'cost_own_drivers', 'cost_fixed_monthly')`);
+      ('cost_driver_share_pct', 'cost_fuel_l_per_100km', 'cost_fuel_eur_per_l', 'cost_partner_drivers', 'cost_own_drivers', 'cost_former_drivers', 'cost_fixed_monthly')`);
   const s = Object.fromEntries(rows.map((r) => [r.setting_key, r.setting_value]));
+  const formerDrivers = list(s.cost_former_drivers, DEFAULT_FORMER_DRIVERS);
   return {
     driverPct: num(s.cost_driver_share_pct, 40),
     lPer100: num(s.cost_fuel_l_per_100km, 8.5),
     eurPerL: num(s.cost_fuel_eur_per_l, 2.239),
     partners: list(s.cost_partner_drivers, 'M.Ali'),
-    ownDrivers: list(s.cost_own_drivers, DEFAULT_OWN_DRIVERS),
+    ownDrivers: list(s.cost_own_drivers, DEFAULT_OWN_DRIVERS).filter((n) => !inList(n, formerDrivers)),
+    formerDrivers,
     fixedMonthly: parseFixed(s.cost_fixed_monthly),
-    frequent: new Set((await calendarDriverCounts()).filter((d) => d.count >= FREQUENT_MIN).map((d) => d.key)),
   };
 }
 
@@ -62,20 +64,32 @@ export function fixedForDays(s: CostSettings, days: number): number {
 
 // „M.ALi“, „M. Ali“, „mali“, „Şaban“/„Saban“, „İlker“/„Ilker“ → gleich
 export const nameKey = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ı/g, 'i').replace(/[^\p{L}]/gu, '');
-const inList = (name: string, names: string[]) => { const k = nameKey(name); return !!k && names.some((p) => nameKey(p) === k); };
+// „Muhammed“ = Muhammet, „Selahttin“ = Selahattin: bei langen Namen darf ein Buchstabe falsch sein, fehlen oder zu viel sein
+const oneOff = (a: string, b: string) => {
+  if (Math.min(a.length, b.length) < 6 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  return [[1, 1], [1, 0], [0, 1]].some(([x, y]) => a.slice(i + x) === b.slice(i + y));
+};
+/** Der Eintrag der Liste, der mit diesem Namen gemeint ist */
+const findName = (name: string, names: string[]) => { const k = nameKey(name); return k ? names.find((p) => nameKey(p) === k) ?? names.find((p) => oneOff(nameKey(p), k)) : undefined; };
+const inList = (name: string, names: string[]) => findName(name, names) !== undefined;
 export function isPartnerDriver(name: string, partners: string[]): boolean { return inList(name, partners); }
 
 export type DriverKind = 'partner' | 'own' | 'fremd' | 'unknown';
-/** Partner, eigener Fahrer, Fremdfirma (regelmäßig im Kalender, aber nicht unser Fahrer, oder „Taxi gitti“) oder unklar. */
+/** Partner, eigener Fahrer (auch früherer), Fremdfirma (jeder andere Name, „Taxi gitti“) oder gar kein Name. */
 export function driverKind(name: string, s: CostSettings): DriverKind {
   if (name === 'Fremdtaxi') return 'fremd';
   if (inList(name, s.partners)) return 'partner';
-  if (inList(name, s.ownDrivers)) return 'own';
-  return s.frequent.has(nameKey(name)) ? 'fremd' : 'unknown';
+  if (inList(name, s.ownDrivers) || inList(name, s.formerDrivers)) return 'own';
+  return looksLikeName(name) ? 'fremd' : 'unknown';
+}
+/** Name wie in den Einstellungen, wenn er dort steht; former = früherer Mitarbeiter */
+export function knownDriver(name: string, s: CostSettings): { name: string; former: boolean } | null {
+  const former = findName(name, s.formerDrivers), known = findName(name, [...s.partners, ...s.ownDrivers]) ?? former;
+  return known === undefined ? null : { name: known, former: known === former };
 }
 
 // Wie oft steht welcher Name als Fahrer im Kalender (letzte 180 Tage) — 1 Std. gecacht
-const FREQUENT_MIN = 6;
 let countsCache: { at: number; list: Array<{ key: string; name: string; count: number }> } | null = null;
 export async function calendarDriverCounts(): Promise<Array<{ key: string; name: string; count: number }>> {
   if (countsCache && Date.now() - countsCache.at < 60 * 60_000) return countsCache.list;
@@ -103,9 +117,9 @@ export async function calendarDriverCounts(): Promise<Array<{ key: string; name:
 const NOT_A_NAME = /m[üu]nchen|flughafen|dachau|\d|^(call|ca|kar|kadar|itibaren|verilecek|yoldan|bindiler|[çc][ıi]kacak|uyanamam\p{L}*|yap[ıi]lmad[ıi]|gelmedi|[iİ]\u0307?pta+l+)\P{L}*$/iu;
 function locationDrivers(location: string, s: CostSettings): string[] {
   const end = driverTokens(location).filter((t) => !NOT_A_NAME.test(t));
-  if (end.some((t) => driverKind(t, s) !== 'unknown')) return end;
-  const known = location.split(/[\s,;:]+/).filter((w) => isPartnerDriver(w, s.partners) || inList(w, s.ownDrivers));
-  return known.length ? known.slice(-1) : end;
+  const names = end.filter((t) => driverKind(t, s) !== 'unknown');
+  if (names.length) return names;
+  return location.split(/[\s,;:]+/).filter((w) => isPartnerDriver(w, s.partners) || inList(w, [...s.ownDrivers, ...s.formerDrivers])).slice(-1);
 }
 
 /**
