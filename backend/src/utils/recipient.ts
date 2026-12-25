@@ -5,6 +5,7 @@
 
 const FROM_EMAIL = 'info@flughafen-muenchen.taxi';
 const OWN_ADDRESS = /^freisingtaxi@gmail\.com$|@flughafen-muenchen\.taxi$|@flughafen-muenchen-taxi\.de$|@taxifreising\.de$/i;
+const MAILBOX = /^[^\s@,;<>]+@taxifreising\.de$/i;
 
 export function isOwnEmail(email: string | undefined | null): boolean {
   return OWN_ADDRESS.test(String(email || '').trim());
@@ -22,5 +23,8 @@ export const OWN_PHONE_E164 = '+4915141620000';
 export function customerRecipient(email: string | undefined | null): string {
   const admin = process.env.ADMIN_EMAIL || FROM_EMAIL;
   const e = String(email || '').trim();
+  // @taxifreising.de ist ein echtes Postfach, das nur jemand selbst im Buchungsformular eingibt
+  // (Kalender-Importe tragen freisingtaxi@gmail.com): diese Mail geht an die eingegebene Adresse.
+  if (MAILBOX.test(e)) return e;
   return !e || OWN_ADDRESS.test(e) ? admin : e;
 }
