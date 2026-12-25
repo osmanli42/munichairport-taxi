@@ -7,7 +7,7 @@ import {
   MapPin, Clock, ArrowRight, Baby, Tag, Plane, CalendarDays, CalendarCheck, UsersRound, UserRound, Pencil,
   ChevronRight, ShieldCheck, CircleCheck, ArrowLeftRight, BriefcaseBusiness, Info, CarFront, Headphones, X,
 } from 'lucide-react';
-import { plzFareFloor, formatPrice, cn, calculateTripToll, addressIcon } from '@/lib/utils';
+import { plzFareFloor, routeMatchText, formatPrice, cn, calculateTripToll, addressIcon } from '@/lib/utils';
 import SocialProofToast from '@/components/SocialProofToast';
 import SearchBar, { DateTimeField } from '@/components/SearchBar';
 import Countdown from '@/components/discount/Countdown';
@@ -486,7 +486,7 @@ function ResultsContent() {
     // ALL be present (AND) — mirrors backend/src/routes/fixed-routes.ts matchesKeywords.
     const matchKw = (addr: string, kws: string) => {
       if (!addr || !kws) return false;
-      const lower = addr.toLowerCase();
+      const lower = routeMatchText(addr);
       return kws.split(',').some(group => {
         const terms = group.split('+').map(t => t.trim().toLowerCase()).filter(Boolean);
         return terms.length > 0 && terms.every(term => lower.includes(term));

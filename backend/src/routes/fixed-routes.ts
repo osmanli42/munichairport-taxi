@@ -26,7 +26,8 @@ interface FixedRoute {
 // variant without also being generic enough to match other cities' stations.
 function matchesKeywords(address: string, keywords: string): boolean {
   if (!address || !keywords) return false;
-  const lower = address.toLowerCase();
+  // Straßennamen wie „Landshuter Straße“ zählen nicht als Ort — sonst bekommt Erding den Festpreis von Landshut (wie frontend/src/lib/utils.ts)
+  const lower = address.toLowerCase().replace(/[a-zäöüß-]+er[\s-]*(?:stra(?:ß|ss)e|str(?![a-zäöüß])|allee|weg|platz|ring|gasse)/g, ' ');
   return keywords.split(',').some(group => {
     const terms = group.split('+').map(t => t.trim().toLowerCase()).filter(Boolean);
     return terms.length > 0 && terms.every(term => lower.includes(term));

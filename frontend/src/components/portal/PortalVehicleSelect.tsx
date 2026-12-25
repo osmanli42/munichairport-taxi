@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { MapPin, Clock, Users, Luggage, CheckCircle, ArrowRight, Calendar, ChevronLeft, Tag } from 'lucide-react';
-import { plzFareFloor, formatPrice, cn, calculateTripToll } from '@/lib/utils';
+import { plzFareFloor, routeMatchText, formatPrice, cn, calculateTripToll } from '@/lib/utils';
 
 const _BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
 const API_URL = _BASE.endsWith('/api') ? _BASE : `${_BASE}/api`;
@@ -158,7 +158,7 @@ export default function PortalVehicleSelect({
     // ALL be present (AND) — mirrors backend/src/routes/fixed-routes.ts matchesKeywords.
     const matchKw = (addr: string, kws: string) => {
       if (!addr || !kws) return false;
-      const lower = addr.toLowerCase();
+      const lower = routeMatchText(addr);
       return kws.split(',').some(group => {
         const terms = group.split('+').map(t => t.trim().toLowerCase()).filter(Boolean);
         return terms.length > 0 && terms.every(term => lower.includes(term));

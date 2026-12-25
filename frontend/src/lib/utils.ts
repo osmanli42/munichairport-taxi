@@ -197,3 +197,6 @@ export function plzFareFloor(rows: { plz: string; surcharge: number; min_price?:
   const min = Math.max(Number(from?.min_price) || 0, Number(to?.min_price) || 0);
   return min > 0 ? Math.max(0, min - (Number(from?.surcharge) || 0)) : 0;
 }
+
+/** Adresse für die Festpreis-Suche: Straßennamen wie „Landshuter Straße“ zählen nicht als Ort — sonst bekommt Erding den Festpreis von Landshut (wie backend/src/routes/fixed-routes.ts) */
+export const routeMatchText = (address: string) => address.toLowerCase().replace(/[a-zäöüß-]+er[\s-]*(?:stra(?:ß|ss)e|str(?![a-zäöüß])|allee|weg|platz|ring|gasse)/g, ' ');
