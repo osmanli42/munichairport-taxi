@@ -138,7 +138,8 @@ export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
   // Replay derin bağlantısı (?tab=replay&replay=<session>&t=<sn>) doğrudan o sekmeyi açar
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('tab') === 'replay') setActiveTab('replay');
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab === 'replay' || tab === 'live') setActiveTab(tab);
   }, []);
   const [kalenderOpenCount, setKalenderOpenCount] = useState<number | null>(null);
   const [seoDueCount, setSeoDueCount] = useState<number | null>(null);

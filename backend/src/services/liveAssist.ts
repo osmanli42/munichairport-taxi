@@ -42,6 +42,11 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   night_max_total: '60',
   night_alert_email: '1',
   night_alert_whatsapp: '0',
+  // Asistan devrede: acil (night_alert_*), çözemediği (human) ve kendi cevapladığı (answer) sorular, kanal başına
+  night_human_email: '1', // ohne eigene Zeile gilt night_alert_email (siehe getLiveAssistSettings)
+  night_human_whatsapp: '0',
+  night_answer_email: '0',
+  night_answer_whatsapp: '0',
   // Tagsüber: sofort, solange „Meşgulüm“ läuft, sonst erst nach day_wait Minuten ohne Antwort (0 = nie von selbst)
   day_mode: 'trial',
   day_wait: '2',
@@ -63,11 +68,16 @@ export const SETTING_DEFAULTS: Record<string, string> = {
   notify_price_view_email: '0',
   notify_hesitating_sound: '1',
   notify_hesitating_email: '0',
+  notify_chat_whatsapp: '1',
+  notify_reaction_whatsapp: '0',
+  notify_price_view_whatsapp: '0',
+  notify_hesitating_whatsapp: '0',
+  whatsapp_max_per_hour: '20',
 };
 
 const BOOL_KEYS = new Set([
-  'night_alert_email', 'night_alert_whatsapp', 'enabled', 'auto_enabled', 'wa_prefill_enabled', 'ai_draft_enabled', 'ai_auto_enabled', 'ai_facts_enabled', 'ai_translate_enabled', 'quick_replies_enabled', 'voice_new_visitor', 'returning_greet_enabled',
-  ...ALERT_KINDS.flatMap((k) => [`notify_${k}_sound`, `notify_${k}_email`]),
+  'night_alert_email', 'night_alert_whatsapp', 'night_human_email', 'night_human_whatsapp', 'night_answer_email', 'night_answer_whatsapp', 'enabled', 'auto_enabled', 'wa_prefill_enabled', 'ai_draft_enabled', 'ai_auto_enabled', 'ai_facts_enabled', 'ai_translate_enabled', 'quick_replies_enabled', 'voice_new_visitor', 'returning_greet_enabled',
+  ...ALERT_KINDS.flatMap((k) => [`notify_${k}_sound`, `notify_${k}_email`, `notify_${k}_whatsapp`]),
 ]);
 const INT_RANGES: Record<string, [number, number]> = {
   night_max_chat: [3, 50],
@@ -78,6 +88,7 @@ const INT_RANGES: Record<string, [number, number]> = {
   auto_delay_sec: [10, 600],
   hesitate_min: [1, 30],
   email_max_per_hour: [0, 60],
+  whatsapp_max_per_hour: [1, 60],
 };
 
 let tablesReady = false;
@@ -123,6 +134,7 @@ export async function ensureLiveAssistTables(): Promise<void> {
       INDEX idx_created (created_at)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+  try { await run(`ALTER TABLE live_assist_alerts ADD COLUMN whatsapp_at DATETIME DEFAULT NULL`); } catch { /* existiert */ }
   // Bilder im Chat (beide Richtungen). In der DB statt auf der Platte: überlebt Deploys,
   // und der Chatverlauf bleibt samt Anhängen als Nachweis vollständig.
   await run(`
@@ -195,6 +207,7 @@ export async function getLiveAssistSettings(): Promise<Record<string, string>> {
   for (const r of rows) {
     if (r.setting_key in SETTING_DEFAULTS) values[r.setting_key] = r.setting_value;
   }
+  if (!rows.some((r) => r.setting_key === 'night_human_email')) values.night_human_email = values.night_alert_email; // bisher ein gemeinsamer Schalter
   cache = { at: Date.now(), values };
   return values;
 }
@@ -295,7 +308,8 @@ export function describeVisit(v: {
   return parts.filter(Boolean).join(' · ').slice(0, 500);
 }
 
-const KIND_SUBJECT: Record<AlertKind | 'night', string> = {
+const KIND_SUBJECT: Record<AlertKind | 'night' | 'answered', string> = {
+  answered: '🤖 Asistan müşteriye cevap verdi',
   night: '🤖 Asistan: müşterinin sana ihtiyacı var',
   chat: '💬 Ziyaretçi chat\'e yazdı',
   reaction: '💬 Ziyaretçi mesajına tepki verdi',
@@ -313,7 +327,7 @@ const ACTION_LABEL: Record<string, string> = {
  * Alarm anlegen (einmal pro Besuch und Art) und ggf. E-Mail senden.
  * Gibt die neue ID zurück oder null, wenn es den Alarm schon gab.
  */
-export async function createAlert(sessionId: string, kind: AlertKind, detail: string, opts: { skipEmail?: boolean; key?: string } = {}): Promise<number | null> {
+export async function createAlert(sessionId: string, kind: AlertKind, detail: string, opts: { skipEmail?: boolean; skipWhatsApp?: boolean; key?: string; quote?: string; visit?: string } = {}): Promise<number | null> {
   await ensureLiveAssistTables();
   // Chat-Alarme gibt es pro Nachricht: der Schlüssel "chat:<id>" umgeht das UNIQUE(session, kind).
   const result = await run(
@@ -327,10 +341,51 @@ export async function createAlert(sessionId: string, kind: AlertKind, detail: st
   if (!opts.skipEmail && s[`notify_${kind}_email`] === '1') {
     sendAlertEmail(id, kind, detail, s).catch((err) => console.error('[live-assist] alert mail failed:', err.message));
   }
+  if (!opts.skipWhatsApp && s[`notify_${kind}_whatsapp`] === '1') {
+    const job = kind === 'chat' ? queueChatWhatsApp(sessionId, id, opts.quote || detail, opts.visit || '') : sendAlertWhatsApp(id, [KIND_SUBJECT[kind], detail]);
+    job.catch((err) => console.error('[live-assist] alert WhatsApp failed:', err.message));
+  }
   return id;
 }
 
-export async function sendAlertEmail(id: number, kind: AlertKind | 'night', detail: string, s: Record<string, string>): Promise<void> {
+/** An die eigene Nummer (CallMeBot). Eilfahrten zählen nicht gegen die Stundengrenze */
+export async function sendAlertWhatsApp(id: number | null, lines: string[], urgent = false): Promise<void> {
+  if (!urgent) {
+    const max = parseInt((await getLiveAssistSettings()).whatsapp_max_per_hour, 10) || 20;
+    const [sent] = await query<{ n: number }>(`SELECT COUNT(*) AS n FROM live_assist_alerts WHERE whatsapp_at >= NOW() - INTERVAL 1 HOUR`);
+    if (Number(sent?.n || 0) >= max) { console.log(`[live-assist] WhatsApp-Limit (${max}/h) erreicht — Alarm ${id}`); return; }
+  }
+  if (id) await run(`UPDATE live_assist_alerts SET whatsapp_at = NOW() WHERE id = ?`, [id]);
+  const { sendAdminWhatsApp } = await import('./notifications');
+  const ok = await sendAdminWhatsApp(encodeURIComponent([...lines.filter(Boolean), `${SITE_URL}/admin?tab=live`].join('\n')));
+  if (!ok) console.error('[live-assist] WhatsApp nicht angenommen, Alarm', id);
+}
+
+// Mehrere kurze Nachrichten hintereinander werden eine WhatsApp. Schreibt gerade ein Mensch mit dem Kunden,
+// geht sie erst nach einer Minute ohne Antwort raus; ist schon geantwortet, gar nicht.
+const waiting = new Map<string, { timer?: NodeJS.Timeout; since: number; quotes: string[] }>();
+async function queueChatWhatsApp(sessionId: string, id: number, quote: string, visit: string): Promise<void> {
+  const w = waiting.get(sessionId) || { since: Date.now(), quotes: [] };
+  waiting.set(sessionId, w);
+  w.quotes.push(quote);
+  const [h] = await query<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM live_messages WHERE session_id = ? AND source = 'admin' AND COALESCE(template, '') NOT IN ('ai', 'close') AND created_at >= NOW() - INTERVAL 5 MINUTE`, [sessionId]);
+  if (waiting.get(sessionId) !== w) return; // inzwischen mitgeschickt
+  clearTimeout(w.timer);
+  w.timer = setTimeout(() => {
+    waiting.delete(sessionId);
+    void (async () => {
+      const s = await getLiveAssistSettings();
+      if (s.enabled !== '1' || s.notify_chat_whatsapp !== '1') return;
+      const [last] = await query<{ source: string }>(
+        `SELECT source FROM live_messages WHERE session_id = ? AND source IN ('admin', 'visitor') AND COALESCE(template, '') <> 'close' ORDER BY id DESC LIMIT 1`, [sessionId]);
+      if (last?.source !== 'visitor') return;
+      await sendAlertWhatsApp(id, ['💬 Müşteri canlı destekte yazdı', ...w.quotes.slice(-6), visit]);
+    })().catch((err) => console.error('[live-assist] chat WhatsApp failed:', err.message));
+  }, Math.max(1000, Math.min(Number(h?.n) ? 60_000 : 15_000, w.since + 90_000 - Date.now())));
+}
+
+export async function sendAlertEmail(id: number, kind: AlertKind | 'night' | 'answered', detail: string, s: Record<string, string>): Promise<void> {
   const max = parseInt(s.email_max_per_hour, 10) || 0;
   const [sent] = await query<{ n: number }>(
     `SELECT COUNT(*) AS n FROM live_assist_alerts WHERE emailed_at >= NOW() - INTERVAL 1 HOUR`

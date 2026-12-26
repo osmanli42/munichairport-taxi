@@ -192,11 +192,14 @@ async function sendWhatsAppNotification(booking: BookingNotificationData): Promi
 }
 
 /** WhatsApp to the owner via CallMeBot (free, no Resend quota). `text`: lines joined with %0A. */
-export async function sendAdminWhatsApp(text: string): Promise<void> {
-  await fetch(
-    `https://api.callmebot.com/whatsapp.php?phone=491774447619&text=${text}&apikey=4111858`,
+export const ADMIN_WHATSAPP = '491774447619';
+/** Gibt zurück, ob CallMeBot die Nachricht angenommen hat */
+export async function sendAdminWhatsApp(text: string): Promise<boolean> {
+  const r = await fetch(
+    `https://api.callmebot.com/whatsapp.php?phone=${ADMIN_WHATSAPP}&text=${text}&apikey=4111858`,
     { method: 'GET' }
   );
+  return r.ok;
 }
 
 // ─── MARKETING EMAIL ──────────────────────────────────────────────────────────
@@ -565,7 +568,7 @@ export async function sendBookingChangeNotifications(booking: BookingNotificatio
       `Kunde: ${booking.name}`,
       `Tel: ${formatPhoneDisplay(booking.phone)}`,
     ].filter(Boolean).map(encodeURIComponent).join('%0A');
-    tasks.push(['WhatsApp (CallMeBot)', () => sendAdminWhatsApp(lines)]);
+    tasks.push(['WhatsApp (CallMeBot)', async () => { await sendAdminWhatsApp(lines); }]);
   }
 
   const results = await Promise.allSettled(tasks.map(([, send]) => send()));

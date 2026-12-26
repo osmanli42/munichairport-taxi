@@ -1,4 +1,5 @@
 import { activeGreeting } from '../services/liveGreet';
+import { ADMIN_WHATSAPP, sendAdminWhatsApp } from '../services/notifications';
 import { Router, Request, Response } from 'express';
 import { query, run } from '../db';
 import { authenticateAdmin, AuthRequest } from '../middleware/auth';
@@ -11,7 +12,7 @@ import {
   markAdminOnline, isAdminOnline, saveChatImage,
 } from '../services/liveAssist';
 import { cleanTrip, formPrice, pathDiscount, readTrip, returnDiscounts, tripPath } from '../services/liveQuote';
-import { assistantFor, assistantLive, nightIncoming, wakeWaiting } from '../services/liveNight';
+import { assistantFor, assistantLive, nightIncoming, wakeWaiting, assistantTakes } from '../services/liveNight';
 import { draftReply, isAiConfigured } from '../services/liveAssistAi';
 
 /**
@@ -245,6 +246,7 @@ router.post('/live-assist/reply', async (req: Request, res: Response) => {
     );
     res.json({ ok: true, id: r.insertId });
     nightIncoming(sessionId);
+    const taken = await assistantTakes(sessionId).catch(() => false);
 
     // Antwort auf Admin-Nachricht / Auto-Blase als Reaktion vermerken (Status im Live-Tab)
     await run(
@@ -253,7 +255,7 @@ router.post('/live-assist/reply', async (req: Request, res: Response) => {
       [sessionId]
     );
     const visit = await visitSummary(sessionId);
-    createAlert(sessionId, 'chat', `${body ? `"${body.slice(0, 160)}"` : '📷 Bild'} · ${visit}`, { key: `chat:${r.insertId}` })
+    createAlert(sessionId, 'chat', `${body ? `"${body.slice(0, 160)}"` : '📷 Bild'} · ${visit}`, { key: `chat:${r.insertId}`, quote: body ? `"${body.slice(0, 400)}"` : '📷 Resim gönderdi', visit, skipEmail: taken, skipWhatsApp: taken })
       .catch((err) => console.error('[live-assist] chat alert failed:', err.message));
   } catch (err: any) {
     console.error('live-assist reply error:', err.message);
@@ -345,7 +347,7 @@ router.get('/live-assist/file/:id', async (req: Request, res: Response) => {
 router.get('/admin/live-assist/settings', authenticateAdmin, async (_req: AuthRequest, res: Response) => {
   try {
     const s = await getLiveAssistSettings();
-    res.json({ settings: s, admin_email_default: ADMIN_EMAIL_DEFAULT, email_configured: !!process.env.RESEND_API_KEY, ai_configured: isAiConfigured() });
+    res.json({ settings: s, admin_email_default: ADMIN_EMAIL_DEFAULT, email_configured: !!process.env.RESEND_API_KEY, whatsapp_to: ADMIN_WHATSAPP.slice(-4), ai_configured: isAiConfigured() });
   } catch (err: any) {
     res.status(500).json({ error: 'failed', detail: err.message });
   }
@@ -363,6 +365,15 @@ router.put('/admin/live-assist/settings', authenticateAdmin, async (req: AuthReq
 });
 
 // Einlösbare Codes für das Dropdown im Nachrichtenfenster
+// POST /api/admin/live-assist/test-whatsapp — Probenachricht an die eigene Nummer
+let testedAt = 0;
+router.post('/admin/live-assist/test-whatsapp', authenticateAdmin, async (_req: AuthRequest, res: Response) => {
+  if (Date.now() - testedAt < 20_000) { res.status(429).json({ error: 'Az önce gönderildi, 20 saniye bekle' }); return; }
+  testedAt = Date.now();
+  const ok = await sendAdminWhatsApp(encodeURIComponent('✅ Deneme: canlı destek bildirimleri bu numaraya gelecek.')).catch(() => false);
+  if (ok) res.json({ ok }); else res.status(502).json({ error: 'WhatsApp servisi mesajı kabul etmedi' });
+});
+
 router.get('/admin/live-assist/promos', authenticateAdmin, async (_req: AuthRequest, res: Response) => {
   try {
     const promos = await validCodePromos();

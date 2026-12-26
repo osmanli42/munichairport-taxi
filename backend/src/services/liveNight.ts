@@ -4,7 +4,7 @@ import { query, run } from '../db';
 import { berlinDateSql, berlinEpoch, berlinMidnightUtcSql, berlinNowSql } from '../utils/berlinTime';
 import { tripToll } from '../utils/tripToll';
 import { AiError, aiPaused, aiState, askNight, type Meter, type Offer } from './liveAi';
-import { createAlert, ensureLiveAssistTables, getLiveAssistSettings, isAdminOnline, sendAlertEmail } from './liveAssist';
+import { createAlert, ensureLiveAssistTables, getLiveAssistSettings, isAdminOnline, sendAlertEmail, sendAlertWhatsApp } from './liveAssist';
 import { type ChatMessage, chatThread } from './liveChat';
 import { cleanTrip, type LiveTrip, readTrip, visitorPrices } from './liveQuote';
 import { chatFacts, type ChatFacts } from './liveWish';
@@ -35,6 +35,11 @@ export async function assistantFor(sessionId: string, s: S): Promise<boolean> {
   if (!d || d.instant || d.mode !== 'live' || aiState() === 'no_key' || aiPaused()) return assistantLive(s);
   const [m] = await query<{ template: string | null }>("SELECT template FROM live_messages WHERE session_id = ? AND source = 'admin' AND COALESCE(template, '') <> 'close' AND created_at >= NOW() - INTERVAL 6 HOUR ORDER BY id DESC LIMIT 1", [sessionId]);
   return m?.template === 'ai';
+}
+/** Kümmert er sich um die eben eingegangene Nachricht? Dann melden seine eigenen Schalter, nicht die des Chats */
+export async function assistantTakes(sessionId: string): Promise<boolean> {
+  const s = await getLiveAssistSettings(), d = duty(s);
+  return !!d && d.mode === 'live' && await assistantFor(sessionId, s) && !!open(await chatThread(sessionId, false), d);
 }
 /** Ende der laufenden (oder nächsten) Nacht in Unix-Sekunden */
 const morning = (s: S) => berlinEpoch(berlinDateSql(berlinNowSql().slice(11, 16) < s.night_to ? 0 : 1), minutes(s.night_to));
@@ -222,7 +227,7 @@ export async function answerNight(sessionId: string): Promise<void> {
     let sent: number | null = null;
     if (d.mode === 'live' && !again) sent = (await run("INSERT INTO live_messages (session_id, source, template, body, trip) VALUES (?, 'admin', 'ai', ?, ?)", [sessionId, r.body, r.trip ? JSON.stringify(r.trip) : null])).insertId;
     await run('UPDATE live_night_log SET kind = ?, body = ?, tr = ?, note = ?, trip = ?, usd = ?, sent_id = ? WHERE id = ?', [r.kind, r.body, r.tr, r.note.slice(0, 300) || null, r.trip ? JSON.stringify(r.trip) : null, r.usd, sent, row]);
-    if (r.kind !== 'answer') await alertTeam(sessionId, r, s2, day);
+    await alertTeam(sessionId, r, s2, day, last, sent !== null);
   } finally { busy.delete(sessionId); }
 }
 
@@ -231,16 +236,26 @@ async function langOf(sessionId: string): Promise<Lang> {
   return (p?.path?.match(/^\/(en|tr)(?:[/?]|$)/)?.[1] as Lang) || 'de';
 }
 
-/** Einmal je Gespräch und Anlass; eilig geht vor */
-async function alertTeam(sessionId: string, r: NightReply, s: S, day: boolean): Promise<void> {
-  const urgent = r.kind === 'urgent', text = `${urgent ? 'ACİL yolculuk' : day ? 'Seni bekliyor' : 'Sabah ilgilen'} · ${r.note || 'Müşteri yardım istiyor'}`;
-  const id = await createAlert(sessionId, 'chat', text, { skipEmail: true, key: `${day ? 'day' : 'night'}:${urgent ? 'urgent' : 'human'}` });
-  if (!id) return;
-  if (s.night_alert_email === '1') await sendAlertEmail(id, 'night', text, s).catch((e) => console.error('[live-night] Mail:', e?.message));
-  if (urgent && s.night_alert_whatsapp === '1') {
-    const { sendAdminWhatsApp } = await import('./notifications');
-    await sendAdminWhatsApp(encodeURIComponent(`🤖 ${text}`)).catch((e) => console.error('[live-night] WhatsApp:', e?.message));
+/** Eilig oder ungelöst: einmal je Gespräch und Anlass. Alles andere, was er wirklich beantwortet hat, nur auf Wunsch */
+async function alertTeam(sessionId: string, r: NightReply, s: S, day: boolean, asked: ChatMessage, sent: boolean): Promise<void> {
+  const urgent = r.kind === 'urgent', on = (k: string) => s[k] === '1', talk = [`Müşteri: ${(asked.body || '📷 Resim').slice(0, 400)}`, sent && `Asistan: ${(r.tr || r.body).slice(0, 500)}`].filter(Boolean) as string[];
+  const mail = (id: number, kind: 'night' | 'answered', text: string) => sendAlertEmail(id, kind, text, s).catch((e) => console.error('[live-night] Mail:', e?.message));
+  const whatsapp = (id: number, lines: string[], rush = false) => sendAlertWhatsApp(id, lines, rush).catch((e) => console.error('[live-night] WhatsApp:', e?.message));
+  let mailed = false, texted = false;
+  if (r.kind !== 'answer') {
+    const text = `${urgent ? 'ACİL yolculuk' : day ? 'Seni bekliyor' : 'Sabah ilgilen'} · ${r.note || 'Müşteri yardım istiyor'}`;
+    const id = await createAlert(sessionId, 'chat', text, { skipEmail: true, skipWhatsApp: true, key: `${day ? 'day' : 'night'}:${urgent ? 'urgent' : 'human'}` });
+    if (id) {
+      if ((mailed = on(urgent ? 'night_alert_email' : 'night_human_email'))) await mail(id, 'night', text);
+      if ((texted = on(urgent ? 'night_alert_whatsapp' : 'night_human_whatsapp'))) await whatsapp(id, [`🤖 ${text}`, ...talk], urgent);
+    }
   }
+  const m = sent && !mailed && on('night_answer_email'), w = sent && !texted && on('night_answer_whatsapp');
+  if (!m && !w) return;
+  const [a] = await query<{ id: number }>('SELECT id FROM live_assist_alerts WHERE session_id = ? AND kind = ? LIMIT 1', [sessionId, `chat:${asked.id}`]);
+  if (!a) return;
+  if (m) await mail(a.id, 'answered', talk.join(' · '));
+  if (w) await whatsapp(a.id, ['🤖 Asistan müşteriye cevap verdi', ...talk]);
 }
 
 // ---- Übersicht für den Admin -------------------------------------------------------------------------------

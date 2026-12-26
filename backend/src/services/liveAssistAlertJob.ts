@@ -3,7 +3,7 @@
  *
  * Läuft alle 20 s und liest nur die Tracking-Tabellen. Ein Alarm entsteht höchstens
  * einmal pro Besuch und Art (UNIQUE in live_assist_alerts); ob er im Live-Tab piept
- * und/oder per E-Mail rausgeht, entscheiden die Schalter in den Einstellungen.
+ * und/oder per E-Mail oder WhatsApp rausgeht, entscheiden die Schalter in den Einstellungen.
  */
 import { query, run } from '../db';
 import { getLiveAssistSettings, createAlert, describeVisit, ensureLiveAssistTables } from './liveAssist';
@@ -12,7 +12,7 @@ const TICK_MS = 20_000;
 let running = false;
 
 const wanted = (s: Record<string, string>, kind: string) =>
-  s[`notify_${kind}_sound`] === '1' || s[`notify_${kind}_email`] === '1';
+  s[`notify_${kind}_sound`] === '1' || s[`notify_${kind}_email`] === '1' || s[`notify_${kind}_whatsapp`] === '1';
 
 async function tick(): Promise<void> {
   if (running) return;

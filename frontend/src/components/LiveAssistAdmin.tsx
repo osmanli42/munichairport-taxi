@@ -45,6 +45,8 @@ export interface LiveAssistState {
   settings: Record<string, string> | null;
   adminEmailDefault: string;
   emailConfigured: boolean;
+  whatsappTo: string; // letzte vier Ziffern
+  testWhatsApp: () => Promise<string | null>;
   aiConfigured: boolean;
   promos: Promo[];
   overview: Overview | null;
@@ -92,6 +94,7 @@ export function useLiveAssistAdmin(token: string, sessionIds: string[]): LiveAss
   const [settings, setSettings] = useState<Record<string, string> | null>(null);
   const [adminEmailDefault, setAdminEmailDefault] = useState('');
   const [emailConfigured, setEmailConfigured] = useState(true);
+  const [whatsappTo, setWhatsappTo] = useState('');
   const [aiConfigured, setAiConfigured] = useState(false);
   const [promos, setPromos] = useState<Promo[]>([]);
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -143,6 +146,7 @@ export function useLiveAssistAdmin(token: string, sessionIds: string[]): LiveAss
       setAdminEmailDefault(j.admin_email_default || '');
       setEmailConfigured(!!j.email_configured);
       setAiConfigured(!!j.ai_configured);
+      setWhatsappTo(j.whatsapp_to || '');
     } catch { /* nächster Versuch beim Speichern */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
@@ -235,7 +239,15 @@ export function useLiveAssistAdmin(token: string, sessionIds: string[]): LiveAss
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, loadOverview]);
 
-  return { settings, adminEmailDefault, emailConfigured, aiConfigured, promos, overview, soundReady, unlockSound, testSound, save, send, token };
+  const testWhatsApp = useCallback(async (): Promise<string | null> => {
+    try {
+      const r = await fetch(`${API_BASE}/admin/live-assist/test-whatsapp`, { method: 'POST', headers: auth });
+      return r.ok ? null : (await r.json().catch(() => ({}))).error || 'Gönderilemedi';
+    } catch { return 'Gönderilemedi'; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  return { settings, adminEmailDefault, emailConfigured, whatsappTo, testWhatsApp, aiConfigured, promos, overview, soundReady, unlockSound, testSound, save, send, token };
 }
 
 // ── Einstellungen + KPI ────────────────────────────────────────────────────
@@ -269,32 +281,30 @@ const KIND_LABEL: Record<Kind, [string, string]> = {
 
 export function LiveAssistPanel({ la }: { la: LiveAssistState }) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<Record<string, string> | null>(null);
+  // Nur die eigenen Änderungen: der Rest kann inzwischen woanders (Assistent, „Meşgulüm“) umgestellt worden sein
+  const [draft, setDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [waTest, setWaTest] = useState<{ ok: boolean; text: string } | 'busy' | null>(null);
 
-  useEffect(() => { if (la.settings && !draft) setDraft(la.settings); }, [la.settings, draft]);
-
-  const s = draft || la.settings;
+  const s = la.settings && { ...la.settings, ...draft };
   const enabled = la.settings?.enabled === '1';
   const kpi = la.overview?.kpi;
-  const set = (k: string, v: string) => { setDraft((d) => ({ ...(d || la.settings || {}), [k]: v })); setMsg(null); };
-  const dirty = !!draft && !!la.settings && Object.keys(draft).some((k) => draft[k] !== la.settings![k]);
+  const set = (k: string, v: string) => { setDraft((d) => ({ ...d, [k]: v })); setMsg(null); };
+  const dirty = !!la.settings && Object.keys(draft).some((k) => draft[k] !== la.settings![k]);
 
   const saveAll = async (override?: Record<string, string>) => {
     if (!s) return;
     setSaving(true);
-    const err = await la.save(override || s);
+    const err = await la.save(override || draft);
     setSaving(false);
     setMsg(err ? { ok: false, text: err } : { ok: true, text: 'Kaydedildi ✓' });
-    if (!err) setDraft(null);
+    if (!err && !override) setDraft({});
   };
 
   // Hauptschalter speichert sofort — der wichtigste Knopf soll ohne "Kaydet" wirken.
   const toggleMaster = async (v: boolean) => {
-    const next = { ...(la.settings || {}), enabled: v ? '1' : '0' };
-    setDraft(null);
-    await saveAll(next);
+    await saveAll({ enabled: v ? '1' : '0' });
   };
 
   return (
@@ -334,7 +344,7 @@ export function LiveAssistPanel({ la }: { la: LiveAssistState }) {
       </div>
 
       {open && s && (
-        <div className="border-t px-5 py-4 grid gap-6 md:grid-cols-2">
+        <div className="border-t px-5 py-4 grid gap-6 [&>div]:min-w-0 md:grid-cols-2">
           <div>
             <div className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Sitede</div>
             <Toggle checked={s.auto_enabled === '1'} onChange={(v) => set('auto_enabled', v ? '1' : '0')}
@@ -376,8 +386,9 @@ export function LiveAssistPanel({ la }: { la: LiveAssistState }) {
               <thead>
                 <tr className="text-xs text-gray-500">
                   <th className="text-left font-medium pb-1">Olay</th>
-                  <th className="font-medium pb-1 w-20">🔊 Ses</th>
-                  <th className="font-medium pb-1 w-20">✉️ E-posta</th>
+                  <th className="font-medium pb-1 w-12 sm:w-20">🔊 Ses</th>
+                  <th className="font-medium pb-1 w-16 sm:w-20">✉️ E-posta</th>
+                  <th className="font-medium pb-1 w-20 whitespace-nowrap">WhatsApp</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -396,6 +407,10 @@ export function LiveAssistPanel({ la }: { la: LiveAssistState }) {
                       <input type="checkbox" className="w-4 h-4" checked={s[`notify_${k}_email`] === '1'}
                         onChange={(e) => set(`notify_${k}_email`, e.target.checked ? '1' : '0')} />
                     </td>
+                    <td className="text-center">
+                      <input type="checkbox" className="w-4 h-4" aria-label={`${KIND_LABEL[k][0]}: WhatsApp`} checked={s[`notify_${k}_whatsapp`] === '1'}
+                        onChange={(e) => set(`notify_${k}_whatsapp`, e.target.checked ? '1' : '0')} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -412,13 +427,28 @@ export function LiveAssistPanel({ la }: { la: LiveAssistState }) {
                 onChange={(e) => set('email_max_per_hour', e.target.value)}
                 className="w-16 border rounded-lg px-2 py-1 text-sm" /> e-posta
             </label>
+            <label className="flex items-center gap-2 text-sm text-gray-700 pb-2">
+              Saatte en fazla
+              <input type="number" min={1} max={60} value={s.whatsapp_max_per_hour}
+                onChange={(e) => set('whatsapp_max_per_hour', e.target.value)}
+                className="w-16 border rounded-lg px-2 py-1 text-sm" /> WhatsApp
+            </label>
+            <div className="flex flex-wrap items-center gap-2 pb-2 text-sm text-gray-700">
+              WhatsApp numarası: … {la.whatsappTo}
+              <button type="button" disabled={waTest === 'busy'} className="border rounded-lg px-3 py-1.5 text-sm font-semibold hover:bg-gray-50 disabled:opacity-50"
+                onClick={async () => { setWaTest('busy'); const e = await la.testWhatsApp(); setWaTest(e ? { ok: false, text: e } : { ok: true, text: 'Gönderildi, telefonuna bak' }); }}>
+                {waTest === 'busy' ? 'Gönderiliyor…' : 'Deneme mesajı gönder'}
+              </button>
+              {waTest && waTest !== 'busy' && <span role="status" className={waTest.ok ? 'text-emerald-700' : 'text-red-600'}>{waTest.text}</span>}
+            </div>
             {!la.emailConfigured && (
               <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg px-2 py-1.5">
                 Bu sunucuda RESEND_API_KEY yok — e-postalar gönderilmez, sadece ses çalışır.
               </p>
             )}
             <p className="text-[11px] text-gray-500 mt-1">
-              Ses bu sekme açıkken çalar (arka planda da). E-posta sunucudan gider, laptop kapalıyken de telefona düşer.
+              Ses bu sekme açıkken çalar (arka planda da). E-posta ve WhatsApp sunucudan gider, laptop kapalıyken de telefona düşer.
+              Müşteri art arda yazarsa tek WhatsApp gelir; sen hemen cevaplarsan hiç gelmez. Yapay zekâ asistanı cevaplarken onun kendi ayarları geçerlidir.
             </p>
           </div>
 
@@ -1054,7 +1084,7 @@ export function VoicePicker() {
           setChosen(e.target.value);
           try { if (e.target.value) localStorage.setItem(VOICE_KEY, e.target.value); else localStorage.removeItem(VOICE_KEY); } catch { /* ignore */ }
         }}
-        className="border rounded-lg px-2 py-1 text-sm"
+        className="min-w-0 max-w-full border rounded-lg px-2 py-1 text-sm"
       >
         <option value="">Otomatik ({voices[0].name})</option>
         {voices.map((v) => (
