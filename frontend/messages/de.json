@@ -63,12 +63,12 @@
     "subtitle": "Wählen Sie das passende Fahrzeug für Ihre Gruppe",
     "kombi": {
       "name": "Kombi",
-      "persons": "1–3 Personen",
-      "description": "Ideal für kleine Gruppen und Einzelreisende. Komfortables Fahrzeug mit ausreichend Kofferraumplatz.",
+      "persons": "1–4 Personen",
+      "description": "Ideal für kleine Gruppen und Einzelreisende. Komfortables Fahrzeug mit ausreichend Kofferraumplatz. Zu viert empfehlen wir den Van.",
       "features": [
         "Klimaanlage",
-        "Wasserflasche inklusive",
-        "Bis zu 3 Koffer"
+        "Kindersitz kostenlos",
+        "Bis zu 4 Koffer"
       ]
     },
     "van": {
@@ -83,7 +83,7 @@
     },
     "grossraumtaxi": {
       "name": "Großraumtaxi",
-      "persons": "8+ Personen",
+      "persons": "Bis zu 8 Personen",
       "description": "Für große Gruppen und Firmentransfers. Maximaler Komfort und Platz.",
       "features": [
         "Klimaanlage",
@@ -354,18 +354,18 @@
     "vehicles": {
       "kombi": {
         "name": "Kombi / Limousine",
-        "pax": "1–3 Personen",
-        "luggage": "bis 3 Koffer"
+        "pax": "1–4 Personen",
+        "luggage": "bis 4 Koffer"
       },
       "van": {
         "name": "Van",
         "pax": "4–7 Personen",
-        "luggage": "bis 6 Koffer"
+        "luggage": "bis 8 Koffer"
       },
       "grossraumtaxi": {
         "name": "Großraumtaxi",
         "pax": "bis 8 Personen",
-        "luggage": "bis 8 Koffer"
+        "luggage": "bis 10 Koffer"
       }
     },
     "includedTitle": "In Ihrem Festpreis enthalten",
@@ -383,7 +383,7 @@
     "faqs": [
       {
         "q": "Was kostet ein Taxi von {city} zum Flughafen München?",
-        "a": "Der Festpreis von {city} zum Flughafen München (MUC) beträgt ab {price} € für einen Kombi (1–3 Personen). Der Preis ist ein Festpreis und wird vor der Fahrt bestätigt – keine versteckten Kosten."
+        "a": "Der Festpreis von {city} zum Flughafen München (MUC) beträgt ab {price} € für einen Kombi (1–4 Personen). Der Preis ist ein Festpreis und wird vor der Fahrt bestätigt – keine versteckten Kosten."
       },
       {
         "q": "Wie lange dauert die Fahrt von {city} zum Flughafen München?",

@@ -63,12 +63,12 @@
     "subtitle": "Choose the right vehicle for your group",
     "kombi": {
       "name": "Kombi",
-      "persons": "1–3 Persons",
-      "description": "Ideal for small groups and solo travelers. Comfortable vehicle with ample trunk space.",
+      "persons": "1–4 Persons",
+      "description": "Ideal for small groups and solo travelers. Comfortable vehicle with ample trunk space. For 4 people we recommend the van.",
       "features": [
         "Air conditioning",
-        "Water bottle included",
-        "Up to 3 suitcases"
+        "Free child seat",
+        "Up to 4 suitcases"
       ]
     },
     "van": {
@@ -83,7 +83,7 @@
     },
     "grossraumtaxi": {
       "name": "Large Taxi",
-      "persons": "8+ Persons",
+      "persons": "Up to 8 Persons",
       "description": "For large groups and corporate transfers. Maximum comfort and space.",
       "features": [
         "Air conditioning",
@@ -354,18 +354,18 @@
     "vehicles": {
       "kombi": {
         "name": "Saloon / Sedan",
-        "pax": "1–3 passengers",
-        "luggage": "up to 3 suitcases"
+        "pax": "1–4 passengers",
+        "luggage": "up to 4 suitcases"
       },
       "van": {
         "name": "Van",
         "pax": "4–7 passengers",
-        "luggage": "up to 6 suitcases"
+        "luggage": "up to 8 suitcases"
       },
       "grossraumtaxi": {
         "name": "Large Taxi",
         "pax": "up to 8 passengers",
-        "luggage": "up to 8 suitcases"
+        "luggage": "up to 10 suitcases"
       }
     },
     "includedTitle": "Included in your fixed price",
@@ -383,7 +383,7 @@
     "faqs": [
       {
         "q": "How much does a taxi from {city} to Munich Airport cost?",
-        "a": "The fixed price from {city} to Munich Airport (MUC) starts at {price} € for a saloon (1–3 passengers). This is a fixed price confirmed before the trip – no hidden costs."
+        "a": "The fixed price from {city} to Munich Airport (MUC) starts at {price} € for a saloon (1–4 passengers). This is a fixed price confirmed before the trip – no hidden costs."
       },
       {
         "q": "How long does the journey from {city} to Munich Airport take?",

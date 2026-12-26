@@ -3,8 +3,9 @@ import { getTranslations } from 'next-intl/server';
 import { VehiclesGuide } from '@/components/PageGuide';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Users, ArrowRight, Plane, Check } from 'lucide-react';
-import { design, incIcons, trustIcons, featureIcons } from './design';
+import { ArrowRight, Plane, Check } from 'lucide-react';
+import { design, incIcons, trustIcons } from './design';
+import VehicleShowcase from '@/components/vehicles/VehicleShowcase';
 import SeoExtras from '@/components/SeoExtras';
 import { withSeoOverride } from '@/lib/seoOverrides';
 
@@ -141,79 +142,16 @@ export default function VehiclesPage() {
         </div>
       </section>
 
-      {/* Arac kartlari */}
+      {/* Arac kartlari: ustune gelince zoom, tiklayinca ic mekan */}
       <section className="py-16" style={{ background: '#f7f9fc' }}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid gap-6 lg:grid-cols-3 items-start">
-            {vehicles.map((v, i) => {
-              const foto = ['/images/kombi.webp', '/images/van.webp', '/images/grossraumtaxi.webp'][i];
-              const oneCikan = !!v.featured;
-              return (
-                <div
-                  key={v.type}
-                  className={`relative bg-white rounded-2xl p-4 flex flex-col h-full ${oneCikan ? 'lg:-mt-4' : ''}`}
-                  style={{
-                    border: oneCikan ? '2px solid #c9a84c' : '1px solid #e8eef6',
-                    boxShadow: oneCikan ? '0 12px 36px rgba(201,168,76,.20)' : '0 4px 20px rgba(15,27,45,.06)',
-                  }}
-                >
-                  {oneCikan && (
-                    <span
-                      className="absolute -top-3 left-1/2 -translate-x-1/2 z-10 rounded-full px-4 py-1 text-xs font-bold text-white whitespace-nowrap"
-                      style={{ background: '#c9a84c', boxShadow: '0 3px 10px rgba(201,168,76,.45)' }}
-                    >
-                      ★ {dz.popular}
-                    </span>
-                  )}
-
-                  <img
-                    src={foto}
-                    alt={v.name}
-                    loading="lazy"
-                    width={800}
-                    height={344}
-                    className="w-full aspect-[800/344] object-cover object-[35%_center] rounded-xl"
-                  />
-
-                  <div className="px-2 pt-5 pb-1 flex flex-col flex-1">
-                    <span
-                      className="self-start inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-bold mb-3"
-                      style={{ background: '#fdf8ec', color: '#8a6d1f', border: '1px solid #f3e7c4' }}
-                    >
-                      <Users size={14} /> {v.persons}
-                    </span>
-
-                    <h2 className="text-2xl font-extrabold tracking-tight mb-2" style={{ color: '#0f1b2d' }}>{v.name}</h2>
-                    <p className="text-sm leading-relaxed mb-4" style={{ color: '#6b7c93' }}>{v.description}</p>
-
-                    <ul className="space-y-2.5 mb-6">
-                      {v.features.map((f, j) => {
-                        const Ikon = featureIcons[j] || featureIcons[0];
-                        return (
-                          <li key={f} className="flex items-center gap-3 text-sm font-medium" style={{ color: '#25344a' }}>
-                            <span className="flex items-center justify-center rounded-full shrink-0" style={{ width: '28px', height: '28px', background: '#fdf8ec', border: '1px solid #f3e7c4' }}>
-                              <Ikon size={14} style={{ color: '#c9a84c' }} />
-                            </span>
-                            {f}
-                          </li>
-                        );
-                      })}
-                    </ul>
-
-                    <Link
-                      href={`${locale === 'de' ? '' : `/${locale}`}/#booking`}
-                      className="mt-auto flex items-center justify-center gap-2 rounded-xl font-bold text-sm py-3.5 transition-all hover:-translate-y-0.5"
-                      style={oneCikan
-                        ? { background: '#c9a84c', color: '#0f1b2d', boxShadow: '0 4px 16px rgba(201,168,76,.35)' }
-                        : { background: '#0f1b2d', color: '#fff' }}
-                    >
-                      {t('book_now')} <ArrowRight size={16} />
-                    </Link>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <VehicleShowcase
+            vehicles={vehicles.map(({ type, name, persons, description, features, featured }) => ({ type, name, persons, description, features, featured }))}
+            locale={locale}
+            popular={dz.popular}
+            bookHref={`${locale === 'de' ? '' : `/${locale}`}/#booking`}
+            bookLabel={t('book_now')}
+          />
         </div>
       </section>
 

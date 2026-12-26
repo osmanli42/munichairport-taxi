@@ -52,7 +52,7 @@ export async function generateMetadata(props: { params: { locale: string } }): P
 }
 
 const VEHICLES = [
-  { key: 'kombi' as const, name: 'Kombi / Limousine', pax: '1 bis 3 Personen', bags: 'bis 3 Koffer', photo: '/images/kombi.webp', badge: '' },
+  { key: 'kombi' as const, name: 'Kombi / Limousine', pax: '1 bis 4 Personen', bags: 'bis 4 Koffer', photo: '/images/kombi.webp', badge: '' },
   { key: 'van' as const, name: 'Van', pax: '4 bis 7 Personen', bags: 'bis 8 Koffer', photo: '/images/van.webp', badge: 'Beliebt' },
   { key: 'grossraumtaxi' as const, name: 'Großraumtaxi', pax: '8 Personen', bags: 'bis 10 Koffer', photo: '/images/grossraumtaxi.webp', badge: '' },
 ];
@@ -118,7 +118,7 @@ export default async function TaxiFlughafenMuenchenPage() {
   const faqs = [
     {
       q: 'Was kostet ein Taxi vom Flughafen München in die Innenstadt?',
-      a: `Das Festpreis-Taxi kostet zwischen Flughafen und Hauptbahnhof ab ${hbfKombi} für den Kombi (1 bis 3 Personen) und ab ${eur(hbf.quote.van)} für den Van (bis 7 Personen). Im Preis sind Maut, Gepäck, Flugüberwachung und 60 Minuten Wartezeit enthalten. Den genauen Preis für Ihre Adresse zeigt das Buchungsformular sofort an.`,
+      a: `Das Festpreis-Taxi kostet zwischen Flughafen und Hauptbahnhof ab ${hbfKombi} für den Kombi (1 bis 4 Personen) und ab ${eur(hbf.quote.van)} für den Van (bis 7 Personen). Im Preis sind Maut, Gepäck, Flugüberwachung und 60 Minuten Wartezeit enthalten. Den genauen Preis für Ihre Adresse zeigt das Buchungsformular sofort an.`,
     },
     {
       q: 'Wie lange dauert ein Taxi vom Flughafen München ins Zentrum?',

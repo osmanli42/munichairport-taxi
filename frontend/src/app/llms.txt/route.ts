@@ -97,7 +97,7 @@ Last updated: ${today}. Prices below are live from the booking system.
 
 ## Vehicles
 
-- Estate car / sedan (Mercedes E-Class): 1 to 3 passengers, up to 3 suitcases
+- Estate car / sedan (Mercedes E-Class): 1 to 4 passengers, up to 4 suitcases (for 4 passengers we recommend the van, it is more comfortable)
 - Van (Mercedes Viano): 4 to 7 passengers, up to 8 suitcases
 - Large taxi (Mercedes Vito): 8 passengers, up to 10 suitcases
 
@@ -105,7 +105,7 @@ Last updated: ${today}. Prices below are live from the booking system.
 
 Starting prices for one way, calculated by the booking system on ${today}. The exact price for an address is shown in the booking form before booking and does not change with traffic. Tolls, luggage, flight monitoring and 60 minutes of waiting time at the airport are included.
 
-| Pickup / destination | Distance | Travel time | Sedan (1 to 3 pax) | Van (4 to 7 pax) |
+| Pickup / destination | Distance | Travel time | Sedan (1 to 4 pax) | Van (4 to 7 pax) |
 |---|---|---|---|---|
 ${fareTable}
 

@@ -1,0 +1,541 @@
+/* Interaktive Fahrzeugkarten + Innenraum-Ansicht (/vehicles) */
+
+@property --lens {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
+/* ---------- Karte ---------- */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 16px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid #e8eef6;
+  box-shadow: 0 4px 20px rgba(15, 27, 45, .06);
+  transition: box-shadow .35s, transform .35s cubic-bezier(.16, 1, .3, 1);
+}
+.featured {
+  border: 2px solid #c9a84c;
+  box-shadow: 0 12px 36px rgba(201, 168, 76, .2);
+}
+
+.media {
+  --mx: 50%;
+  --my: 50%;
+  --lens: 0px;
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #dfe7f0;
+  cursor: zoom-in;
+  isolation: isolate;
+  transition: --lens .4s cubic-bezier(.16, 1, .3, 1);
+}
+.outside,
+.inside {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.outside {
+  object-position: 45% center;
+  transform-origin: var(--mx) var(--my);
+  transition: transform .6s cubic-bezier(.16, 1, .3, 1);
+}
+/* Blick durch das Blech: runder Ausschnitt des Innenraums unter dem Mauszeiger */
+.inside {
+  clip-path: circle(var(--lens) at var(--mx) var(--my));
+}
+.ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--lens) * 2);
+  height: calc(var(--lens) * 2);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #c9a84c, 0 10px 30px rgba(11, 25, 46, .45);
+  transform: translate(var(--mx), var(--my)) translate(-50%, -50%);
+  opacity: 0;
+  transition: opacity .2s;
+  pointer-events: none;
+}
+.look {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(15, 27, 45, .88);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  transition: background .25s, color .25s;
+}
+
+.thumbs {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.thumbs button {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #3b4c64;
+  border-radius: 10px;
+}
+.thumbImg {
+  display: block;
+  height: 62px;
+  margin-bottom: 5px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.thumbImg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform .5s cubic-bezier(.16, 1, .3, 1);
+}
+
+.media:focus-visible,
+.thumbs button:focus-visible,
+.dialog button:focus-visible,
+.book:focus-visible {
+  outline: 3px solid #2a66aa;
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 18px 44px rgba(15, 27, 45, .13);
+  }
+  .featured:hover { box-shadow: 0 20px 48px rgba(201, 168, 76, .3); }
+  .media:hover { --lens: 74px; }
+  .media:hover .outside { transform: scale(1.14); }
+  .media:hover .ring { opacity: 1; }
+  .media:hover .look { background: #c9a84c; color: #0f1b2d; }
+  .thumbs button:hover { color: #0f1b2d; }
+  .thumbs button:hover img { transform: scale(1.12); }
+}
+
+/* ---------- Große Ansicht ---------- */
+.dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #0f1b2d;
+}
+.dialog::backdrop { background: rgba(11, 25, 46, .82); }
+.dialog[open] { animation: open .3s cubic-bezier(.16, 1, .3, 1); }
+
+.frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #fff;
+}
+
+.stageWrap {
+  position: relative;
+  flex: 0 0 auto;
+  height: 46dvh;
+  background: #0b192e;
+}
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: zoom-in;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  isolation: isolate;
+}
+.stage[data-zoomed='true'] { cursor: grab; }
+.stage:active { cursor: grabbing; }
+
+.backdropImg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(28px) brightness(.55);
+  transform: scale(1.15);
+}
+.fade,
+.arrive,
+.fromRight,
+.fromLeft {
+  position: absolute;
+  inset: 0;
+}
+.fade { animation: fade .35s ease-out; }
+.fromRight { animation: fromRight .55s cubic-bezier(.16, 1, .3, 1); }
+.fromLeft { animation: fromLeft .55s cubic-bezier(.16, 1, .3, 1); }
+.arrive { animation: arrive 1s cubic-bezier(.16, 1, .3, 1) .15s both; }
+
+.layer {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  --inv: 1;
+  transform: translate(-50%, -50%);
+  transition: transform .5s cubic-bezier(.16, 1, .3, 1);
+  will-change: transform;
+}
+.photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+/* Kamerafahrt: das Außenfoto wächst auf das Seitenfenster zu und gibt den Innenraum frei */
+.entry {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 60% center;
+  pointer-events: none;
+  animation: entry .85s cubic-bezier(.6, 0, .3, 1) forwards;
+}
+
+.pin {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  display: grid;
+  place-items: center;
+  transform: scale(var(--inv));
+  cursor: pointer;
+}
+.pinDot {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #c9a84c;
+  color: #0f1b2d;
+  box-shadow: 0 0 0 5px rgba(255, 255, 255, .45), 0 4px 14px rgba(11, 25, 46, .4);
+  transition: transform .3s cubic-bezier(.16, 1, .3, 1);
+}
+.pin[data-open='true'] .pinDot { transform: rotate(45deg); }
+.pinLabel {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 2px);
+  padding: 8px 13px;
+  border-radius: 10px;
+  background: #fff;
+  color: #0f1b2d;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 8px 26px rgba(11, 25, 46, .3);
+  opacity: 0;
+  transform: translate(-6px, -50%);
+  transition: opacity .2s, transform .25s;
+  pointer-events: none;
+}
+.pin[data-side='left'] .pinLabel { left: auto; right: calc(100% + 2px); }
+.pin[data-open='true'] .pinLabel,
+.pin:focus-visible .pinLabel {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+
+.turn {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: #fff;
+  color: #0f1b2d;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 6px 22px rgba(11, 25, 46, .4);
+  cursor: pointer;
+}
+.turn:active { background: #f1f3f6; }
+
+.mark {
+  position: absolute;
+  width: 0;
+  height: 0;
+  transform: scale(var(--inv));
+  pointer-events: none;
+}
+.mark span {
+  position: absolute;
+  left: -12px;
+  top: -12px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #c9a84c;
+  color: #0f1b2d;
+  font-size: 12.5px;
+  font-weight: 800;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .9), 0 4px 12px rgba(11, 25, 46, .4);
+  animation: mark .4s cubic-bezier(.34, 1.4, .64, 1) var(--d) both;
+}
+.caption {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 10px 15px;
+  border-radius: 12px;
+  background: #fff;
+  color: #0f1b2d;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+  box-shadow: 0 6px 20px rgba(11, 25, 46, .3);
+  pointer-events: none;
+}
+
+.tools {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 6px 20px rgba(11, 25, 46, .3);
+}
+.tools button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: #0f1b2d;
+}
+.tools button:disabled { color: #a9b5c5; cursor: default; }
+.tools button:focus-visible { outline-offset: -3px; }
+
+.close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #fff;
+  color: #0f1b2d;
+  box-shadow: 0 6px 20px rgba(11, 25, 46, .3);
+}
+
+.panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.views {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 16px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.views button {
+  flex: 1 1 0;
+  min-width: 60px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #4a5b73;
+}
+.views img {
+  display: block;
+  width: 100%;
+  height: 50px;
+  margin-bottom: 5px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 2px solid transparent;
+  transition: border-color .2s;
+}
+.views button[aria-pressed='true'] { color: #0f1b2d; }
+.views button[aria-pressed='true'] img { border-color: #c9a84c; }
+
+.info {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+.hint {
+  margin-top: 18px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #3b4c64;
+}
+.mouseOnly { display: none; }
+
+.foot {
+  flex: 0 0 auto;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid #e8eef6;
+}
+.switch {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: #eef2f7;
+}
+.switch button {
+  flex: 1 1 auto;
+  padding: 9px 6px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #3b4c64;
+  white-space: nowrap;
+}
+.switch button[aria-pressed='true'] {
+  background: #fff;
+  color: #0f1b2d;
+  box-shadow: 0 2px 8px rgba(15, 27, 45, .12);
+}
+.book {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #c9a84c;
+  color: #0f1b2d;
+  font-size: 14px;
+  font-weight: 700;
+  transition: background .2s;
+}
+.book:hover { background: #d6b75e; }
+
+@media (hover: hover) and (pointer: fine) {
+  .mouseOnly { display: inline; }
+  .touchOnly { display: none; }
+  .pin:hover .pinLabel { opacity: 1; transform: translate(0, -50%); }
+  .pin:hover .pinDot { transform: scale(1.12); }
+  .pin[data-open='true']:hover .pinDot { transform: rotate(45deg) scale(1.12); }
+  .turn:hover { background: #c9a84c; }
+  .views button:hover img { border-color: #e6d6a4; }
+  .views button[aria-pressed='true']:hover img { border-color: #c9a84c; }
+}
+
+/* Breite Bildschirme und Handy quer: Bild links, Angaben rechts */
+@media (min-width: 900px), (orientation: landscape) and (max-height: 520px) {
+  .frame { flex-direction: row; }
+  .stageWrap { flex: 1 1 auto; height: auto; min-width: 0; }
+  .panel { flex: 0 0 min(360px, 44%); min-width: 0; }
+}
+/* Handy quer: Schließen liegt rechts oben auf dem Bild, damit die Ansichten die volle Breite haben */
+@media (orientation: landscape) and (max-height: 520px) {
+  .close { right: calc(min(360px, 44%) + 12px); }
+  .views { gap: 6px; padding: 12px 12px 0; }
+  .views button { font-size: 11px; }
+}
+@media (min-width: 900px) and (min-height: 521px) {
+  .dialog { padding: 28px; }
+  .frame {
+    max-width: 1440px;
+    max-height: 900px;
+    margin: auto;
+    border-radius: 20px;
+    box-shadow: 0 30px 90px rgba(5, 12, 24, .5);
+  }
+  .dialog[open] { display: grid; }
+  .views { padding: 72px 16px 0; }
+  .views button { font-size: 11px; }
+  .turn { left: 16px; top: 16px; }
+  .views img { height: 58px; }
+  .info { padding: 24px; }
+  .foot { padding: 16px 24px 24px; }
+  .tools { right: 16px; bottom: 16px; }
+}
+
+@keyframes open {
+  from { opacity: 0; transform: scale(.985); }
+}
+@keyframes fade {
+  from { opacity: 0; }
+}
+/* Kopf drehen: das neue Bild schwenkt von der Seite herein, in die man schaut */
+@keyframes fromRight {
+  from { opacity: 0; transform: translateX(14%); }
+}
+@keyframes fromLeft {
+  from { opacity: 0; transform: translateX(-14%); }
+}
+@keyframes mark {
+  from { opacity: 0; transform: scale(0); }
+}
+@keyframes arrive {
+  from { transform: scale(1.22); }
+}
+@keyframes entry {
+  0% { transform: scale(1); opacity: 1; }
+  60% { opacity: 1; }
+  100% { transform: scale(4.2); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card, .media, .outside, .thumbImg img, .layer, .pinDot, .pinLabel { transition: none; }
+  .card:hover, .media:hover .outside { transform: none; }
+  .dialog[open], .fade, .fromRight, .fromLeft, .arrive, .mark span { animation: none; }
+  .entry { display: none; }
+}

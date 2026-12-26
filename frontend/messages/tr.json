@@ -63,12 +63,12 @@
     "subtitle": "Grubunuza uygun aracı seçin",
     "kombi": {
       "name": "Kombi",
-      "persons": "1–3 Kişi",
-      "description": "Küçük gruplar ve tekil yolcular için ideal. Geniş bagaj alanıyla konforlu araç.",
+      "persons": "1–4 Kişi",
+      "description": "Küçük gruplar ve tekil yolcular için ideal. Geniş bagaj alanıyla konforlu araç. 4 kişi için Van’ı öneririz.",
       "features": [
         "Klima",
-        "Su şişesi dahil",
-        "3 valiz'e kadar"
+        "Ücretsiz çocuk koltuğu",
+        "4 valiz'e kadar"
       ]
     },
     "van": {
@@ -83,7 +83,7 @@
     },
     "grossraumtaxi": {
       "name": "Büyük Taksi",
-      "persons": "8+ Kişi",
+      "persons": "8 Kişiye kadar",
       "description": "Büyük gruplar ve kurumsal transferler için. Maksimum konfor ve alan.",
       "features": [
         "Klima",
@@ -354,18 +354,18 @@
     "vehicles": {
       "kombi": {
         "name": "Sedan / Kombi",
-        "pax": "1–3 yolcu",
-        "luggage": "3 valize kadar"
+        "pax": "1–4 yolcu",
+        "luggage": "4 valize kadar"
       },
       "van": {
         "name": "Van",
         "pax": "4–7 yolcu",
-        "luggage": "6 valize kadar"
+        "luggage": "8 valize kadar"
       },
       "grossraumtaxi": {
         "name": "Büyük Taksi",
         "pax": "8 yolcuya kadar",
-        "luggage": "8 valize kadar"
+        "luggage": "10 valize kadar"
       }
     },
     "includedTitle": "Sabit fiyatınıza dahil olanlar",
@@ -383,7 +383,7 @@
     "faqs": [
       {
         "q": "{city}'den Münih Havalimanı'na taksi ne kadar tutar?",
-        "a": "{city}'den Münih Havalimanı'na (MUC) sabit fiyat, sedan (1–3 yolcu) için {price} €'dan başlar. Bu, yolculuk öncesi onaylanan sabit bir fiyattır – gizli ücret yoktur."
+        "a": "{city}'den Münih Havalimanı'na (MUC) sabit fiyat, sedan (1–4 yolcu) için {price} €'dan başlar. Bu, yolculuk öncesi onaylanan sabit bir fiyattır – gizli ücret yoktur."
       },
       {
         "q": "{city}'den Münih Havalimanı'na yolculuk ne kadar sürer?",

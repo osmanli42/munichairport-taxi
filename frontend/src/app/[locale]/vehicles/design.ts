@@ -15,7 +15,11 @@ export const incIcons = [
 export const trustIcons = [Users, Clock, Gem, MapPin] as const;
 
 /** Kart icindeki ozellik satirlarinin ikonlari (ceviri sirasina gore). */
-export const featureIcons = [Snowflake, Briefcase, Luggage] as const;
+const featureIcons = [Snowflake, Briefcase, Luggage] as const;
+
+/** Kombi'nin ikinci satiri bagaj degil cocuk koltugu, bu yuzden ikonu farkli. */
+export const featureIcon = (type: string, i: number) =>
+  type === 'kombi' && i === 1 ? Baby : featureIcons[i] || featureIcons[0];
 
 type Design = {
   eyebrow: string;

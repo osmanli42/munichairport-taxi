@@ -63,7 +63,7 @@ const VEHICLES: Record<Lang, Guide> = {
     intro:
       'Zählen Sie nicht nur die Personen, sondern auch die Koffer. Vier Erwachsene mit vier großen Koffern sitzen im Van deutlich bequemer als im Kombi. Den Preis für alle drei Fahrzeuge sehen Sie bei der Buchung nebeneinander.',
     blocks: [
-      { h3: 'Kombi / Limousine (Mercedes E-Klasse)', p: 'Für 1 bis 3 Personen mit bis zu 3 Koffern und Handgepäck. Die passende Wahl für Einzelreisende, Paare und Geschäftsreisen.' },
+      { h3: 'Kombi / Limousine (Mercedes E-Klasse)', p: 'Für 1 bis 4 Personen mit bis zu 4 Koffern und Handgepäck. Die passende Wahl für Einzelreisende, Paare und Geschäftsreisen. Zu viert empfehlen wir den Van.' },
       { h3: 'Van (Mercedes Viano)', p: 'Für 4 bis 7 Personen mit bis zu 8 Koffern. Ideal für Familien mit Kinderwagen, kleine Gruppen und Reisende mit Skigepäck.' },
       { h3: 'Großraumtaxi (Mercedes Vito)', p: 'Für Gruppen bis 8 Personen mit bis zu 10 Koffern, zum Beispiel Vereine, Firmengruppen oder Messebesucher. Alle reisen gemeinsam in einem Fahrzeug.' },
       { h3: 'Kindersitze kostenlos', p: 'Babyschale (0 bis 12 Monate), Kindersitz (1 bis 4 Jahre, bis 18 kg) und Sitzerhöhung (4 bis 12 Jahre, bis 36 kg) bringen wir kostenlos mit. Bitte Anzahl und Art bei der Buchung angeben.' },
@@ -78,7 +78,7 @@ const VEHICLES: Record<Lang, Guide> = {
     intro:
       'Count the suitcases as well as the people. Four adults with four large suitcases travel much more comfortably in the van than in the estate car. When you book you see the price of all three vehicles side by side.',
     blocks: [
-      { h3: 'Estate car / sedan (Mercedes E-Class)', p: 'For 1 to 3 passengers with up to 3 suitcases plus hand luggage. The right choice for solo travellers, couples and business trips.' },
+      { h3: 'Estate car / sedan (Mercedes E-Class)', p: 'For 1 to 4 passengers with up to 4 suitcases plus hand luggage. The right choice for solo travellers, couples and business trips. For 4 people we recommend the van.' },
       { h3: 'Van (Mercedes Viano)', p: 'For 4 to 7 passengers with up to 8 suitcases. Ideal for families with a pushchair, small groups and travellers with ski equipment.' },
       { h3: 'Large taxi (Mercedes Vito)', p: 'For groups of up to 8 passengers with up to 10 suitcases, for example clubs, company groups or trade fair visitors. Everyone travels together in one vehicle.' },
       { h3: 'Free child seats', p: 'Infant carrier (0 to 12 months), child seat (1 to 4 years, up to 18 kg) and booster seat (4 to 12 years, up to 36 kg) are free of charge. Please state number and type when booking.' },
@@ -93,7 +93,7 @@ const VEHICLES: Record<Lang, Guide> = {
     intro:
       'Sadece kişileri değil valizleri de sayın. Dört büyük valizli dört yetişkin, Kombi yerine Van’da çok daha rahat eder. Rezervasyonda üç aracın fiyatını yan yana görürsünüz.',
     blocks: [
-      { h3: 'Kombi / Limuzin (Mercedes E-Serisi)', p: '1 ile 3 kişi, en fazla 3 valiz ve el bagajı için. Tek başına seyahat edenler, çiftler ve iş seyahatleri için doğru seçim.' },
+      { h3: 'Kombi / Limuzin (Mercedes E-Serisi)', p: '1 ile 4 kişi, en fazla 4 valiz ve el bagajı için. Tek başına seyahat edenler, çiftler ve iş seyahatleri için doğru seçim. 4 kişi için Van’ı öneririz.' },
       { h3: 'Van (Mercedes Viano)', p: '4 ile 7 kişi, en fazla 8 valiz için. Bebek arabalı aileler, küçük gruplar ve kayak ekipmanıyla seyahat edenler için ideal.' },
       { h3: 'Büyük taksi (Mercedes Vito)', p: '8 kişiye kadar gruplar ve en fazla 10 valiz için; örneğin dernekler, firma grupları veya fuar ziyaretçileri. Herkes tek araçta birlikte gider.' },
       { h3: 'Ücretsiz çocuk koltuğu', p: 'Bebek koltuğu (0–12 ay), çocuk koltuğu (1–4 yaş, 18 kg’a kadar) ve yükseltici (4–12 yaş, 36 kg’a kadar) ücretsizdir. Lütfen rezervasyonda sayısını ve türünü belirtin.' },

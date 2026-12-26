@@ -189,7 +189,7 @@ function texts(l: Lang, city: CityData, r: ReturnType<typeof route>, p: Prices) 
     pricesTitle: `Prices: ${c} → Munich Airport`,
     pricesSub: `Fixed prices from the centre of ${c}, incl. tolls, flight monitoring and waiting time. Your exact price for your address appears in the booking form.`,
     vehicles: [
-      { name: 'Saloon / Estate', pax: '1–3 passengers', bags: 'up to 3 suitcases', note: 'Ideal for 1–3 travellers' },
+      { name: 'Saloon / Estate', pax: '1–4 passengers', bags: 'up to 4 suitcases', note: 'Ideal for 1–3 travellers' },
       { name: 'Van', pax: '4–7 passengers', bags: 'up to 8 suitcases', note: 'Popular with families', badge: 'Popular' },
       { name: 'Large taxi', pax: '8 passengers', bags: 'up to 10 suitcases', note: 'Groups & lots of luggage' },
     ],
@@ -214,7 +214,7 @@ function texts(l: Lang, city: CityData, r: ReturnType<typeof route>, p: Prices) 
     aboutTitle: `About ${c}`, stats: ['Residents', 'Growth', 'Area', 'Elevation'], historyTitle: 'History', sightsTitle: 'Sights', knownFor: 'Known for',
     faqTitle: `FAQ – Taxi ${c} to Munich Airport`,
     faqs: [
-      { q: `How much is a taxi from ${c} to Munich Airport?`, a: `The fixed price from the centre of ${c} starts at ${m(p.kombi)} for a saloon (1–3 people) and ${m(p.van)} for a van (up to 7)${p.grossraumtaxi ? `; the large taxi for 8 people costs from ${m(p.grossraumtaxi)}` : ''}. The price is confirmed before you book – no taximeter, no surcharges for traffic.` },
+      { q: `How much is a taxi from ${c} to Munich Airport?`, a: `The fixed price from the centre of ${c} starts at ${m(p.kombi)} for a saloon (1–4 people) and ${m(p.van)} for a van (up to 7)${p.grossraumtaxi ? `; the large taxi for 8 people costs from ${m(p.grossraumtaxi)}` : ''}. The price is confirmed before you book – no taximeter, no surcharges for traffic.` },
       { q: `How long does the ride take?`, a: `About ${r.min} minutes for ${r.km} km${roadEn}${r.rush ? `; in the morning rush hour around ${r.rush} minutes` : ''}${r.night ? `, early in the morning around ${r.night} minutes` : ''}.` },
       { q: 'When should I leave for my flight?', a: 'Plan to be at the airport 2 hours before EU flights and 3 hours before long-haul flights, plus the drive time. The calculator above gives you a pickup time.' },
       { q: `Do you also pick me up at Munich Airport to ${c}?`, a: 'Yes. We monitor your flight, wait up to 60 minutes free of charge after landing and meet you with a name sign in the arrivals hall.' },
@@ -245,7 +245,7 @@ function texts(l: Lang, city: CityData, r: ReturnType<typeof route>, p: Prices) 
     pricesTitle: `Fiyatlar: ${c} → Münih Havalimanı`,
     pricesSub: `${c} merkezinden sabit fiyatlar; otoyol ücreti, uçuş takibi ve bekleme dahil. Adresinize göre kesin fiyat rezervasyon formunda görünür.`,
     vehicles: [
-      { name: 'Binek / Kombi', pax: '1–3 kişi', bags: '3 valize kadar', note: '1–3 yolcu için ideal' },
+      { name: 'Binek / Kombi', pax: '1–4 kişi', bags: '4 valize kadar', note: '1–3 yolcu için ideal' },
       { name: 'Van', pax: '4–7 kişi', bags: '8 valize kadar', note: 'Aileler için en çok tercih edilen', badge: 'Popüler' },
       { name: 'Büyük taksi', pax: '8 kişi', bags: '10 valize kadar', note: 'Gruplar ve çok bagaj' },
     ],
@@ -270,7 +270,7 @@ function texts(l: Lang, city: CityData, r: ReturnType<typeof route>, p: Prices) 
     aboutTitle: `${c} hakkında`, stats: ['Nüfus', 'Büyüme', 'Yüzölçümü', 'Rakım'], historyTitle: 'Tarihçe', sightsTitle: 'Görülecek yerler', knownFor: 'Bilinen',
     faqTitle: `Sık sorulan sorular – ${c} Münih Havalimanı taksi`,
     faqs: [
-      { q: `${c}’dan Münih Havalimanı’na taksi ne kadar?`, a: `${c} merkezinden sabit fiyat binek araç (1–3 kişi) için ${m(p.kombi)}, Van (7 kişiye kadar) için ${m(p.van)}’dan başlar${p.grossraumtaxi ? `; 8 kişilik büyük taksi ${m(p.grossraumtaxi)}’dan` : ''}. Fiyat rezervasyondan önce kesinleşir – taksimetre ve trafik zammı yok.` },
+      { q: `${c}’dan Münih Havalimanı’na taksi ne kadar?`, a: `${c} merkezinden sabit fiyat binek araç (1–4 kişi) için ${m(p.kombi)}, Van (7 kişiye kadar) için ${m(p.van)}’dan başlar${p.grossraumtaxi ? `; 8 kişilik büyük taksi ${m(p.grossraumtaxi)}’dan` : ''}. Fiyat rezervasyondan önce kesinleşir – taksimetre ve trafik zammı yok.` },
       { q: 'Yolculuk ne kadar sürer?', a: `${r.km} km için yaklaşık ${r.min} dakika${r.rush ? `; sabah iş trafiğinde yaklaşık ${r.rush} dakika` : ''}${r.night ? `, sabah erken saatlerde yaklaşık ${r.night} dakika` : ''}.` },
       { q: 'Uçuşum için ne zaman yola çıkmalıyım?', a: 'AB uçuşlarında 2 saat, uzun mesafe uçuşlarında 3 saat önce havalimanında olun, buna yol süresini ekleyin. Yukarıdaki hesaplayıcı size alış saatini verir.' },
       { q: `Havalimanından ${c}’a da alıyor musunuz?`, a: 'Evet. Uçuşunuzu takip eder, inişten sonra 60 dakika ücretsiz bekler ve varış salonunda isim tabelasıyla karşılarız.' },
@@ -301,7 +301,7 @@ function texts(l: Lang, city: CityData, r: ReturnType<typeof route>, p: Prices) 
     pricesTitle: `Preise: ${c} → Flughafen München`,
     pricesSub: `Festpreise ab Ortsmitte ${c}, inklusive Maut, Flugüberwachung und Wartezeit. Den exakten Preis für Ihre Adresse zeigt das Buchungsformular sofort an.`,
     vehicles: [
-      { name: 'Kombi / Limousine', pax: '1–3 Personen', bags: 'bis 3 Koffer', note: 'Ideal für 1–3 Reisende' },
+      { name: 'Kombi / Limousine', pax: '1–4 Personen', bags: 'bis 4 Koffer', note: 'Ideal für 1–3 Reisende' },
       { name: 'Van', pax: '4–7 Personen', bags: 'bis 8 Koffer', note: 'Beliebt bei Familien', badge: 'Beliebt' },
       { name: 'Großraumtaxi', pax: '8 Personen', bags: 'bis 10 Koffer', note: 'Gruppen & viel Gepäck' },
     ],
@@ -326,7 +326,7 @@ function texts(l: Lang, city: CityData, r: ReturnType<typeof route>, p: Prices) 
     aboutTitle: `Über ${c}`, stats: ['Einwohner', 'Wachstum', 'Fläche', 'Höhe ü. NN'], historyTitle: 'Geschichte', sightsTitle: 'Sehenswürdigkeiten', knownFor: 'Bekannt für',
     faqTitle: `Häufige Fragen – Taxi ${c} Flughafen München`,
     faqs: [
-      { q: `Was kostet ein Taxi von ${c} zum Flughafen München?`, a: `Der Festpreis ab Ortsmitte ${c} beginnt bei ${m(p.kombi)} für Kombi/Limousine (1–3 Personen) und ${m(p.van)} für den Van (bis 7 Personen)${p.grossraumtaxi ? `; das Großraumtaxi für 8 Personen kostet ab ${m(p.grossraumtaxi)}` : ''}. Der Preis steht vor der Buchung fest – kein Taxameter, kein Stauzuschlag.` },
+      { q: `Was kostet ein Taxi von ${c} zum Flughafen München?`, a: `Der Festpreis ab Ortsmitte ${c} beginnt bei ${m(p.kombi)} für Kombi/Limousine (1–4 Personen) und ${m(p.van)} für den Van (bis 7 Personen)${p.grossraumtaxi ? `; das Großraumtaxi für 8 Personen kostet ab ${m(p.grossraumtaxi)}` : ''}. Der Preis steht vor der Buchung fest – kein Taxameter, kein Stauzuschlag.` },
       { q: `Wie lange dauert die Fahrt von ${c} zum Flughafen?`, a: `Etwa ${r.min} Minuten für ${r.km} km${roadDe}${r.rush ? `; im morgendlichen Berufsverkehr rund ${r.rush} Minuten` : ''}${r.night ? `, frühmorgens rund ${r.night} Minuten` : ''}.` },
       { q: 'Wann sollte ich zum Flughafen losfahren?', a: 'Planen Sie 2 Stunden vor EU-Flügen und 3 Stunden vor Langstreckenflügen am Flughafen ein – plus die Fahrzeit. Der Abholzeit-Rechner oben gibt Ihnen eine Uhrzeit.' },
       { q: `Holen Sie mich auch am Flughafen ab und fahren nach ${c}?`, a: 'Ja. Wir verfolgen Ihren Flug, warten nach der Landung bis zu 60 Minuten kostenlos und empfangen Sie mit Namensschild im Ankunftsbereich.' },
