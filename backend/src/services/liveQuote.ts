@@ -8,17 +8,22 @@ export type LiveTrip = {
 };
 export type CarPrice = { car: string; exact: number; roundtrip_discount: number; max_passengers: number | null };
 
+/** Anfrage im Namen des Besuchers: der Preis hängt von seinem Standort ab, nicht von dem des Admins */
+function asVisitor(visit: any): Request {
+  const at = visit?.lat != null && visit?.lng != null ? { lat: Number(visit.lat), lng: Number(visit.lng) } : { lat: null, lng: null };
+  return { headers: {}, ip: '', socket: { remoteAddress: '' }, query: {}, body: {}, cookies: {}, visitorGeo: at } as unknown as Request;
+}
+
 /** Einfache Fahrt je Fahrzeug, ohne Maut, Anfahrt, PLZ-Zuschlag und ohne automatische Rabatte (die entscheidet erst die Seite des Kunden) */
 export async function visitorPrices(sessionId: string, pickup: string, dropoff: string, km: number): Promise<CarPrice[]> {
   const [[visit], cars] = await Promise.all([
     query<any>('SELECT lat, lng FROM visitor_sessions WHERE session_id = ?', [sessionId]),
     query<any>('SELECT * FROM prices'),
   ]);
-  const at = visit?.lat != null && visit?.lng != null ? { lat: Number(visit.lat), lng: Number(visit.lng) } : { lat: null, lng: null };
-  const asVisitor = { headers: {}, ip: '', socket: { remoteAddress: '' }, query: {}, body: {}, cookies: {}, visitorGeo: at } as unknown as Request;
+  const visitor = asVisitor(visit);
   const { computeRoutePrice } = await import('../routes/bookings'); // dynamisch: kein Import-Zyklus
   const one = async (c: any): Promise<CarPrice | null> => {
-    const est = await computeRoutePrice(asVisitor, c.vehicle_type, km, pickup, dropoff, undefined, undefined, undefined, undefined, { skipAutoDiscount: true });
+    const est = await computeRoutePrice(visitor, c.vehicle_type, km, pickup, dropoff, undefined, undefined, undefined, undefined, { skipAutoDiscount: true });
     return est && { car: c.vehicle_type, exact: est.exact_price, roundtrip_discount: Number(c.roundtrip_discount) || 0, max_passengers: c.max_passengers != null ? Number(c.max_passengers) : null };
   };
   if (!cars.length) return [];
@@ -40,7 +45,11 @@ export async function returnDiscounts(): Promise<Record<string, number>> {
  * Preis, den /buchen anzeigt. In der Adresse steht nur die einfache Fahrt; Rückfahrt, Rabatt und Anfahrt rechnet erst die Seite dazu.
  * Dieselbe Rechnung: app/[locale]/buchen/page.tsx (roundtripPrice) und components/live/board/model.ts (formPrice).
  */
-export function formPrice(q: URLSearchParams, off: Record<string, number>): number | null {
+export function formPrice(q: URLSearchParams, off: Record<string, number>, cut?: VisitorDiscount | null): number | null {
+  const sum = formSum(q, off);
+  return sum == null ? null : up50(sum - discountOf(cut, sum));
+}
+function formSum(q: URLSearchParams, off: Record<string, number>): number | null {
   const n = (k: string) => Number(q.get(k)) || 0, one = n('price'), usual = off[q.get('vehicle') || ''] || 5, cut = (k: string) => 1 - (q.get(k) != null ? n(k) : usual) / 100;
   if (!(one > 0)) return null;
   let sum = one;
@@ -48,7 +57,63 @@ export function formPrice(q: URLSearchParams, off: Record<string, number>): numb
     const other = q.get('return_pickup') && q.get('return_dropoff') && n('return_price') > 0; // Rückfahrt mit eigenen Adressen
     sum = other ? one * cut('out_disc') + n('return_price') * cut('ret_disc') + n('return_anfahrt_cost') : one * 2 * (1 - usual / 100);
   }
-  return Math.ceil((sum + n('anfahrt_cost')) * 2) / 2;
+  return sum + n('anfahrt_cost');
+}
+
+// ---- Automatischer Rabatt dieses Besuchers (Smart Rabatt, Leerfahrt …) --------------------------
+
+/** value: Prozent oder fester Betrag, max: Höchstbetrag der Regel */
+export type VisitorDiscount = { id: number; name: string; type: 'percent' | 'fixed'; value: number; max: number | null };
+export type DiscountTrip = { pickup: string; dropoff: string; date: string | null; time: string | null; km: number; car: string; roundtrip: boolean };
+
+const up50 = (n: number) => Math.ceil(n * 2 - 1e-9) / 2;
+
+/** Abzug vom vollen Preis, wie /buchen ihn rechnet (dieselbe Rechnung: components/live/board/model.ts, minusOf) */
+export function discountOf(d: VisitorDiscount | null | undefined, sum: number): number {
+  if (!d) return 0;
+  const raw = d.type === 'percent' ? sum * d.value / 100 : d.value;
+  return Math.round(Math.min(raw, d.max ?? raw, sum) * 100) / 100;
+}
+
+const cutCache = new Map<string, { at: number; job: Promise<VisitorDiscount | null> }>();
+/** Rabatt, den dieser Besucher für diese Fahrt auf der Seite hat. Liest nur, vergibt nichts Neues. Halbe Minute gemerkt. */
+export function visitorDiscount(sessionId: string, t: DiscountTrip): Promise<VisitorDiscount | null> {
+  const key = JSON.stringify([sessionId, t.pickup, t.dropoff, t.date, t.time, t.km, t.car, t.roundtrip]), hit = cutCache.get(key);
+  if (hit && Date.now() - hit.at < 30_000) return hit.job;
+  if (cutCache.size > 300) cutCache.clear();
+  const job = findDiscount(sessionId, t).catch((e) => { console.error('[live] discount', e?.message || e); cutCache.delete(key); return null; });
+  cutCache.set(key, { at: Date.now(), job });
+  return job;
+}
+
+async function findDiscount(sessionId: string, t: DiscountTrip): Promise<VisitorDiscount | null> {
+  if (!t.pickup || !t.dropoff || !(t.km > 0)) return null;
+  const [visit] = await query<any>(
+    `SELECT s.visitor_id, s.lat, s.lng, s.site,
+            EXISTS (SELECT 1 FROM visitor_events e WHERE e.session_id = s.session_id AND e.type = 'discount_shown'
+              AND e.occurred_at >= COALESCE((SELECT MAX(p.viewed_at) FROM visitor_pageviews p WHERE p.session_id = s.session_id AND p.path LIKE '%/ergebnisse%'), s.first_seen)) AS shown
+       FROM visitor_sessions s WHERE s.session_id = ?`, [sessionId]);
+  if (!visit?.visitor_id || visit.site) return null; // Partnerseite: dort gibt es diese Rabatte nicht
+  const { computeRoutePrice } = await import('../routes/bookings'); // dynamisch: kein Import-Zyklus
+  const est = await computeRoutePrice(asVisitor(visit), t.car, t.km, t.pickup, t.dropoff, undefined, undefined, undefined, undefined, {
+    visitorId: visit.visitor_id, sessionId, autopilot: true, autopilotRead: true, discountShown: Number(visit.shown) === 1,
+    pickupDatetime: t.date && t.time ? `${t.date}T${t.time.slice(0, 5)}` : null, tripType: t.roundtrip ? 'roundtrip' : 'oneway',
+  });
+  const d = est?.auto_discount;
+  if (!d || !est?.auto_discount_id) return null;
+  // Tarifboden oder Höchstbetrag kann den Abzug kleiner machen als den Prozentwert
+  const value = d.type === 'percent' ? Math.min(Number(d.value), est.exact_price > 0 ? Math.ceil(d.amount / est.exact_price * 1e4) / 100 : 0) : Number(d.amount);
+  return value > 0 ? { id: est.auto_discount_id, name: d.name, type: d.type, value, max: d.max_amount } : null;
+}
+
+/** Dasselbe für die Fahrt in der Adresszeile; null, solange kein Fahrzeug gewählt ist (dann steht der Rabatt schon in den gezeigten Preisen) */
+export async function pathDiscount(sessionId: string, q: URLSearchParams): Promise<VisitorDiscount | null> {
+  const car = q.get('vehicle');
+  if (!car || !(Number(q.get('price')) > 0)) return null;
+  return visitorDiscount(sessionId, {
+    pickup: q.get('pickup') || '', dropoff: q.get('dropoff') || '', date: q.get('date'), time: q.get('time'),
+    km: Number(q.get('distance_km')) || 0, car, roundtrip: q.get('trip_type') === 'roundtrip',
+  });
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/, CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;

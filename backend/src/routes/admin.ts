@@ -1,3 +1,4 @@
+import { linkBookingToOffer } from '../services/rabattAutopilot';
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { validatePassword, MIN_LENGTH, MAX_LENGTH } from '../utils/passwordPolicy';
@@ -683,7 +684,7 @@ router.post('/bookings', authenticateAdmin, async (req: AuthRequest, res: Respon
     payment_method, language, trip_type, fahrrad_count,
     anfahrt_cost, zwischenstopp_address, promo_code, discount_amount,
     return_pickup_address, return_dropoff_address, return_flight_number,
-    zwischenstopp_leg, return_distance_km,
+    zwischenstopp_leg, return_distance_km, visit_session_id,
   } = req.body;
 
   if (!pickup_address || !dropoff_address || !pickup_datetime || !name || !phone || !email || !price) {
@@ -701,6 +702,11 @@ router.post('/bookings', authenticateAdmin, async (req: AuthRequest, res: Respon
   const km = parseFloat(distance_km) || 0;
   const steuersatz = km > 0 ? (km <= 50 ? 7 : 19) : null;
 
+  // Buchung aus dem Live-Tab: automatischer Rabatt des Besuchers. price ist schon der Preis nach Abzug,
+  // gespeichert wie bei einer Buchung auf der Seite (Mail, Budget und Auswertung lesen beides).
+  const cut = Math.round((Number(req.body.auto_discount_amount) || 0) * 100) / 100;
+  const [cutRule] = cut > 0 && cut < 1000 ? await query<{ id: number }>('SELECT id FROM auto_discounts WHERE id = ?', [Number(req.body.auto_discount_id) || 0]) : [];
+
   const result = await run(`
     INSERT INTO bookings (
       booking_number, status, pickup_address, dropoff_address, pickup_datetime,
@@ -708,9 +714,10 @@ router.post('/bookings', authenticateAdmin, async (req: AuthRequest, res: Respon
       child_seat_details, luggage_count, notes, distance_km, duration_minutes, price, payment_method,
       language, trip_type, return_datetime, fahrrad_count, anfahrt_cost, zwischenstopp_address,
       promo_code, discount_amount, steuersatz, source,
-      return_pickup_address, return_dropoff_address, return_flight_number, zwischenstopp_leg, return_distance_km
+      return_pickup_address, return_dropoff_address, return_flight_number, zwischenstopp_leg, return_distance_km,
+      auto_discount_id, auto_discount_amount
     ) VALUES (
-      ?, 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin', ?, ?, ?, ?, ?
+      ?, 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin', ?, ?, ?, ?, ?, ?, ?
     )
   `, [
     booking_number,
@@ -746,7 +753,17 @@ router.post('/bookings', authenticateAdmin, async (req: AuthRequest, res: Respon
     trip_type === 'roundtrip' ? return_flight_number || null : null,
     zwischenstopp_address ? (trip_type === 'roundtrip' ? normalizeStopLeg(zwischenstopp_leg) || 'beide' : 'hin') : null,
     trip_type === 'roundtrip' ? parseFloat(return_distance_km) || null : null,
+    cutRule ? cutRule.id : null,
+    cutRule ? cut : null,
   ]);
+
+  if (cutRule) {
+    await run('UPDATE auto_discounts SET used_count = used_count + 1 WHERE id = ? AND (max_uses IS NULL OR used_count < max_uses)', [cutRule.id]);
+    const [visit] = await query<{ visitor_id: string }>('SELECT visitor_id FROM visitor_sessions WHERE session_id = ?', [String(visit_session_id || '')]);
+    if (visit) linkBookingToOffer({
+      visitorId: visit.visitor_id, pickup: pickup_address, dropoff: dropoff_address, tripDate: String(pickup_datetime).slice(0, 10), bookingId: result.insertId,
+    }).catch((err) => console.error('autopilot link failed:', err));
+  }
 
   const [newBooking] = await query('SELECT * FROM bookings WHERE id = ?', [result.insertId]);
   res.status(201).json(decryptBooking(newBooking));

@@ -10,7 +10,7 @@ import {
   createAlert, describeVisit, reactionDetail, ADMIN_EMAIL_DEFAULT, ALERT_KINDS,
   markAdminOnline, isAdminOnline, saveChatImage,
 } from '../services/liveAssist';
-import { cleanTrip, formPrice, readTrip, returnDiscounts, tripPath } from '../services/liveQuote';
+import { cleanTrip, formPrice, pathDiscount, readTrip, returnDiscounts, tripPath } from '../services/liveQuote';
 import { assistantFor, assistantLive, nightIncoming, wakeWaiting } from '../services/liveNight';
 import { draftReply, isAiConfigured } from '../services/liveAssistAi';
 
@@ -91,8 +91,9 @@ export async function tripContext(sessionId: string): Promise<any> {
     if (km == null && Number(dist) > 0) km = Number(dist);
   }
   // Im Formular zählt nur noch der Preis des gewählten Fahrzeugs: die übrigen können von der einfachen Fahrt stammen
-  const chosen = qs.get('vehicle') ? formPrice(qs, await returnDiscounts()) : null;
-  if (chosen) prices = { [qs.get('vehicle')!]: chosen };
+  // samt automatischem Rabatt, den erst das Formular abzieht
+  const off = await returnDiscounts(), full = qs.get('vehicle') ? formPrice(qs, off) : null, cut = full ? await pathDiscount(sessionId, qs) : null;
+  if (full) prices = { [qs.get('vehicle')!]: formPrice(qs, off, cut)! };
   return {
     pickup: qs.get('pickup'),
     dropoff: qs.get('dropoff'),
@@ -107,6 +108,7 @@ export async function tripContext(sessionId: string): Promise<any> {
     distance_km: Number(qs.get('distance_km')) || km,
     duration_min: Number(qs.get('duration')) || null,
     prices,
+    full_price: full, discount: cut,
     page: row.path ? (row.path.includes('/buchen') ? 'buchen' : 'ergebnisse') : null,
     city: row.city, country: row.country, device: row.ua_device,
     source: row.gclid || row.utm_source === 'google_ads' ? 'Google Ads' : row.utm_source || (row.referrer ? 'Referral' : 'Direct'),

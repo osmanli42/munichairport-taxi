@@ -4,6 +4,7 @@ import { authenticateAdmin } from '../middleware/auth';
 import { scoreLiveSessions } from '../services/conversionModel';
 import { liveStats, liveToday, liveVisit, Range, RANGES } from '../services/liveBoard';
 import { liveNow } from '../services/liveSteps';
+import { visitorDiscount } from '../services/liveQuote';
 import { smartDecisions } from '../services/rabattAutopilot';
 import { customerHistories } from './tracking';
 
@@ -41,6 +42,14 @@ router.get('/visit/:id', send(async (req) => {
     visit.site ? null : smartDecisions([visit.session_id]).then((m) => m.get(visit.session_id) || null).catch(() => null),
   ]);
   return { ...data, customer, prediction, smart };
+}));
+
+// Automatischer Rabatt des Besuchers für eine Fahrt: das Formular „Neue Buchung“ zieht ihn ab wie die Seite
+router.post('/visit/:id/discount', send(async (req) => {
+  const b = req.body || {}, km = Number(b.km), text = (v: unknown) => String(v ?? '').trim().slice(0, 300);
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(req.params.id) || !text(b.pickup) || !text(b.dropoff) || !(km > 0) || !/^[a-z]{2,20}$/.test(String(b.car))) return undefined;
+  const at = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(String(b.at || ''));
+  return { discount: await visitorDiscount(req.params.id, { pickup: text(b.pickup), dropoff: text(b.dropoff), date: at?.[1] || null, time: at?.[2] || null, km, car: String(b.car), roundtrip: b.roundtrip === true }) };
 }));
 
 export default router;

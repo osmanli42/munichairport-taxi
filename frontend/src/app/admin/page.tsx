@@ -12,7 +12,7 @@ import {
   Settings, Settings2, Route, Milestone, Moon, Plane, Megaphone, Workflow, Landmark, Clock, Phone, Ban, CarFront,
   ClipboardList, Bike, Save, Trash2, Bell, Handshake, Minus, Fuel, Wallet, ArrowLeftRight, CreditCard } from 'lucide-react';
 import LiveTab from '@/components/live/LiveTab';
-import type { Trip as VisitTrip } from '@/components/live/board/model';
+import { afterDiscount, type Trip as VisitTrip, type VisitorDiscount } from '@/components/live/board/model';
 import HeatmapTab from '@/components/HeatmapTab';
 import SystemTab from '@/components/SystemTab';
 import ReplayHome from '@/components/replay/ReplayHome';
@@ -174,6 +174,11 @@ export default function AdminPage() {
   const [editReturnKm, setEditReturnKm] = useState<number | null>(null);
   const [editPriceCalcLoading, setEditPriceCalcLoading] = useState(false);
   const [visitPrice, setVisitPrice] = useState<{ price: number; car: string } | null>(null); // Preis, den der Besucher auf der Seite sieht (Buchung aus dem Live-Tab)
+  // Buchung aus dem Live-Tab: automatischer Rabatt des Besuchers. full = Preis davor, on = wird abgezogen (Haken im Formular)
+  const [visitSession, setVisitSession] = useState<string | null>(null);
+  const [visitCut, setVisitCut] = useState<VisitorDiscount | null>(null);
+  const [visitCutOn, setVisitCutOn] = useState(true);
+  const [visitFull, setVisitFull] = useState<{ v: number } | null>(null);
   const [editBaseTripPrice, setEditBaseTripPrice] = useState<number | null>(null);
   // Guards the auto-recalc effect below: opening the edit modal seeds
   // editPickupValid/editDropoffValid from the existing booking, which would
@@ -676,6 +681,7 @@ export default function AdminPage() {
 
   function openCreateModal() {
     setVisitPrice(null);
+    setVisitSession(null); setVisitCut(null); setVisitCutOn(true); setVisitFull(null);
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     const defaultDate = tomorrow.toISOString().substring(0, 10);
@@ -731,6 +737,7 @@ export default function AdminPage() {
   function bookFromVisit(t: VisitTrip, who?: { phone: string; email: string }) {
     openCreateModal();
     setVisitPrice(t.price ? { price: t.price, car: t.vehicle || 'kombi' } : null);
+    setVisitSession(t.session || null);
     setEditForm(prev => ({
       ...prev, ...(who?.phone ? { phone: who.phone } : {}), ...(who?.email ? { email: who.email } : {}), pickup_address: t.pickup, dropoff_address: t.dropoff, passengers: t.passengers || 1, vehicle_type: (t.vehicle || prev.vehicle_type) as Booking['vehicle_type'],
       ...(t.date && t.time ? { pickup_datetime: `${t.date}T${t.time.slice(0, 5)}:00` } : {}),
@@ -827,6 +834,7 @@ export default function AdminPage() {
             const total = parseFloat((tripPrice + fahrradAddon + childSeatAddon).toFixed(2));
             setEditBaseTripPrice(tripPrice);
             setEditForm(prev => ({ ...prev, price: total }));
+            setVisitFull({ v: total });
           }
         }
       })
@@ -846,8 +854,30 @@ export default function AdminPage() {
     const childSeatAddon = totalChildSeats * (priceRow?.child_seat_price ?? 0);
     const total = parseFloat((editBaseTripPrice + fahrradAddon + childSeatAddon).toFixed(2));
     setEditForm(prev => ({ ...prev, price: total }));
+    setVisitFull({ v: total });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editForm.fahrrad_count, editChildSeatBabyschale, editChildSeatKindersitz, editChildSeatSitzerhoehung]);
+
+  // Rabatt des Besuchers für genau diese Fahrt: andere Strecke, Zeit oder anderes Fahrzeug fragt neu
+  useEffect(() => {
+    if (!isCreatingBooking || !visitSession || !editPickupValid || !editDropoffValid || !editDistanceKm) return;
+    let stale = false;
+    const wait = setTimeout(() => {
+      fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api'}/admin/live/visit/${visitSession}/discount`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ pickup: editPickupValid, dropoff: editDropoffValid, at: editForm.pickup_datetime, km: editDistanceKm, car: editForm.vehicle_type || 'kombi', roundtrip: editForm.trip_type === 'roundtrip' }),
+      }).then(r => (r.ok ? r.json() : null)).then(d => { if (!stale) setVisitCut(d?.discount || null); }).catch(() => { if (!stale) setVisitCut(null); });
+    }, 300);
+    return () => { stale = true; clearTimeout(wait); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCreatingBooking, visitSession, editPickupValid, editDropoffValid, editDistanceKm, editForm.pickup_datetime, editForm.vehicle_type, editForm.trip_type]);
+
+  // Neuer voller Preis, neuer Rabatt oder Haken geändert → Preis im Feld nachziehen
+  useEffect(() => {
+    if (!isCreatingBooking || !visitSession || !visitFull) return;
+    setEditForm(prev => ({ ...prev, price: visitCutOn ? afterDiscount(visitCut, visitFull.v) : visitFull.v }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visitFull, visitCut, visitCutOn]);
 
   async function deleteBooking(id: number) {
     if (!confirm('Buchung endgültig löschen?')) return;
@@ -4328,8 +4358,8 @@ export default function AdminPage() {
                         className="px-2 py-2 bg-gray-100 hover:bg-gray-200 rounded-xl text-gray-600 text-xs font-bold transition-colors whitespace-nowrap"
                       >↑0,5</button>
                     </div>
-                    {isCreatingBooking && visitPrice && visitPrice.car === editForm.vehicle_type && !editPriceCalcLoading && Math.abs((editForm.price ?? 0) - visitPrice.price) >= 0.5 && (
-                      <button type="button" onClick={() => setEditForm(p => ({ ...p, price: visitPrice.price }))} className="mt-1 min-h-[32px] text-left text-xs font-semibold text-primary-700 underline">Kunde sieht auf der Seite {formatPrice(visitPrice.price)}, übernehmen</button>
+                    {isCreatingBooking && visitPrice && visitPrice.car === editForm.vehicle_type && !editPriceCalcLoading && Math.abs((editForm.price ?? 0) - afterDiscount(visitCutOn ? visitCut : null, visitPrice.price)) >= 0.5 && (
+                      <button type="button" onClick={() => { setEditForm(p => ({ ...p, price: afterDiscount(visitCutOn ? visitCut : null, visitPrice.price) })); setVisitFull({ v: visitPrice.price }); }} className="mt-1 min-h-[32px] text-left text-xs font-semibold text-primary-700 underline">{visitCut && !visitCutOn ? 'Preis auf der Seite ohne Rabatt' : 'Kunde sieht auf der Seite'} {formatPrice(afterDiscount(visitCutOn ? visitCut : null, visitPrice.price))}, übernehmen</button>
                     )}
                   </div>
                   <div>
@@ -4357,6 +4387,13 @@ export default function AdminPage() {
                     <label className="block text-xs text-gray-500 uppercase tracking-wide mb-1">Rabatt (€)</label>
                     <input type="number" step="0.01" min="0" value={editForm.discount_amount ?? ''} onChange={(e) => setEditForm(p => ({ ...p, discount_amount: parseFloat(e.target.value) || undefined }))} className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500" />
                   </div>
+                  {isCreatingBooking && visitCut && visitFull && (
+                    <label className="col-span-full flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-green-300 bg-green-50 px-3 py-2 text-sm text-gray-800">
+                      <input type="checkbox" checked={visitCutOn} onChange={(e) => setVisitCutOn(e.target.checked)} className="h-5 w-5 shrink-0 accent-green-700" />
+                      <span><b>{visitCut.name} −{String(visitCut.value).replace('.', ',')} {visitCut.type === 'percent' ? '%' : '€'}</b>, diesem Kunden auf der Seite gezeigt</span>
+                      <span className="ml-auto whitespace-nowrap tabular-nums">{visitCutOn ? <><s className="text-gray-500">{formatPrice(visitFull.v)}</s> <b className="text-green-800">{formatPrice(editForm.price ?? 0)}</b></> : <>nicht abgezogen</>}</span>
+                    </label>
+                  )}
                   <div className="col-span-full md:col-span-2">
                     <label className="block text-xs text-gray-500 uppercase tracking-wide mb-1">Promo-Code</label>
                     <input type="text" value={editForm.promo_code || ''} onChange={(e) => setEditForm(p => ({ ...p, promo_code: e.target.value.toUpperCase() }))} className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500" />
@@ -4390,7 +4427,9 @@ export default function AdminPage() {
                     setEditSuccess(false);
                     try {
                       if (isCreatingBooking) {
-                        const created = await adminApi.createBooking(editForm);
+                        // Abzug = voller Preis minus Preis im Feld, damit Mail und Auswertung aufgehen (auch bei Rundung oder Handänderung)
+                        const full = visitFull ? Math.ceil(visitFull.v * 2 - 1e-9) / 2 : 0, minus = visitSession && visitCut && visitCutOn ? Math.round((full - (editForm.price ?? 0)) * 100) / 100 : 0;
+                        const created = await adminApi.createBooking(minus > 0 ? { ...editForm, auto_discount_id: visitCut!.id, auto_discount_amount: minus, visit_session_id: visitSession! } : editForm);
                         setBookings(prev => [created, ...prev]);
                         setEditingBooking(created);
                         setIsCreatingBooking(false);

@@ -3,7 +3,7 @@
 import { query } from '../db';
 import { berlinMidnightUtcSql } from '../utils/berlinTime';
 import { FMT_PATH_PREFIX, PARTNER_HUMAN } from '../utils/partnerSite';
-import { formPrice, returnDiscounts } from './liveQuote';
+import { formPrice, pathDiscount, returnDiscounts, VisitorDiscount } from './liveQuote';
 import { Act, kindOf, lastAct } from './liveSteps';
 
 const HUMAN = `s.is_bot IN (0, ${PARTNER_HUMAN})`;
@@ -197,20 +197,25 @@ export async function liveVisit(id: string) {
 
   // Preise je Fahrzeug, nur aus der letzten Suche (sie stehen neben der letzten Strecke), und jede Strecke, die in diesem Besuch gesucht wurde
   const off = await returnDiscounts();
-  let prices: Record<string, number> = {};
+  let prices: Record<string, number> = {}, formPath = '', discount: VisitorDiscount | null = null;
   const since = views.filter((v) => /\/ergebnisse/.test(v.path || '')).pop()?.ts || '';
   for (const e of events) { const p = e.type === 'price_shown' && e.ts >= since ? shownPrice(e.target) : null; if (p?.vehicle) prices[p.vehicle] = p.price; }
   const searches = new Map<string, Trip>();
   for (const v of views) {
     const t = tripOf(v.path, off);
     if (!t) continue;
-    if (t.vehicle && t.price && v.ts >= since) prices = { [t.vehicle]: t.price }; // im Formular zählt nur noch das gewählte Fahrzeug
+    if (t.vehicle && t.price && v.ts >= since) { prices = { [t.vehicle]: t.price }; formPath = v.path; } // im Formular zählt nur noch das gewählte Fahrzeug
     const key = [t.pickup, t.dropoff, t.date, t.time, t.roundtrip].join('|');
     searches.delete(key); searches.set(key, t);
   }
+  if (formPath && !visit.site) { // das Formular zieht den automatischen Rabatt erst selbst ab
+    const q = new URLSearchParams(formPath.slice(formPath.indexOf('?') + 1));
+    discount = await pathDiscount(id, q);
+    if (discount) prices = { [q.get('vehicle')!]: formPrice(q, off, discount)! };
+  }
   const loads = views.map((v) => Number(v.load_time_ms)).filter((n) => n > 0);
   return {
-    visit, prices, searches: Array.from(searches.values()).reverse().slice(0, 8),
+    visit, prices, discount, searches: Array.from(searches.values()).reverse().slice(0, 8),
     os: extra?.ua_os || null, lang: extra?.lang || null, screen: extra?.screen_w ? `${extra.screen_w}×${extra.screen_h}` : null, referrer: extra?.referrer || null, matchtype: extra?.ads_matchtype || null,
     scroll: scroll?.depth != null ? Number(scroll.depth) : null, load_ms: loads.length ? Math.round(loads.reduce((a, b) => a + b, 0) / loads.length) : null,
     timeline: [...views.map((v) => ({ ts: v.ts, type: 'page', target: v.title, path: v.path })), ...events.map((e) => ({ ts: e.ts, type: e.type, target: e.target, path: e.path, act: kindOf(e) }))]

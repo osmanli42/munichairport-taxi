@@ -10,7 +10,7 @@ import { BTN } from '../../dispo/parts';
 import type { ChatTool } from '../chat/Conversation';
 import { type CarPrice, cardText, formOf, priceText, type Quote, quoteTrip, type TripForm } from '../chat/quote';
 import type { Context } from '../chat/replies';
-import { spot, type Trip, VEHICLES, whenText } from './model';
+import { discountText, spot, type Trip, VEHICLES, whenText } from './model';
 
 type Props = { trip: Trip | null; ctx: Context | null; today: string; canSend: boolean; booked: boolean; tool: () => ChatTool | null; prices: (o: { pickup: string; dropoff: string; distance_km: number }) => Promise<CarPrice[]>; onBook: (t: Trip) => void };
 const same = (a: Trip | null, b: Trip | null) => JSON.stringify(a && formOf(a, '')) === JSON.stringify(b && formOf(b, ''));
@@ -38,7 +38,7 @@ export default function TripTool({ trip, ctx, today, canSend, booked, tool, pric
   const card = async () => { const got = await work('card'); if (!got) return; if (got.blocked) { setErr(got.blocked); return; } tool()?.say(cardText(got.card), 'trip_card', got.card); };
   const book = () => {
     const car = q?.cars.find(c => c.fits), chosen = !open ? ctx?.vehicle || trip?.vehicle || null : null;
-    onBook({ pickup: f.pickup, dropoff: f.dropoff, via: open ? null : trip?.via || null, date: f.date, time: f.time, roundtrip: f.roundtrip, return_date: f.roundtrip ? f.return_date : null, return_time: f.roundtrip ? f.return_time : null, passengers: f.passengers, km: q?.card.distance_km || null, minutes: q?.card.duration || null, vehicle: chosen || car?.car || null, price: (chosen && ctx?.prices[chosen]) || car?.price || null });
+    onBook({ pickup: f.pickup, dropoff: f.dropoff, via: open ? null : trip?.via || null, date: f.date, time: f.time, roundtrip: f.roundtrip, return_date: f.roundtrip ? f.return_date : null, return_time: f.roundtrip ? f.return_time : null, passengers: f.passengers, km: q?.card.distance_km || null, minutes: q?.card.duration || null, vehicle: chosen || car?.car || null, price: (chosen && (ctx?.full_price || ctx?.prices[chosen])) || car?.price || null });
   };
 
   const shown = q ? q.cars.map(c => ({ car: c.car, price: c.price, note: c.fits ? '' : `en çok ${c.max} kişi` })) : !open ? Object.entries(ctx?.prices || {}).sort((a, b) => a[1] - b[1]).map(([car, price]) => ({ car, price, note: '' })) : [];
@@ -80,6 +80,7 @@ export default function TripTool({ trip, ctx, today, canSend, booked, tool, pric
         <div className="mt-3">
           <p className="mb-1 text-sm text-gray-700">{q ? 'Müşterinin göreceği fiyat' : 'Gördüğü fiyatlar'}{canSend ? ', basınca mesaja eklenir' : ''}</p>
           <ul className="space-y-1">{shown.map(s => <li key={s.car}><button type="button" disabled={!canSend} onClick={() => tool()?.add(formatPrice(s.price))} className={cn('flex min-h-[40px] w-full items-center gap-2 rounded-lg bg-gray-50 px-3 text-sm text-gray-800 enabled:hover:bg-primary-50', FOCUS)}>{VEHICLES[s.car] || s.car}{!open && ctx?.vehicle === s.car && <Tag tone="good">Seçti</Tag>}{s.note && <span className="text-amber-800">{s.note}</span>}<b className="ml-auto tabular-nums text-gray-900">{formatPrice(s.price)}</b></button></li>)}</ul>
+          {!q && ctx?.discount && ctx.full_price && <p className="mt-1 text-sm text-gray-600">{discountText(ctx.discount)} düşülmüş, normali {formatPrice(ctx.full_price)}</p>}
           {q && <p className="mt-1 text-sm text-gray-600">{Math.round(q.card.distance_km)} km. Sitede otomatik indirim varsa müşteri daha azını görür.</p>}
         </div>
       )}

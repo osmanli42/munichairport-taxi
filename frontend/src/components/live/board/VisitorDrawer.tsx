@@ -15,7 +15,7 @@ import type { Chats } from '../chat/useChats';
 import CustomerHistory from '../CustomerHistory';
 import { FactorChips } from '../Prediction';
 import { Chance, Marks, Presence, Source, STAGE_FILL, StageBar, Town } from './bits';
-import { canChat, clock, countryName, type Detail, dur, pageName, refOf, type Row, rowOfVisit, shortDay, spot, STAGES, stepsOf, story, type Trip, VEHICLES, whenText } from './model';
+import { canChat, clock, countryName, type Detail, discountText, dur, pageName, refOf, type Row, rowOfVisit, shortDay, spot, STAGES, stepsOf, story, type Trip, VEHICLES, whenText } from './model';
 
 type Props = {
   id: string; row: Row | null; today: string; la: LiveAssistState; chats: Chats | null; say: (tone: 'good' | 'bad' | 'info', text: string) => void; onManage: () => void; onDesk: (id: string) => void; onSupport: (r: Row) => void; load: (id: string) => Promise<Detail>; chatFirst: number;
@@ -81,7 +81,7 @@ export default function VisitorDrawer(p: Props) {
                   {chatOn && !live && p.chats && <button type="button" onClick={() => setChat(v => !v)} aria-expanded={chat} className={unread ? BTN.yes : BTN.plain}><MessageCircle size={15} aria-hidden />{unread ? `${unread} yeni mesaj` : live ? 'Sohbet' : 'Konuşma'}</button>}
                   {(mine?.visit.recorded || r.recorded) && <button type="button" onClick={() => p.onFilm(r)} className={BTN.plain}><Film size={15} aria-hidden />Kaydı izle</button>}
                   {booking && <button type="button" onClick={() => p.onBooking(booking.id)} className={BTN.plain}><ReceiptText size={15} aria-hidden />Rezervasyonu aç</button>}
-                  {!booking && trip && <button type="button" onClick={() => p.onBook(trip)} title="Telefonda sipariş veriyorsa: güzergâh, tarih ve araç hazır gelir" className={BTN.plain}><Plus size={15} aria-hidden />Onun için rezervasyon aç</button>}
+                  {!booking && trip && <button type="button" onClick={() => p.onBook({ ...trip, session: id })} title="Telefonda sipariş veriyorsa: güzergâh, tarih ve araç hazır gelir" className={BTN.plain}><Plus size={15} aria-hidden />Onun için rezervasyon aç</button>}
                 </div>
               </div>
 
@@ -97,6 +97,7 @@ export default function VisitorDrawer(p: Props) {
                   <Ride t={trip} today={p.today} />
                   {prices.length > 0 ? <ul className="mt-2.5 flex flex-wrap gap-2">{prices.map(([k, n]) => <li key={k} className={cn('rounded-lg px-2.5 py-1.5 text-sm ring-1', trip.vehicle === k ? 'bg-primary-50 font-bold text-primary-800 ring-primary-600' : 'text-gray-800 ring-gray-200')}>{VEHICLES[k] || k} <span className="tabular-nums">{formatPrice(n)}</span>{trip.vehicle === k && <span className="sr-only"> (seçti)</span>}</li>)}</ul>
                     : price ? <p className="mt-2 text-sm">Gördüğü fiyat: <b className="tabular-nums">{formatPrice(price)}</b></p> : null}
+                  {mine?.discount && trip.price ? <p className="mt-1.5 text-sm text-gray-600">{discountText(mine.discount)} düşülmüş, normali {formatPrice(trip.price)}</p> : null}
                 </Part>
               )}
               {!booking && !trip && !r.bot && <Part title="Aradığı yolculuk"><p className="text-sm text-gray-700">{r.stage >= 3 ? 'Forma adres girmeden gelmiş: nereden nereye gideceği henüz belli değil.' : 'Henüz fiyat aramadı.'}</p></Part>}

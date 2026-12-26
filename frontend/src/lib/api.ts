@@ -870,7 +870,7 @@ export const adminApi = {
     return response.data;
   },
 
-  createBooking: async (data: Partial<Booking>): Promise<Booking> => {
+  createBooking: async (data: Partial<Booking> & { auto_discount_id?: number; auto_discount_amount?: number; visit_session_id?: string }): Promise<Booking> => {
     const response = await api.post('/admin/bookings', data);
     return response.data;
   },

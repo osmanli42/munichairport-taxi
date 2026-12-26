@@ -7,7 +7,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { query } from '../db';
-import { formPrice, returnDiscounts } from './liveQuote';
+import { formPrice, pathDiscount, returnDiscounts } from './liveQuote';
 
 const MODEL = 'claude-opus-5';
 
@@ -63,7 +63,7 @@ export async function draftReply(sessionId: string, agentName: string): Promise<
     if (qs.get('dropoff')) ctx.push(`Ziel: ${qs.get('dropoff')}`);
     if (qs.get('date')) ctx.push(`Termin: ${qs.get('date')} ${qs.get('time') || ''}`.trim());
     if (qs.get('passengers')) ctx.push(`Personen: ${qs.get('passengers')}`);
-    const total = formPrice(qs, await returnDiscounts());
+    const total = formPrice(qs, await returnDiscounts(), await pathDiscount(sessionId, qs));
     if (qs.get('vehicle')) ctx.push(`Gewähltes Fahrzeug: ${qs.get('vehicle')} ${total ? `(${total.toFixed(2).replace('.', ',')} €${qs.get('trip_type') === 'roundtrip' ? ' für Hin- und Rückfahrt' : ''})` : ''}`.trim());
   }
   if (visit?.prices) {

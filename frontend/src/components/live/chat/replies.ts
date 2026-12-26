@@ -1,5 +1,5 @@
 // Live-Chat, neue Ansicht: Datentypen, welche fertige Antwort zur Frage passt, Platzhalter und Spracherkennung. Vorgaben: backend/src/services/liveReplies.ts.
-import type { Row, Trip } from '../board/model';
+import type { Row, Trip, VisitorDiscount } from '../board/model';
 
 export type Lang = 'de' | 'en' | 'tr';
 export const LANG_NAME: Record<Lang, string> = { de: 'Almanca', en: 'İngilizce', tr: 'Türkçe' };
@@ -19,7 +19,7 @@ export type Chat = {
 export type ChatDay = { chats: number; answered: number; first_reply: number | null; bookings: number };
 export type Context = {
   pickup: string | null; dropoff: string | null; date: string | null; time: string | null; passengers: number | null; trip_type: string | null; return_date: string | null; return_time: string | null; zwischenstopp: string | null;
-  vehicle: string | null; distance_km: number | null; duration_min: number | null; prices: Record<string, number>; page: string | null; city: string | null; country: string | null; device: string | null; source: string | null; booking_number: string | null;
+  vehicle: string | null; distance_km: number | null; duration_min: number | null; prices: Record<string, number>; full_price?: number | null; discount?: VisitorDiscount | null; page: string | null; city: string | null; country: string | null; device: string | null; source: string | null; booking_number: string | null;
 };
 export type Suggestions = { lang: string; question_tr: string; replies: Array<{ text: string; tr: string }> };
 export type AiState = 'ok' | 'untested' | 'no_key' | 'bad_key' | 'no_credit' | 'busy' | 'error';
@@ -115,7 +115,7 @@ export const promoLabel = (p: Promo) => `${p.code} (${p.type === 'percent' ? `�
 export const siteLang = (path: string | null | undefined): Lang => (/^\/en(\/|\?|$)/.test(path || '') ? 'en' : /^\/tr(\/|\?|$)/.test(path || '') ? 'tr' : 'de');
 export function tripFrom(c: Context | null): Trip | null {
   if (!c?.pickup || !c.dropoff) return null;
-  return { pickup: c.pickup, dropoff: c.dropoff, via: c.zwischenstopp, date: c.date, time: c.time, roundtrip: c.trip_type === 'roundtrip', return_date: c.return_date, return_time: c.return_time, passengers: c.passengers, km: c.distance_km, minutes: c.duration_min, vehicle: c.vehicle, price: c.vehicle ? c.prices[c.vehicle] || null : null };
+  return { pickup: c.pickup, dropoff: c.dropoff, via: c.zwischenstopp, date: c.date, time: c.time, roundtrip: c.trip_type === 'roundtrip', return_date: c.return_date, return_time: c.return_time, passengers: c.passengers, km: c.distance_km, minutes: c.duration_min, vehicle: c.vehicle, price: c.vehicle ? c.full_price || c.prices[c.vehicle] || null : null };
 }
 
 /** Offene Nachrichten des Kunden seit der letzten Antwort */

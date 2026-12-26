@@ -15,11 +15,17 @@ export type Live = {
   prev_visits: number; max_scroll: number | null; page_history: string | null; booking_clicks: number; price_clicks: number; form_fields_touched: number; form_fields_list: string | null; form_submit_clicks: number;
   past_bookings_count: number; session_bookings_count?: number; customer?: CustomerHistoryData | null; avg_load_ms: number | null; lat: number | null; lng: number | null;
   last_booking_pickup_address: string | null; last_booking_dropoff_address: string | null; last_booking_datetime: string | null; last_booking_trip_type: string | null; last_booking_return_datetime: string | null;
-  prediction?: LivePrediction | null; smart?: SmartDecision | null;
+  prediction?: LivePrediction | null; smart?: SmartDecision | null; discount?: VisitorDiscount | null;
 };
+/** Automatischer Rabatt, den der Besucher auf der Seite hat (backend/src/services/liveQuote.ts). value: Prozent oder fester Betrag */
+export type VisitorDiscount = { id: number; name: string; type: 'percent' | 'fixed'; value: number; max: number | null };
 export type Trip = {
   pickup: string; dropoff: string; via: string | null; date: string | null; time: string | null; roundtrip: boolean; return_date: string | null; return_time: string | null;
-  passengers: number | null; km: number | null; minutes: number | null; vehicle: string | null; price: number | null;
+  passengers: number | null; km: number | null; minutes: number | null; vehicle: string | null;
+  /** voller Preis, vor dem automatischen Rabatt */
+  price: number | null;
+  /** Besuch, aus dem gebucht wird: das Formular holt damit seinen Rabatt */
+  session?: string;
 };
 export type StageNo = 1 | 2 | 3 | 4;
 /** Letzte Tätigkeit auf der aktuellen Seite; age = Sekunden seither */
@@ -34,7 +40,7 @@ export type Count = { visitors: number; prices: number; form: number; bookings: 
 export type Today = { visits: Visit[]; today: Count; yesterday: Count; hours: Array<{ visitors: number; bookings: number }>; typical: number[]; typical_days: number; return_discount?: Record<string, number> };
 export type Moment = { ts: string; type: string; target: string | null; path: string | null; act?: string | null };
 export type Detail = {
-  visit: Visit; prices: Record<string, number>; searches: Trip[]; os: string | null; lang: string | null; screen: string | null; referrer: string | null; matchtype: string | null; scroll: number | null; load_ms: number | null;
+  visit: Visit; prices: Record<string, number>; discount?: VisitorDiscount | null; searches: Trip[]; os: string | null; lang: string | null; screen: string | null; referrer: string | null; matchtype: string | null; scroll: number | null; load_ms: number | null;
   timeline: Moment[]; earlier: Array<{ session_id: string; started: string; seconds: number; city: string | null; source: string; stage: StageNo; booking_number: string | null }>;
   callbacks: Array<{ id: number; phone: string; name: string | null; status: string; created: string }>;
   customer: CustomerHistoryData | null; prediction: LivePrediction | null; smart: SmartDecision | null;
@@ -75,6 +81,17 @@ function formPrice(q: URLSearchParams, off: Record<string, number>): number | nu
   }
   return Math.ceil((sum + n('anfahrt_cost')) * 2) / 2;
 }
+
+/** Abzug vom vollen Preis. Dieselbe Rechnung wie discountOf in backend/src/services/liveQuote.ts */
+export function minusOf(d: VisitorDiscount | null | undefined, sum: number): number {
+  if (!d) return 0;
+  const raw = d.type === 'percent' ? sum * d.value / 100 : d.value;
+  return Math.round(Math.min(raw, d.max ?? raw, sum) * 100) / 100;
+}
+/** Preis nach dem automatischen Rabatt, wie die Seite ihn zeigt (auf 0,50 € aufgerundet) */
+export const afterDiscount = (d: VisitorDiscount | null | undefined, sum: number): number => (d ? Math.ceil((sum - minusOf(d, sum)) * 2 - 1e-9) / 2 : sum);
+/** „Smart Rabatt %5“ */
+export const discountText = (d: VisitorDiscount): string => `${d.name} ${d.type === 'percent' ? `%${String(d.value).replace('.', ',')}` : `${String(d.value).replace('.', ',')} €`}`;
 
 export function tripOf(path: string | null | undefined, off: Record<string, number>): Trip | null {
   const p = String(path || ''), i = p.indexOf('?');
@@ -196,7 +213,7 @@ export function rowOfLive(s: Live, v: Visit | undefined, delta: number, act: Act
     session_id: s.session_id, visitor_id: s.visitor_id, device: s.ua_device, browser: s.ua_browser, country: s.country, city: s.city, lat: s.lat != null ? Number(s.lat) : null, lng: s.lng != null ? Number(s.lng) : null,
     source: v?.source || sourceOf(s), keyword: v?.keyword || null, campaign: s.utm_campaign, site: s.site || null, landing: s.landing_page,
     started: v?.started || new Date(now - s.session_seconds * 1000).toISOString(), ended: new Date(now - s.idle_seconds * 1000).toISOString(), seconds: s.session_seconds, idle: s.idle_seconds, pages: s.pageview_count, last_path: s.current_path,
-    stage: Math.max(stage, v?.stage || 1) as StageNo, trip: trip && { ...trip, km: trip.km ?? v?.trip?.km ?? null }, price: trip?.price ?? s.prediction?.price ?? v?.price ?? null,
+    stage: Math.max(stage, v?.stage || 1) as StageNo, trip: trip && { ...trip, km: trip.km ?? v?.trip?.km ?? null }, price: (trip?.price != null ? afterDiscount(s.discount, trip.price) : null) ?? s.prediction?.price ?? v?.price ?? null,
     form_errors: v?.form_errors || 0, tech_errors: v?.tech_errors || 0, calls: v?.calls || 0, compare: v?.compare || 0, fields: v?.fields || 0, chat: v?.chat || 0,
     prev_visits: s.prev_visits || 0, past_bookings: s.customer ? Math.max(0, s.customer.count - (s.session_bookings_count ?? 0)) : v?.past_bookings || 0, recorded: v?.recorded || false, booking: v?.booking || null, act,
     live: s, p: s.prediction?.p ?? null, delta, bot: s.is_bot === 1,

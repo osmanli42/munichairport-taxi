@@ -7,6 +7,7 @@ import { berlinMidnightUtcSql } from '../utils/berlinTime';
 import { variantString } from '../utils/experiments';
 import { partnerSite, partnerPath, PARTNER_HUMAN } from '../utils/partnerSite';
 import { scoreLiveSessions, getConversionModel, trainConversionModel, modelSummary } from '../services/conversionModel';
+import { pathDiscount } from '../services/liveQuote';
 import { smartDecisions } from '../services/rabattAutopilot';
 
 const router = Router();
@@ -668,6 +669,10 @@ router.get('/admin/live-visitors', authenticateAdmin, async (req: AuthRequest, r
     } catch (e: any) {
       console.error('live smart decision error:', e.message);
     }
+    // Automatischer Rabatt auf dem Formular: in der Adresse steht nur der volle Preis
+    await Promise.all((sessions as any[]).filter((x) => !x.site && !x.is_bot && /\/buchen[^?]*\?/.test(x.current_path || '')).map(async (x) => {
+      x.discount = await pathDiscount(x.session_id, new URLSearchParams(String(x.current_path).split('?')[1]));
+    }));
 
     res.json({ count: sessions.length, sessions });
   } catch (err: any) {

@@ -936,6 +936,8 @@ export interface RoutePriceEstimate {
   pflichtgebiet: boolean;
   fixed_route: boolean;
   auto_discount?: PublicAutoDiscount | null;
+  /** Regel hinter auto_discount — nur intern, geht nicht an den Kunden */
+  auto_discount_id?: number | null;
 }
 
 export interface PublicAutoDiscount {
@@ -956,6 +958,10 @@ export interface RoutePriceOptions {
   sessionId?: string | null;
   /** true nur aus /calculate-price (Buchungsablauf) — dann darf der Rabatt-Autopilot entscheiden */
   autopilot?: boolean;
+  /** Live-Ansicht: nur lesen, was dieser Besucher schon hat — kein neues Angebot, keine Statistik */
+  autopilotRead?: boolean;
+  /** Der Besucher hat den Rabatt auf der Seite gesehen (gilt dann wie bei der Buchung weiter) */
+  discountShown?: boolean;
   email?: string | null;
   phone?: string | null;
   pickupDatetime?: string | null;
@@ -1070,6 +1076,7 @@ export async function computeRoutePrice(
   // Automatische Rabatte — Vorschau (calculate-price). Identisch mit POST /
   // Nur Anwendungsfall unterscheidet: Kundenzahl fehlt evtl. (visitorId/email optional übergeben).
   let autoDiscount: PublicAutoDiscount | null = null;
+  let autoDiscountRuleId: number | null = null;
   if (!options?.skipAutoDiscount) try {
     const customerCount = (options?.visitorId || options?.email)
       ? await countCustomerBookings({ visitorId: options?.visitorId, email: options?.email })
@@ -1109,8 +1116,9 @@ export async function computeRoutePrice(
       visitorPriceByBypass,
       fixedRouteApplied: fixedRouteMatch,
       // Rabatt-Autopilot nur im echten Buchungsablauf (calculate-price mit Besucher)
-      autopilot: options?.autopilot ? { mode: 'preview', visitorId: options.visitorId || null, sessionId: options.sessionId || null,
+      autopilot: options?.autopilot ? { mode: options.autopilotRead ? 'booking' : 'preview', visitorId: options.visitorId || null, sessionId: options.sessionId || null,
         pickup: pickup_address || null, dropoff: dropoff_address || null } : undefined,
+      discountShown: options?.discountShown === true,
     });
     if (result) {
       // §51 Abs. 5 PBefG: Rabatt darf den Pflichttarif nicht unterschreiten — sonst
@@ -1120,6 +1128,7 @@ export async function computeRoutePrice(
         ? Math.min(result.amount, Math.max(0, price - pgFloorValue)) : result.amount;
       if (cappedAmount > 0) {
         const countdownOn = (adSettings.auto_discount_countdown_enabled ?? '1') === '1' && Number(result.rule.show_countdown) === 1;
+        autoDiscountRuleId = result.rule.id;
         autoDiscount = {
           name: result.rule.name,
           type: result.rule.discount_type,
@@ -1146,6 +1155,7 @@ export async function computeRoutePrice(
     pflichtgebiet,
     fixed_route: fixedRouteMatch,
     auto_discount: autoDiscount,
+    auto_discount_id: autoDiscountRuleId,
   };
 }
 

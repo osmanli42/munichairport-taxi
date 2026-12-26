@@ -9,7 +9,7 @@ import type { LiveAssistState } from '../../LiveAssistAdmin';
 import { FOCUS, Tag } from '../../bookings/parts';
 import { BTN } from '../../dispo/parts';
 import { Chance, Device, Marks, Presence, Source, Town } from '../board/bits';
-import { canChat, clock, countryName, dayOf, doing, dur, flag, refOf, type Row, spot, type Trip, VEHICLES, whenText } from '../board/model';
+import { canChat, clock, countryName, dayOf, discountText, doing, dur, flag, refOf, type Row, spot, type Trip, VEHICLES, whenText } from '../board/model';
 import ReplyPalette from './ReplyPalette';
 import { type Chat, type ChatMessage, type Context, detectLang, fill, type Lang, LANG_NAME, MAX, openPlaceholder, openQuestion, promoLabel, type Reply, siteLang, stepOf, suggestFor, type Suggestions, type TripCard, tripFrom, valuesFor } from './replies';
 import { cardText } from './quote';
@@ -278,6 +278,7 @@ export default function Conversation(p: ConversationProps) {
           <h3 className="mb-1.5 text-sm font-bold text-gray-900">Yolculuk</h3>
           {trip ? <div className="space-y-1 text-sm text-gray-800"><p className="font-semibold text-gray-900">{spot(trip.pickup)} → {spot(trip.dropoff)}</p>{trip.date && <p>{whenText(trip.date, trip.time, p.today)}{trip.roundtrip ? `, dönüş ${whenText(trip.return_date, trip.return_time, p.today) || 'var'}` : ''}</p>}<p className="text-gray-700">{[trip.passengers ? `${trip.passengers} kişi` : '', trip.km ? `${Number(trip.km).toFixed(1).replace('.', ',')} km` : '', trip.minutes ? `${trip.minutes} dk` : ''].filter(Boolean).join(', ')}</p>{trip.via && <p className="text-gray-700">Ara durak: {trip.via}</p>}</div> : <p className="text-sm text-gray-600">Henüz yolculuk aramadı.</p>}
           {prices.length > 0 && <ul className="mt-2.5 space-y-1">{prices.map(([car, n]) => <li key={car}><button type="button" disabled={!canSend} onClick={() => add(formatPrice(n))} title={canSend ? 'Fiyatı mesaja ekle' : undefined} className={cn('flex min-h-[36px] w-full items-center gap-2 rounded-lg bg-gray-50 px-3 text-sm text-gray-800 enabled:hover:bg-primary-50', FOCUS)}>{VEHICLES[car] || car}{ctx?.vehicle === car && <Tag tone="good">Seçti</Tag>}<b className="ml-auto tabular-nums text-gray-900">{formatPrice(n)}</b></button></li>)}</ul>}
+          {ctx?.discount && ctx.full_price && <p className="mt-1 text-sm text-gray-600">{discountText(ctx.discount)} düşülmüş, normali {formatPrice(ctx.full_price)}</p>}
         </section>
         <section className="space-y-2 border-b border-gray-100 p-4 text-sm text-gray-800">
           <h3 className="font-bold text-gray-900">Müşteri</h3>
@@ -286,7 +287,7 @@ export default function Conversation(p: ConversationProps) {
           <p>Dili: {LANG_NAME[customerLang]}</p><p className="text-gray-700">Ref {ref}</p>
         </section>
         <section className="space-y-2 p-4">
-          {booking ? <button type="button" onClick={() => p.onBooking(booking.id)} className={cn(BTN.plain, 'w-full')}><ReceiptText size={15} aria-hidden />{booking.number}</button> : trip && <button type="button" onClick={() => p.onBook(trip)} title="Bilgiler dolu olarak yeni rezervasyon formu açılır" className={cn(BTN.plain, 'w-full')}><CalendarPlus size={15} aria-hidden />Onun için rezervasyon</button>}
+          {booking ? <button type="button" onClick={() => p.onBooking(booking.id)} className={cn(BTN.plain, 'w-full')}><ReceiptText size={15} aria-hidden />{booking.number}</button> : trip && <button type="button" onClick={() => p.onBook({ ...trip, session: id })} title="Bilgiler dolu olarak yeni rezervasyon formu açılır" className={cn(BTN.plain, 'w-full')}><CalendarPlus size={15} aria-hidden />Onun için rezervasyon</button>}
           {p.onDetails && <button type="button" onClick={p.onDetails} className={cn(BTN.plain, 'w-full')}><PanelRightOpen size={15} aria-hidden />Tüm ayrıntılar</button>}
           {closeButton}
         </section>
