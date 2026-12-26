@@ -332,19 +332,20 @@ export default function LiveAssist() {
   const sessionId = getSessionId() || '';
 
   if (showLauncher) {
+    // Handy, solange die Cookie-Leiste offen ist: nur das runde Symbol über der Leiste, sonst läge der Knopf darunter oder auf der Suche
     return (
       <button
         type="button"
         onClick={() => { setOpen(true); setAutoMode(false); setUnread(0); }}
         data-floating-button
-        className="fixed z-[60] bottom-[100px] right-4 md:bottom-[max(24px,var(--cookie-bar,0px))] min-[1040px]:bottom-6 md:right-6 transition-[bottom] duration-300 motion-reduce:transition-none flex items-center gap-2 bg-primary-800 hover:bg-primary-700 text-white pl-4 pr-5 h-14 rounded-full shadow-xl"
+        className="fixed z-[60] bottom-[max(100px,calc(var(--cookie-bar,0px)+8px))] right-4 max-md:[html[style*=cookie-bar]_&]:h-12 max-md:[html[style*=cookie-bar]_&]:w-12 max-md:[html[style*=cookie-bar]_&]:justify-center max-md:[html[style*=cookie-bar]_&]:p-0 md:bottom-[max(24px,var(--cookie-bar,0px))] min-[1040px]:bottom-6 md:right-6 transition-[bottom] duration-300 motion-reduce:transition-none flex items-center gap-2 bg-primary-800 hover:bg-primary-700 text-white pl-4 pr-5 h-14 rounded-full shadow-xl"
         aria-label={t.chat}
       >
         <span className="relative">
           <MessageCircle size={22} />
           {(online || assistant) && <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-green-400 border-2 border-primary-800" />}
         </span>
-        <span className="font-bold text-sm">{t.chat}</span>
+        <span className="font-bold text-sm max-md:[html[style*=cookie-bar]_&]:hidden">{t.chat}</span>
         {unread > 0 && <span className="bg-red-500 text-white text-xs font-bold rounded-full px-1.5">{unread}</span>}
       </button>
     );

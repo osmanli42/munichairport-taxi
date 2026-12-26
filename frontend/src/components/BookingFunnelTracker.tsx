@@ -187,6 +187,9 @@ export default function BookingFunnelTracker() {
     // unter der Website-Domain, wurden Next.js-Seitenwechsel/Prefetches (GET /about, /agb …)
     // bei Netzabbruch als "API-Fehler" gezählt (9. Okt.: 65 Fehler aus 3 Sitzungen).
     const apiPrefix = (() => { try { const u = new URL(API_BASE); return `${u.origin}${u.pathname.replace(/\/$/, '')}/`; } catch { return ''; } })();
+    // Beiwerk, das der Kunde nicht vermisst, wenn die Verbindung kurz abreißt (Preise und Buchung
+    // laufen ohne): kein "technischer Fehler". Fehlerantworten des Servers zählen weiterhin.
+    const isExtra = (path: string) => /^\/(slots|bookings\/recent-social|live-assist\/(config|welcome|inbox))$/.test(path);
     const wrappedFetch: typeof window.fetch = async (input, init) => {
       let url = '';
       try { url = typeof input === 'string' ? input : (input as Request).url || String(input); } catch {}
@@ -203,7 +206,7 @@ export default function BookingFunnelTracker() {
       } catch (err: any) {
         const cancelled = err?.name === 'AbortError' || !!init?.signal?.aborted
           || leaving || document.visibilityState === 'hidden';
-        if (isOwnApi && !isTracking && !cancelled) {
+        if (isOwnApi && !isTracking && !cancelled && !isExtra(shortPath(url))) {
           const method = (init?.method || 'GET').toUpperCase();
           push('api_error', `${method} ${shortPath(url)} network`);
           flush();

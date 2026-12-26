@@ -278,11 +278,12 @@ export function stepsOf(timeline: Moment[], end: string): Step[] {
       const seen = prices.get('all'); if (seen) { if (!seen.text.includes(text)) seen.text += `, ${text}`; } else prices.set('all', add('info', `Gördüğü fiyat: ${text}`));
     }
     else if (m.type === 'field_error') add('bad', `Form hatası: ${fieldName(t.split(':')[0])}${t.includes(':') ? ` (“${t.split(':').slice(1).join(':').trim()}”)` : ''}`);
+    else if (m.type === 'api_error' && / network$/.test(t)) add('warn', /\/slots /.test(t) ? 'Bağlantısı kısa süre koptu (fiyat etkilenmedi)' : `Bağlantısı koptu: ${t.replace(/ network$/, '').slice(0, 80)}`);
     else if (m.type === 'js_error' || m.type === 'api_error') add('bad', `Teknik hata: ${t.slice(0, 90)}`);
     else if (m.type === 'call_click') add('good', /whatsapp/i.test(t) ? 'WhatsApp düğmesine bastı' : 'Telefon numarasına bastı');
     else if (m.type === 'tab_away') add('warn', `Başka sekmeye geçti (${t.replace(/s$/, ' sn')}), geri döndü`);
     else if (m.type === 'price_copy') add('warn', 'Fiyatı kopyaladı');
-    else if (m.type === 'discount_shown') { const [n, why] = t.split('|'); add('info', `İndirim gösterildi: ${n}${why ? ` (${why})` : ''}`); }
+    else if (m.type === 'discount_shown') { const [n, why] = t.split('|'), v = Number(n); add('info', `İndirim gösterildi: ${v > 0 ? `${v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : n}${why ? ` (${why})` : ''}`); }
     else if (m.type === 'exit_intent') add('warn', 'Sayfadan çıkmaya yöneldi');
     else if (m.type === 'consent') add('quiet', /necessary/.test(t) ? 'Çerezlerde yalnızca gerekli olanı seçti' : 'Çerezleri kabul etti');
   }

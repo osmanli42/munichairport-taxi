@@ -294,7 +294,7 @@ function momentsOf(start: number, views: any[], events: any[], detail: string | 
     else if (e.type === 'js_error' || e.type === 'api_error') push({ at, k: 'tech', label: classifyTech(e.type, raw).label, detail: raw.slice(0, 200) });
     else if (e.type === 'call_click') push({ at, k: 'call', label: raw.startsWith('tel') ? 'Telefon numarasına bastı' : 'WhatsApp’a bastı' });
     else if (e.type === 'price_shown') { const [p, km, v] = raw.split('|'), n = Number(p); if (n > 0) push({ at, k: 'price', label: `${eur(n)} gördü`, detail: [Number(km) > 0 && `${Math.round(Number(km))} km`, v].filter(Boolean).join(' · ') || undefined }); }
-    else if (e.type === 'discount_shown') push({ at, k: 'discount', label: `İndirim gösterildi: ${raw.slice(0, 60)}` });
+    else if (e.type === 'discount_shown') { const [n, why] = raw.split('|'); push({ at, k: 'discount', label: `İndirim gösterildi: ${Number(n) > 0 ? eur(Number(n)) : n}${why ? ` (${why.slice(0, 40)})` : ''}` }); }
     else if (e.type === 'tab_away') push({ at, k: 'away', label: `Sekmeden çıktı, ${raw.replace(/s$/, ' sn')} sonra döndü` });
     else if (e.type === 'price_copy') push({ at, k: 'copy', label: `Kopyaladı: ${raw.slice(0, 60)}` });
     else if (e.type === 'scroll' && Number(e.depth) >= 50) push({ at, k: 'read', label: Number(e.depth) >= 100 ? 'Sayfanın sonuna indi' : `Sayfanın %${e.depth}'ine indi` });

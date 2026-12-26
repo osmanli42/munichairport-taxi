@@ -161,6 +161,16 @@ router.post('/track/recording', async (req: Request, res: Response) => {
     const firstTs = batch[0]?.timestamp ?? null;
     const lastTs = batch[batch.length - 1]?.timestamp ?? null;
 
+    // Repeated upload after a dropped connection: the first attempt may have arrived after all
+    if (req.query.retry) {
+      const [stored] = await query<{ id: number }>(
+        `SELECT id FROM session_recordings
+          WHERE session_id = ? AND first_event_ts = ? AND last_event_ts = ? AND event_count = ? AND bytes = ? LIMIT 1`,
+        [session_id, firstTs, lastTs, batch.length, eventsJson.length]
+      );
+      if (stored) { res.json({ ok: true, duplicate: true }); return; }
+    }
+
     // Determine next chunk_index for this session
     const [c] = await query<{ next_idx: number }>(
       `SELECT COALESCE(MAX(chunk_index), -1) + 1 AS next_idx FROM session_recordings WHERE session_id = ?`,

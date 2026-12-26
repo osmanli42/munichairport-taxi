@@ -15,6 +15,13 @@ const MAX_BUFFER = 500;
 // Chrome's sendBeacon silently drops payloads larger than ~64KB.
 // We use a conservative limit and fall back to fetch for large payloads.
 const BEACON_SIZE_LIMIT = 60_000; // 60 KB
+// Uploads go out one after the other and are repeated when the connection drops. A lost
+// FullSnapshot used to leave the replay on the loading spinner for the rest of the page.
+const RETRY_MS = 3_000; // grows to 15 s, so all tries together cover about two minutes
+const MAX_TRIES = 12;
+const SEND_TIMEOUT_MS = 30_000;
+const MAX_WAITING_BYTES = 3_000_000; // give up on the oldest upload beyond this
+interface Upload { body: string; tries: number }
 
 // Same shape as VisitorTracker's uuid() so both components produce interchangeable IDs.
 function newSessionId(): string {
@@ -50,6 +57,9 @@ export default function SessionRecorder() {
   const visitorIdRef = useRef<string>('');
   // Survives SPA navigations (the effect below restarts per pathname, the component doesn't)
   const watchedUntilRef = useRef(0);
+  const uploadsRef = useRef<Upload[]>([]);
+  const sendingRef = useRef<Upload | null>(null);
+  const retryAtRef = useRef(0);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !pathname) return;
@@ -74,39 +84,72 @@ export default function SessionRecorder() {
 
     // ------------------------------------------------------------------
     // Core send helper
-    // Small payloads (<60KB): prefer sendBeacon on unload (fire-and-forget).
-    // Large payloads (FullSnapshot ~200KB): use regular fetch while page is alive.
+    // While the page is alive: regular fetch, oldest upload first, repeated on failure.
+    // A repeat carries `retry` so the server can skip what it already stored.
+    // On unload: sendBeacon for small payloads (fire-and-forget), fetch for large ones.
     // ------------------------------------------------------------------
-    const doSend = (body: string, fromUnload: boolean) => {
+    const pump = async () => {
+      if (sendingRef.current || Date.now() < retryAtRef.current) return;
+      const next = uploadsRef.current[0];
+      if (!next) return;
+      sendingRef.current = next;
+      const stop = new AbortController();
+      const timeout = setTimeout(() => stop.abort(), SEND_TIMEOUT_MS);
+      let done = false;
       try {
-        if (fromUnload && navigator.sendBeacon && body.length < BEACON_SIZE_LIMIT) {
-          const ok = navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }));
-          if (ok) return;
-        }
-        // Regular fetch — keepalive: true only when body fits Chrome's 64KB keepalive cap
-        fetch(url, {
+        const r = await fetch(next.tries ? `${url}?retry=1` : url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body,
-          keepalive: body.length < BEACON_SIZE_LIMIT,
-        })
-          .then((r) => r.json())
-          .then((j) => { if (j?.watched) watchedUntilRef.current = Date.now() + WATCHED_HOLD_MS; })
-          .catch(() => {});
-      } catch {}
+          body: next.body,
+          // Chrome caps keepalive bodies at 64KB
+          keepalive: next.body.length < BEACON_SIZE_LIMIT,
+          signal: stop.signal,
+        });
+        done = r.status < 500; // a rejected upload (4xx) stays rejected
+        if (r.ok) {
+          const j = await r.json().catch(() => null);
+          if (j?.watched) watchedUntilRef.current = Date.now() + WATCHED_HOLD_MS;
+        }
+      } catch { /* connection dropped: try again */ }
+      clearTimeout(timeout);
+      sendingRef.current = null;
+      if (done || ++next.tries >= MAX_TRIES) uploadsRef.current = uploadsRef.current.filter((u) => u !== next);
+      if (!done) retryAtRef.current = Date.now() + RETRY_MS * Math.min(next.tries, 5);
+      else pump();
+    };
+
+    const sendLast = () => {
+      const left = uploadsRef.current.filter((u) => u !== sendingRef.current);
+      uploadsRef.current = uploadsRef.current.filter((u) => u === sendingRef.current);
+      for (const { body, tries } of left) {
+        const to = tries ? `${url}?retry=1` : url;
+        try {
+          if (navigator.sendBeacon && body.length < BEACON_SIZE_LIMIT
+            && navigator.sendBeacon(to, new Blob([body], { type: 'application/json' }))) continue;
+          fetch(to, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: body.length < BEACON_SIZE_LIMIT }).catch(() => {});
+        } catch {}
+      }
     };
 
     let lastFlush = Date.now();
     const flush = (fromUnload = false) => {
       lastFlush = Date.now();
-      if (bufferRef.current.length === 0) return;
-      const events = bufferRef.current.splice(0, bufferRef.current.length);
-      const body = JSON.stringify({
-        session_id: sessionIdRef.current,
-        visitor_id: visitorIdRef.current,
-        events,
-      });
-      doSend(body, fromUnload);
+      if (bufferRef.current.length > 0) {
+        const events = bufferRef.current.splice(0, bufferRef.current.length);
+        const body = JSON.stringify({
+          session_id: sessionIdRef.current,
+          visitor_id: visitorIdRef.current,
+          events,
+        });
+        uploadsRef.current.push({ body, tries: 0 });
+        let size = uploadsRef.current.reduce((n, u) => n + u.body.length, 0);
+        while (size > MAX_WAITING_BYTES && uploadsRef.current.length > 1) {
+          const at = uploadsRef.current[0] === sendingRef.current ? 1 : 0;
+          size -= uploadsRef.current.splice(at, 1)[0].body.length;
+        }
+      }
+      if (fromUnload) sendLast();
+      else pump();
     };
 
     // Dynamically import rrweb to keep initial bundle slim
@@ -161,6 +204,7 @@ export default function SessionRecorder() {
     const flushInterval = setInterval(() => {
       const every = Date.now() < watchedUntilRef.current ? WATCHED_FLUSH_MS : FLUSH_INTERVAL_MS;
       if (Date.now() - lastFlush >= every - 50) flush(false);
+      else pump(); // repeat a failed upload without waiting for the next flush
     }, WATCHED_FLUSH_MS);
 
     // Ask every 3 s whether an admin opened "Canlı izle" for this session (only while the
