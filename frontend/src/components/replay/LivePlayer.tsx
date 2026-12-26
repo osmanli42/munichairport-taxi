@@ -338,7 +338,7 @@ export default function LivePlayer({ token, target, stillLive, onClose, onPrev, 
               <button type="button" onClick={onClose} className="ml-1 grid h-11 w-11 place-items-center rounded-lg bg-white/10 text-white hover:bg-white/20" aria-label="Kapat" title="Kapat (Esc)"><X size={22} /></button>
             </div>
           </div>
-          <p className="truncate px-3 pb-2 text-[13px] text-slate-300 sm:px-4">{target.route || 'Güzergâh yok: henüz adres girmedi'}</p>
+          <p className="truncate px-3 pb-2 text-[13px] text-slate-300 sm:px-4">{target.route || 'Güzergâh yok: henüz fiyat aramadı'}</p>
         </div>
 
         {stage}

@@ -145,6 +145,8 @@ export default function LiveAssist() {
       const r = await fetch(`${API_BASE}/live-assist/inbox?session_id=${encodeURIComponent(sessionId)}&after_id=${lastIdRef.current}`);
       if (!r.ok) return;
       const j = await r.json();
+      // Admin hat den Live-Assistenten ausgeschaltet: Knopf und Fenster verschwinden auch auf offenen Seiten
+      if (j.enabled === false) { await refreshLiveAssistConfig(); setOpen(false); setAutoMode(false); setShowCallback(false); return; }
       if (typeof j.agent_online === 'boolean') setOnline(j.agent_online);
       setAssistant(!!j.assistant);
       const all: Msg[] = Array.isArray(j.messages) ? j.messages : [];

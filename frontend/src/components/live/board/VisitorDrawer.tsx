@@ -99,7 +99,7 @@ export default function VisitorDrawer(p: Props) {
                     : price ? <p className="mt-2 text-sm">Gördüğü fiyat: <b className="tabular-nums">{formatPrice(price)}</b></p> : null}
                 </Part>
               )}
-              {!booking && !trip && !r.bot && <Part title="Aradığı yolculuk"><p className="text-sm text-gray-700">{r.stage >= 3 ? 'Forma adres girmeden gelmiş: nereden nereye gideceği henüz belli değil.' : 'Henüz adres girmedi.'}</p></Part>}
+              {!booking && !trip && !r.bot && <Part title="Aradığı yolculuk"><p className="text-sm text-gray-700">{r.stage >= 3 ? 'Forma adres girmeden gelmiş: nereden nereye gideceği henüz belli değil.' : 'Henüz fiyat aramadı.'}</p></Part>}
               {(mine?.searches.length || 0) > 1 && <Part title={`${mine!.searches.length} farklı arama yaptı`}><ul className="space-y-1 text-sm text-gray-700">{mine!.searches.map((t, i) => <li key={i}>{spot(t.pickup)} → {spot(t.dropoff)}{t.date ? `, ${whenText(t.date, t.time, p.today)}` : ''}{t.roundtrip ? ', gidiş dönüş' : ''}</li>)}</ul></Part>}
 
               {r.stage < 4 && ((pred && pred.factors.length > 0) || smart) && <Part title="İhtimal neden bu kadar?">{pred && <FactorChips factors={pred.factors} />}{smart && <p className="mt-2 text-sm text-gray-700">{smartLine(smart)}</p>}</Part>}
