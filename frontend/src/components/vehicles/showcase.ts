@@ -70,7 +70,7 @@ export const media: Record<VehicleType, VehicleMedia> = {
       view('van-gepaeck', 'kofferraum', 1280, 960, [], {
         text: 2, at: [[24.5, 28], [43, 28.5], [56, 27.5], [72.5, 27.5], [27, 51], [44.5, 60], [62, 60], [74, 47]],
       }),
-      view('van-kindersitz', 'kindersitz', 1184, 864, [{ x: 56, y: 40, text: 'child' }]),
+      view('van-kindersitz-2', 'kindersitz', 1600, 1200, [{ x: 30, y: 63, text: 'child' }]),
     ],
   },
   grossraumtaxi: {
