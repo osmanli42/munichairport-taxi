@@ -65,7 +65,7 @@ export default function SiteChrome({
       <SessionRecorder />
       <BookingFunnelTracker />
       <BookingDraftRecovery />
-      <LiveAssist />
+      <LiveAssist launcherInBar={!suppressGlobalMobileCta} />
     </>
   );
 }

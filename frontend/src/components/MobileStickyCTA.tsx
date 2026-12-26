@@ -1,10 +1,10 @@
 'use client';
 
-import { Phone, Ban, BadgeEuro } from 'lucide-react';
+import { Phone, Ban, BadgeEuro, MessageCircle } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useLocale } from 'next-intl';
 import { CONTACT_INFO, buildWhatsAppLink } from '@/lib/utils';
-import { useLiveAssistConfig, isPricePage, isBookingPage, readTripContext } from '@/lib/liveAssist';
+import { LA_TOGGLE_EVENT, useLiveAssistState, useLiveAssistConfig, isPricePage, isBookingPage, readTripContext } from '@/lib/liveAssist';
 
 const TEXTS: Record<string, { cancel: string; fixed: string; cta: string; call: string }> = {
   de: { cancel: 'Kostenloser Storno bis 3 Std.', fixed: 'Festpreis garantiert', cta: 'Preis berechnen', call: 'Anrufen' },
@@ -17,6 +17,7 @@ export default function MobileStickyCTA() {
   const locale = useLocale();
   const t = TEXTS[locale] || TEXTS.de;
   const liveAssist = useLiveAssistConfig();
+  const chat = useLiveAssistState();
   const onFunnel = isPricePage(pathname || '') || isBookingPage(pathname || '');
   const isBookingFlow = pathname?.includes('/ergebnisse') || pathname?.includes('/buchen') || pathname?.includes('/booking');
 
@@ -45,6 +46,28 @@ export default function MobileStickyCTA() {
           <Phone size={16} className="shrink-0" />
           {t.call}
         </a>
+        {/* Live-Assistent an: Chat statt WhatsApp, gleiche Größe (WhatsApp bleibt im Chat erreichbar, wenn niemand online ist) */}
+        {liveAssist?.enabled ? (
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new Event(LA_TOGGLE_EVENT))}
+            aria-expanded={chat.open}
+            className="la-bar-chat relative flex-1 basis-0 min-w-0 flex items-center justify-center gap-1.5 bg-gradient-to-br from-green-600 to-green-700 text-white py-3.5 px-1 rounded-xl font-bold text-[13px] leading-none whitespace-nowrap"
+          >
+            <span className="la-bar-shine" aria-hidden />
+            <span className="relative shrink-0">
+              <MessageCircle size={16} />
+              {chat.live && (
+                <span className="absolute -top-1 -right-1 flex h-2 w-2" aria-hidden>
+                  <span className="absolute inset-0 rounded-full bg-lime-300 animate-ping motion-reduce:hidden" />
+                  <span className="relative h-2 w-2 rounded-full bg-lime-300" />
+                </span>
+              )}
+            </span>
+            Chat
+            {chat.unread > 0 && <span className="bg-red-500 text-white text-[11px] rounded-full px-1.5 py-0.5">{chat.unread}</span>}
+          </button>
+        ) : (
         <a
           href={CONTACT_INFO.whatsapp}
           target="_blank"
@@ -63,6 +86,7 @@ export default function MobileStickyCTA() {
           </svg>
           WhatsApp
         </a>
+        )}
       </div>
     </div>
   );

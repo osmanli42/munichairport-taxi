@@ -19,7 +19,7 @@ import { Bot, X, MapPin, MessageCircle, PhoneCall, Gift, Send, ImagePlus, Loader
 import CallbackRequest from '@/components/CallbackRequest';
 import { buildWhatsAppLink } from '@/lib/utils';
 import {
-  useLiveAssistConfig, getSessionId, isPricePage, isBookingPage, readTripContext, loadLiveAssistWelcome, LiveAssistWelcome,
+  LA_TOGGLE_EVENT, publishLiveAssistState, useLiveAssistConfig, getSessionId, isPricePage, isBookingPage, readTripContext, loadLiveAssistWelcome, LiveAssistWelcome,
   draftPath, ackLiveAssist, LIVE_PROMO_KEY, LA_ONLINE_EVENT, LA_PROMO_EVENT, imageToDataUrl, refreshLiveAssistConfig,
 } from '@/lib/liveAssist';
 
@@ -87,7 +87,8 @@ function promoLabel(p: Promo) {
   return p.type === 'percent' ? `−${p.value} %` : `−${p.value.toLocaleString('de-DE', { maximumFractionDigits: 2 })} €`;
 }
 
-export default function LiveAssist() {
+/** launcherInBar: am Handy sitzt der Chat-Knopf in der unteren Leiste statt schwebend */
+export default function LiveAssist({ launcherInBar = false }: { launcherInBar?: boolean }) {
   const pathname = usePathname() || '';
   const router = useRouter();
   const locale = useLocale();
@@ -120,6 +121,14 @@ export default function LiveAssist() {
     // Chat-Button ist immer da → schwebender WhatsApp-Button würde ihn überdecken
     window.dispatchEvent(new CustomEvent(LA_ONLINE_EVENT, { detail: !!cfg?.enabled }));
   }, [online, cfg?.enabled]);
+  useEffect(() => { publishLiveAssistState({ open, live: online || assistant, unread }); }, [open, online, assistant, unread]);
+  const toggleRef = useRef(() => {});
+  toggleRef.current = () => { if (open) closeChat(); else openChat(); };
+  useEffect(() => {
+    const on = () => toggleRef.current();
+    window.addEventListener(LA_TOGGLE_EVENT, on);
+    return () => window.removeEventListener(LA_TOGGLE_EVENT, on);
+  }, []);
   useEffect(() => {
     try { setClaimed(sessionStorage.getItem(LIVE_PROMO_KEY)); } catch { /* ignore */ }
   }, []);
@@ -135,6 +144,9 @@ export default function LiveAssist() {
     const body = JSON.stringify({ session_id: sessionId, path: url, pickup: qs.get('pickup'), dropoff: qs.get('dropoff'), distance_km: Number(qs.get('distance_km')) || undefined, last_stage: 'prices' });
     try { navigator.sendBeacon?.(`${API_BASE}/track/draft`, new Blob([body], { type: 'application/json' })); } catch { /* ignore */ }
   };
+
+  const openChat = () => { setOpen(true); setAutoMode(false); setUnread(0); };
+  const closeChat = () => { setOpen(false); if (autoMode && autoIdRef.current != null) ackLiveAssist('dismiss', autoIdRef.current); };
 
   // Neue Nachrichten abholen — offen schneller, zu langsamer
   const poll = useCallback(async () => {
@@ -338,9 +350,9 @@ export default function LiveAssist() {
     return (
       <button
         type="button"
-        onClick={() => { setOpen(true); setAutoMode(false); setUnread(0); }}
+        onClick={openChat}
         data-floating-button
-        className="fixed z-[60] bottom-[max(100px,calc(var(--cookie-bar,0px)+8px))] right-4 max-md:[html[style*=cookie-bar]_&]:h-12 max-md:[html[style*=cookie-bar]_&]:w-12 max-md:[html[style*=cookie-bar]_&]:justify-center max-md:[html[style*=cookie-bar]_&]:p-0 md:bottom-[max(24px,var(--cookie-bar,0px))] min-[1040px]:bottom-6 md:right-6 transition-[bottom] duration-300 motion-reduce:transition-none flex items-center gap-2 bg-primary-800 hover:bg-primary-700 text-white pl-4 pr-5 h-14 rounded-full shadow-xl"
+        className={`${launcherInBar ? 'max-md:hidden ' : ''}fixed z-[60] bottom-[max(100px,calc(var(--cookie-bar,0px)+8px))] right-4 max-md:[html[style*=cookie-bar]_&]:h-12 max-md:[html[style*=cookie-bar]_&]:w-12 max-md:[html[style*=cookie-bar]_&]:justify-center max-md:[html[style*=cookie-bar]_&]:p-0 md:bottom-[max(24px,var(--cookie-bar,0px))] min-[1040px]:bottom-6 md:right-6 transition-[bottom] duration-300 motion-reduce:transition-none flex items-center gap-2 bg-primary-800 hover:bg-primary-700 text-white pl-4 pr-5 h-14 rounded-full shadow-xl`}
         aria-label={t.chat}
       >
         <span className="relative">
@@ -375,7 +387,7 @@ export default function LiveAssist() {
             <div className="text-sm font-bold truncate">{byAi ? t.ai : agent} · {t.team}</div>
             <div className="text-[11px] opacity-80">{byAi ? `● ${t.aiSub}` : online ? `● ${t.online}` : t.offline}</div>
           </div>
-          <button type="button" onClick={() => { setOpen(false); if (autoMode && autoIdRef.current != null) ackLiveAssist('dismiss', autoIdRef.current); }} aria-label={t.close} className="p-1.5 -mr-1.5 opacity-80 hover:opacity-100">
+          <button type="button" onClick={closeChat} aria-label={t.close} className="p-1.5 -mr-1.5 opacity-80 hover:opacity-100">
             <X size={18} />
           </button>
         </div>

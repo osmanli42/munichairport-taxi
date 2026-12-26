@@ -99,3 +99,15 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
   cursor: pointer;
 }
+
+/* Chat-Knopf in der unteren Handy-Leiste: sanftes Leuchten und ein Lichtstreif alle 4 s */
+.la-bar-chat { animation: laBarGlow 2.4s ease-in-out infinite; }
+.la-bar-shine { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.la-bar-shine::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 45%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  transform: translateX(-120%); animation: laBarShine 4s ease-in-out infinite;
+}
+@keyframes laBarGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.45); } 50% { box-shadow: 0 0 14px 3px rgba(22, 163, 74, 0.55); } }
+@keyframes laBarShine { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .la-bar-chat, .la-bar-shine::after { animation: none; } }

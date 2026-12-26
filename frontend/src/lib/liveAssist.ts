@@ -155,6 +155,27 @@ export const LIVE_PROMO_KEY = 'mt_live_promo';
 
 // Chat-Status für andere Komponenten (WhatsApp-Button blendet sich aus, solange wir im Chat erreichbar sind)
 export const LA_ONLINE_EVENT = 'la:online';
+
+// Handy: Der Chat-Knopf sitzt in der unteren Leiste (MobileStickyCTA). LiveAssist meldet seinen Stand hierher,
+// der Knopf schickt LA_TOGGLE_EVENT zurück.
+export const LA_TOGGLE_EVENT = 'la:toggle';
+const LA_STATE_EVENT = 'la:state';
+export interface LiveAssistState { open: boolean; live: boolean; unread: number }
+let lastState: LiveAssistState = { open: false, live: false, unread: 0 };
+export function publishLiveAssistState(s: LiveAssistState) {
+  lastState = s;
+  window.dispatchEvent(new Event(LA_STATE_EVENT));
+}
+export function useLiveAssistState(): LiveAssistState {
+  const [state, setState] = useState(lastState);
+  useEffect(() => {
+    const on = () => setState(lastState);
+    on();
+    window.addEventListener(LA_STATE_EVENT, on);
+    return () => window.removeEventListener(LA_STATE_EVENT, on);
+  }, []);
+  return state;
+}
 export const LA_PROMO_EVENT = 'la:promo';
 
 /**
